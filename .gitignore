@@ -17,6 +17,7 @@ __pycache__/
 # 完整竞赛数据包与随仓演示样本
 /data/*
 !/data/samples/
+/categorized-data/*
 
 # WebSocket 测试脚本的默认输出
 /test/tree_news_ws.jsonl
