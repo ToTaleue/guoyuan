@@ -1,0 +1,22 @@
+# macOS
+.DS_Store
+
+# 本地环境配置
+.env
+.env.*
+!.env.example
+!.env.sample
+!.env.template
+
+# Python 虚拟环境和缓存
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# 完整竞赛数据包与随仓演示样本
+/data/*
+!/data/samples/
+
+# WebSocket 测试脚本的默认输出
+/test/tree_news_ws.jsonl
