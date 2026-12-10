@@ -2,7 +2,7 @@
 
 多资产市场状态监控平台。
 
-- [后端](backend/README.md) · API 网关、查询、预警和实时推送。
+- [后端](backend/README.md) · API 网关、认证、查询、预警和实时推送。
 - [前端](frontend/README.md) · 行情、特征和市场状态看板。
 - [Flink 作业](flink-jobs/README.md) · 实时特征计算。
 - [数据流水线](data-pipelines/README.md) · Python 接入、采集、回放和建模。
