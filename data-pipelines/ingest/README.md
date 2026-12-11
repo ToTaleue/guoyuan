@@ -29,14 +29,4 @@ rtk proxy python3 data-pipelines/ingest/dim_asset.py \
 
 ## 行情质量核查
 
-```sh
-rtk proxy python3 data-pipelines/ingest/market_quality.py \
-  --source-dir 'data/目标资产价格变量' \
-  --output-dir data/cleaned/market
-```
-
-输出日经 225 清洗副本和 `market_quality.csv`。清单记录处置结果、日期、原值及原件行号。可通过 `--nikkei-reference` 传入 FRED 的 `NIKKEI225` CSV，对同日收盘值做比对。`dim_asset` 的日期和条数用于原件对账，清洗后的行情行数从清洗副本统计。
-
-- 日经 225 的 49 条节假日沿用前值记录同时匹配 [`nikkei_closed_days.csv`](nikkei_closed_days.csv) 中的日期和原值时剔除。日本市场在 1989 年 2 月前曾有周六交易，其余历史周六保留并标记价格待核对。 [日本内阁府节假日档案](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html) · [JPX 历史](https://www.jpx.co.jp/corporate/about-jpx/history/01-01.html) · [日经提供的 FRED 序列](https://fred.stlouisfed.org/series/NIKKEI225)
-- 日本 10 年期国债的 70 条周末记录和日本财务省历史数据一致。中债公开历史覆盖的 139 个周末日期与中国 10 年期国债数据一致，四个中国国债期限的周末日期相同。较早的 25 个周末日期和豆粕的 3 条周末行情保留待核对。 [日本财务省](https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/index.htm) · [中债国债收益率曲线](https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/showHistory)
-- 欧元于 1999 年 1 月 1 日启用。源 EURUSD 的 6,068 条更早记录保留并标记，历史汇率的构造口径待 Wind 确认。 [欧洲央行](https://www.ecb.europa.eu/euro/intro/html/index.en.html)
+逐文件核查结果、排除清单、参考数据及重跑命令见 [目标资产日行情清洗](../cleaning/目标资产价格变量/README.md)。

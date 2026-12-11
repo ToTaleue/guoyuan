@@ -10,6 +10,9 @@ from dim_asset import clean_catalog
 
 NIKKEI_CODE = "N225.GI"
 NIKKEI_FILE = "日经225.csv"
+NIKKEI_CLOSED_DAYS = (
+    Path(__file__).resolve().parents[1] / "cleaning" / "目标资产价格变量" / "patches" / "nikkei_closed_days.csv"
+)
 REPORT_FILE = "market_quality.csv"
 REPORT_COLUMNS = ("wind_code", "source_file", "source_line", "date", "value", "action", "reason", "reference_value")
 
@@ -83,7 +86,7 @@ def read_nikkei_reference(path):
 def audit(source_dir, output_dir, nikkei_reference):
     catalog, _ = clean_catalog(source_dir / "代码对照.csv")
     reference = read_nikkei_reference(nikkei_reference)
-    with Path(__file__).with_name("nikkei_closed_days.csv").open(encoding="utf-8", newline="") as stream:
+    with NIKKEI_CLOSED_DAYS.open(encoding="utf-8", newline="") as stream:
         nikkei_closed = {date.fromisoformat(row["date"]): Decimal(row["close"]) for row in csv.DictReader(stream)}
 
     for name in (NIKKEI_FILE, REPORT_FILE):
