@@ -51,15 +51,16 @@
 | `英国10年期国债收益率.csv` | `G0006353` | 7,157 | 基础核查通过。 |
 | `比特币BTC.csv` | `BTCUSDT.BIN` | 3,179 | 按自然日核对，覆盖区间内无缺日，保留周末行情。 |
 
-## 排除清单与参考数据
+## 任务文件
 
 | 文件 | 内容及用途 |
 | --- | --- |
-| [`nikkei_closed_days.csv`](patches/nikkei_closed_days.csv) | 49 条经假日资料和日经参考序列核对的休市日沿用前值记录。只有日期和原值同时匹配时才排除。 [日本内阁府节假日](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html) · [JPX 历史](https://www.jpx.co.jp/corporate/about-jpx/history/01-01.html) |
+| [`patches/nikkei_closed_days.csv`](patches/nikkei_closed_days.csv) | 49 条经假日资料和日经参考序列核对的休市日沿用前值记录。只有日期和原值同时匹配时才排除。 [日本内阁府节假日](https://www8.cao.go.jp/chosei/shukujitsu/gaiyou.html) · [JPX 历史](https://www.jpx.co.jp/corporate/about-jpx/history/01-01.html) |
 | [`reference/nikkei_reference.csv`](reference/nikkei_reference.csv) | 12,090 条参考记录，覆盖 1979-12-28 至 2026-04-30，保留来源的缺值标记，用于收盘价对照。 [FRED 数据列表](https://fred.stlouisfed.org/data/NIKKEI225) |
 | [`reference/japan_public_holidays.csv`](reference/japan_public_holidays.csv) | 从日本内阁府公开 CSV 提取的同区间假日。 [来源 CSV](https://www8.cao.go.jp/chosei/shukujitsu/syukujitsu.csv) |
 | [`reference/japan_10y_weekends.csv`](reference/japan_10y_weekends.csv) | 从日本财务省历史数据提取的 70 条周末收益率，单位为百分数。 [日本财务省](https://www.mof.go.jp/english/policy/jgbs/reference/interest_rate/index.htm) |
 | [`reference/chinabond_10y_weekends.csv`](reference/chinabond_10y_weekends.csv) | 从中债 10 年期历史查询提取的 139 条周末收益率，单位为百分数。 [中债国债收益率曲线](https://yield.chinabond.com.cn/cbweb-pbc-web/pbc/showHistory) |
+| [prepare_references.py](prepare_references.py) | 从已下载的 FRED、日本内阁府、日本财务省和中债来源文件提取本表所列的四份参考 CSV。 |
 
 欧元由 1999 年 1 月 1 日起启用，该日期用于标记早于启用日的 EURUSD 观测。 [欧洲央行](https://www.ecb.europa.eu/euro/intro/html/index.en.html)
 
@@ -70,14 +71,20 @@
 ```sh
 rtk proxy python3 data-pipelines/ingest/dim_asset.py \
   --source 'data/目标资产价格变量/代码对照.csv' \
-  --output data/cleaned/dim_asset.csv
+  --output cleaned-data/dim_asset.csv
 
 rtk proxy python3 data-pipelines/ingest/market_quality.py \
   --source-dir 'data/目标资产价格变量' \
-  --output-dir data/cleaned/market \
+  --output-dir cleaned-data/market \
   --nikkei-reference 'data-pipelines/cleaning/目标资产价格变量/reference/nikkei_reference.csv'
 ```
 
-输出日经 225 清洗副本和 `market_quality.csv`。清单包含源文件、原件行号、日期、原值、处理结果和参考值。该批次输出 49 条排除记录、627 条保留标记和 7,158 项待核对记录。
+### 生成文件
+
+| 文件 | 用途 |
+| --- | --- |
+| `cleaned-data/dim_asset.csv` | 39 条资产字典记录，供 MySQL `dim_asset` 导入。日期和行数采用原件口径。 |
+| `cleaned-data/market/日经225.csv` | 应用排除清单后的行情副本，共 11,723 行。 |
+| `cleaned-data/market/market_quality.csv` | 按源文件和原件行号追溯质量标记，记录日期、原值、处理结果、原因及可用的参考值。该批次有 49 条排除记录、627 条保留标记和 7,158 项待核对记录。 |
 
 需要更新参考快照时，用 `prepare_references.py --help` 查看提取参数。FRED 使用数据列表页面，日本国债使用 `jgbcme_all.csv`，中债使用国债收益率曲线 10 年期分年查询页面。更新排除清单时复核命中的源日期和原值。 [参考数据提取脚本](prepare_references.py) · [资产字典脚本](../../ingest/dim_asset.py) · [行情质量脚本](../../ingest/market_quality.py)

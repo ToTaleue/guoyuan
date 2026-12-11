@@ -1,8 +1,13 @@
 # 历史数据接入
 
-读取赛题原件，清洗并标准化历史数据。原件归档到 ODS，结构化明细写成 DWD Parquet，并生成批次清单和拒收记录。
+读取赛题原件，核查行情并生成清洗产物。历史行情归档和批量入库方案见 [历史批量导入契约](../../docs/06-历史批量导入契约.md)。
 
-首批日频行情可用 [`market_daily.py`](market_daily.py) 本地暂存，运行命令和输出见[历史批量导入契约](../../docs/06-历史批量导入契约.md#本地暂存与对账)。
+## 脚本
+
+| 文件 | 用途 |
+| --- | --- |
+| [dim_asset.py](dim_asset.py) | 将原始 `代码对照.csv` 清洗为资产字典 `dim_asset.csv`，供 MySQL `dim_asset` 导入。 |
+| [market_quality.py](market_quality.py) | 按代码对照核查全部 39 份行情文件，应用日经 225 排除清单，生成清洗副本和质量清单。 |
 
 ## 资产字典清洗
 
@@ -11,7 +16,7 @@
 ```sh
 rtk proxy python3 data-pipelines/ingest/dim_asset.py \
   --source 'data/目标资产价格变量/代码对照.csv' \
-  --output data/cleaned/dim_asset.csv
+  --output cleaned-data/dim_asset.csv
 ```
 
 脚本移除状态列并报告跳过的缺失资产。其余记录清理首尾空白，统一 Wind 代码和观测字段大小写，校验必填项、Wind 代码唯一性、日期范围和条数。空备注在 CSV 中留空。
