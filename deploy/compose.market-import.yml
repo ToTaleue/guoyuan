@@ -1,0 +1,79 @@
+name: guoyuan-market-import
+
+services:
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    command: [mini, -dir=/data, -ip=seaweedfs, -ip.bind=0.0.0.0]
+    environment:
+      AWS_ACCESS_KEY_ID: guoyuan-import
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET:?Set GUOYUAN_S3_SECRET}
+      S3_BUCKET: guoyuan
+    volumes:
+      - seaweedfs:/data
+
+  mysql:
+    image: mysql:8.4.13.1
+    environment:
+      MYSQL_DATABASE: guoyuan
+      MYSQL_USER: guoyuan
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD}
+    volumes:
+      - mysql:/var/lib/mysql
+    healthcheck:
+      test: [CMD-SHELL, 'MYSQL_PWD="$$MYSQL_PASSWORD" mysql -h127.0.0.1 -u"$$MYSQL_USER" "$$MYSQL_DATABASE" -e "SELECT 1"']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.56.12
+    environment:
+      CLICKHOUSE_DB: guoyuan
+      CLICKHOUSE_USER: guoyuan
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD}
+    volumes:
+      - clickhouse:/var/lib/clickhouse
+    healthcheck:
+      test: [CMD-SHELL, 'clickhouse-client --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --database "$$CLICKHOUSE_DB" --query "SELECT 1"']
+      interval: 3s
+      timeout: 5s
+      retries: 30
+      start_period: 10s
+
+  import-market:
+    build: ./import-data
+    environment:
+      AWS_ACCESS_KEY_ID: guoyuan-import
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET:?Set GUOYUAN_S3_SECRET}
+      AWS_DEFAULT_REGION: us-east-1
+      S3_ENDPOINT: http://seaweedfs:8333
+      S3_BUCKET: guoyuan
+      MYSQL_USER: guoyuan
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD}
+      CLICKHOUSE_URL: http://clickhouse:8123
+      CLICKHOUSE_USER: guoyuan
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD}
+    volumes:
+      - type: bind
+        source: ${GUOYUAN_MARKET_BATCH:?Set GUOYUAN_MARKET_BATCH to the staged batch directory}
+        target: /input/batch
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ${GUOYUAN_MARKET_SOURCE:-../data/目标资产价格变量}
+        target: /input/source
+        read_only: true
+        bind:
+          create_host_path: false
+    depends_on:
+      seaweedfs: {condition: service_started}
+      mysql: {condition: service_healthy}
+      clickhouse: {condition: service_healthy}
+
+volumes:
+  seaweedfs:
+  mysql:
+  clickhouse:
