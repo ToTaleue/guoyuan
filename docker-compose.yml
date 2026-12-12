@@ -50,6 +50,9 @@ services:
       - ./deploy/init/keys.sh:/bootstrap/keys.sh:ro
       - read-keys:/read
       - write-keys:/write
+      - alert-keys:/alerts
+      - mysql-admin:/admin
+      - archive-keys:/archive
 
   kafka:
     image: apache/kafka:4.3.2
@@ -81,28 +84,45 @@ services:
     image: apache/kafka:4.3.2
     depends_on:
       kafka: {condition: service_healthy}
-    entrypoint: ["/opt/kafka/bin/kafka-topics.sh"]
-    command: ["--bootstrap-server", "kafka:9092", "--create", "--if-not-exists", "--topic",
-              "guoyuan.market.replay.v1", "--partitions", "1", "--replication-factor", "1",
-              "--config", "retention.ms=-1"]
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 1 --replication-factor 1 --config retention.ms=-1
+        done
 
   seaweedfs:
     image: chrislusf/seaweedfs:4.57
     depends_on:
       keys: {condition: service_completed_successfully}
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        export AWS_ACCESS_KEY_ID=guoyuan-state
-        export AWS_SECRET_ACCESS_KEY="$$(cat /write/s3)"
-        export S3_BUCKET=guoyuan-state
-        exec weed mini -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0 -admin.allowInsecureBind=false
+    entrypoint: ["/bin/sh", "/bootstrap/seaweed.sh"]
+    tmpfs: [/run/iam]
     volumes:
+      - ./deploy/init/seaweed.sh:/bootstrap/seaweed.sh:ro
       - write-keys:/write:ro
+      - archive-keys:/archive:ro
       - seaweed-data:/data
     healthcheck:
       <<: *ready
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status"]
+
+  archive:
+    profiles: ["archive"]
+    image: guoyuan-archive:local
+    build: ./data-pipelines/archive
+    pull_policy: never
+    depends_on:
+      seaweedfs: {condition: service_healthy}
+    environment:
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - archive-keys:/run/archive:ro
+      - ${REPLAY_DIR:-./data-pipelines/replay}:/feed:ro
+      - ${RULE_DIR:-./backend/alert-service}:/rules:ro
+      - ${MARKET_DIR:-./data-pipelines/ingest}:/market:ro
+      - ${DAILY_DIR:-./data-pipelines/modeling}:/daily:ro
+      - ${ARCHIVE_RESTORE_DIR:-./data/archives}:/restore
 
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.56.12
@@ -171,6 +191,41 @@ services:
       jobmanager: {condition: service_healthy}
       taskmanager: {condition: service_started}
 
+  mysql:
+    image: mysql:8.4.13.1
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /admin/mysql_root
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_DATABASE: guoyuan_alerts
+      MYSQL_USER: alert_service
+      MYSQL_PASSWORD_FILE: /alerts/alerts_mysql
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00"]
+    volumes:
+      - mysql-admin:/admin:ro
+      - alert-keys:/alerts:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /alerts/alerts_mysql) mysql --protocol=TCP -h 127.0.0.1 -ualert_service -Dguoyuan_alerts -e 'SELECT 1' >/dev/null"]
+
+  alert-service:
+    image: guoyuan-alerts:local
+    build: ./backend/alert-service
+    pull_policy: never
+    depends_on:
+      mysql: {condition: service_healthy}
+      topics: {condition: service_completed_successfully}
+    environment:
+      REPLAY_MODE: ${REPLAY_MODE:-demo}
+      ALERT_PROFILE: ${ALERT_PROFILE:-balanced}
+      ALERT_PUBLISH: ${ALERT_PUBLISH:-true}
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    volumes:
+      - alert-keys:/run/guoyuan:ro
+      - ${RULE_DIR:-./backend/alert-service}:/rules:ro
+
   dashboard:
     image: guoyuan-dashboard:local
     pull_policy: never
@@ -199,3 +254,7 @@ volumes:
   kafka-data:
   ch-data:
   seaweed-data:
+  mysql-data:
+  alert-keys:
+  mysql-admin:
+  archive-keys:
