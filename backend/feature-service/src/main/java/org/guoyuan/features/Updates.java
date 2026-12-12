@@ -36,7 +36,14 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     }
 
     void publish(String latest) {
-        var event = new TextMessage("{\"type\":\"snapshot\",\"assets\":" + latest + "}");
+        broadcast(new TextMessage("{\"type\":\"snapshot\",\"assets\":" + latest + "}"));
+    }
+
+    void alert(String payload) {
+        broadcast(new TextMessage("{\"type\":\"alert.triggered\",\"event\":" + payload + "}"));
+    }
+
+    private void broadcast(TextMessage event) {
         for (var session : listeners) {
             try {
                 if (session.isOpen()) session.sendMessage(event);

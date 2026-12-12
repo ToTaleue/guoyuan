@@ -40,6 +40,7 @@ export function useFeed() {
   const [health, setHealth] = useState<Health>()
   const [snapshot, setSnapshot] = useState<Snapshot>()
   const [connected, setConnected] = useState(false)
+  const [alertId, setAlertId] = useState('')
   const [stale, setStale] = useState(false)
   useEffect(() => {
     let socket: WebSocket, retry: number, seq = 0
@@ -58,6 +59,7 @@ export function useFeed() {
       socket.onmessage = event => {
         const data = JSON.parse(event.data)
         if (data.type === 'snapshot') latest()
+        if (data.type === 'alert.triggered' && data.event?.event_id) setAlertId(data.event.event_id)
       }
       socket.onclose = () => {
         if (ctl.signal.aborted) return
@@ -71,7 +73,7 @@ export function useFeed() {
     const poll = window.setInterval(() => { check(); latest() }, 5000)
     return () => { ctl.abort(); clearTimeout(retry); clearInterval(poll); socket.close() }
   }, [])
-  return { snapshot, health, connected, stale }
+  return { snapshot, health, connected, alertId, stale }
 }
 
 export function useHistory(selected: Daily | undefined, days: number) {
