@@ -1,6 +1,6 @@
 # 部署
 
-根目录 `docker-compose.yml` 是计划中的一键启动入口。基础设施就绪后，依次初始化和迁移、导入并校验交付数据，再启动查询服务。OpenMetadata 通过 `lineage` profile 启用。
+根目录 `docker-compose.yml` 提供[任务二流式联调](../docs/09-任务二流式联调.md)。默认启动基础设施、Flink 与只读看板，`replay` profile 开启历史回放。初始化任务在命名卷中生成本地凭据。完整交付包导入、MySQL 和 OpenMetadata 仍按团队方案推进。
 
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [交付数据导入](import-data/README.md) · 校验数据包并写入各存储。

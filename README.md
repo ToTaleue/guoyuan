@@ -8,3 +8,9 @@
 - [数据流水线](data-pipelines/README.md) · Python 接入、采集、回放和建模。
 - [部署](deploy/README.md) · Compose 初始化、交付数据导入和血缘登记。
 - [架构设计](docs/01-架构设计.md) · 数据流与运行方式。
+
+## 本地演示任务二
+
+在新检出的仓库根目录执行 `docker compose --profile replay up --build -d`，打开 [市场状态看板](http://127.0.0.1:18765)。默认生成 4 条模拟序列。运行 `python test/accept_stream.py --late 0` 核对消息、日线、状态与缓存。
+
+接入任务一历史批次、使用冻结模型和验证故障恢复见[任务二流式联调](docs/09-任务二流式联调.md)。
