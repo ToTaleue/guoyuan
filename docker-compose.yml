@@ -81,6 +81,16 @@ services:
         bind:
           create_host_path: false
 
+  adminer:
+    image: adminer:5
+    depends_on:
+      import-history:
+        condition: service_completed_successfully
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+    ports:
+      - "127.0.0.1:${GUOYUAN_ADMINER_PORT:-18080}:8080"
+
 volumes:
   mysql:
   clickhouse:

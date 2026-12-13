@@ -12,7 +12,7 @@ import pyarrow.csv as arrow_csv
 import pyarrow.parquet as parquet
 
 from dim_asset import clean_catalog, write_catalog
-from history_manifest import FORMAT_VERSION, csv_rows, digest, identifier, json_bytes
+from history_manifest import FORMAT_VERSION, csv_rows, digest, identifier, json_bytes, source_object_key
 from market_quality import audit, read_observations
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,8 +50,9 @@ def archive_sources(source_dir, package, paths):
         archived.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, archived)
         info = artifact(package, archived)
-        sources.append({**info, 'source_name': relative.as_posix(),
-                        'object_key': f"raw/{info['sha256']}/{relative.name}"})
+        source_name = relative.as_posix()
+        sources.append({**info, 'source_name': source_name,
+                        'object_key': source_object_key(source_name, info['sha256'])})
     return sources
 
 

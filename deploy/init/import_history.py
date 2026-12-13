@@ -15,7 +15,9 @@ import pyarrow.compute as pc
 import pyarrow.parquet as parquet
 import pymysql
 
-from history_manifest import FORMAT_VERSION, csv_rows, digest, identifier, json_bytes
+from history_manifest import (
+    FORMAT_VERSION, LEGACY_FORMAT_VERSION, csv_rows, digest, identifier, json_bytes, source_object_key,
+)
 
 PACKAGE = Path('/package')
 BUCKET = 'guoyuan-ods'
@@ -50,14 +52,15 @@ def read_manifest(root):
     manifest = json.loads((root / 'manifest.json').read_bytes())
     package_id = manifest['package_id']
     expected = identifier({name: value for name, value in manifest.items() if name != 'package_id'})
-    if package_id != expected or manifest['schema_version'] != FORMAT_VERSION:
+    version = manifest['schema_version']
+    if package_id != expected or version not in (LEGACY_FORMAT_VERSION, FORMAT_VERSION):
         raise ValueError('Unexpected package identity or schema version')
     datasets = manifest['datasets']
     if sorted(dataset['dataset'] for dataset in datasets) != sorted(DIMENSIONS):
         raise ValueError('Package must include the three structured history datasets')
     for dataset in datasets:
         descriptor = {name: value for name, value in dataset.items() if name != 'batch_id'}
-        if dataset['batch_id'] != identifier({'schema_version': FORMAT_VERSION, **descriptor}):
+        if dataset['batch_id'] != identifier({'schema_version': version, **descriptor}):
             raise ValueError(f"Invalid batch identifier for {dataset['dataset']}")
         if dataset['dictionary']['table'] != DIMENSIONS[dataset['dataset']][0]:
             raise ValueError(f"Unexpected dictionary for {dataset['dataset']}")
@@ -68,7 +71,12 @@ def read_manifest(root):
         dictionary = check_artifact(root, dataset['dictionary'])
         if sum(1 for _ in csv_rows(dictionary)) != dataset['dictionary']['rows']:
             raise ValueError(f'Dictionary row count mismatch: {dictionary.name}')
-        for item in [*dataset['sources'], *dataset['audit']]:
+        for source in dataset['sources']:
+            name = source['source_name']
+            if source['path'] != f'ods/{name}' or source['object_key'] != source_object_key(name, source['sha256'], version):
+                raise ValueError(f'Invalid source path or object key: {name}')
+            check_artifact(root, source)
+        for item in dataset['audit']:
             check_artifact(root, item)
     return manifest
 
@@ -216,7 +224,7 @@ def import_dataset(cursor, s3, package_id, dataset):
                    (batch_id, package_id, table, manifest_key))
     try:
         cursor.executemany('INSERT INTO source_file (source_file_id, source_name, object_key, size_bytes) '
-                           'VALUES (%s, %s, %s, %s) AS incoming ON DUPLICATE KEY UPDATE object_key = incoming.object_key',
+                           'VALUES (%s, %s, %s, %s) ON DUPLICATE KEY UPDATE source_file_id = source_file.source_file_id',
                            [(item['sha256'], item['source_name'], item['object_key'], item['bytes']) for item in dataset['sources']])
         lookup = dictionary_ids(cursor, dataset)
         if len(lookup) != dataset['dictionary']['rows']:
@@ -254,7 +262,7 @@ def import_package(cursor, manifest):
         raise ValueError('This deployment already has a different package. Use a separate Compose project for the new initial snapshot.')
     cursor.execute('INSERT INTO ingest_package (package_id, schema_version, status) '
                    "VALUES (%s, %s, 'running') AS incoming ON DUPLICATE KEY UPDATE package_id = incoming.package_id",
-                   (package_id, FORMAT_VERSION))
+                   (package_id, manifest['schema_version']))
     try:
         s3 = boto3.client('s3', endpoint_url='http://seaweedfs:8333', config=Config(s3={'addressing_style': 'path'}))
         ensure_bucket(s3)
