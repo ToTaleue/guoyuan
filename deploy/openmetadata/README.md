@@ -1,3 +1,34 @@
-# OpenMetadata 初始化
+# OpenMetadata 历史血缘
 
-放置 `lineage` profile 使用的初始化脚本。OpenMetadata 就绪后，先用交付数据包里的资产映射登记 ClickHouse 表、Kafka topic 和 SeaweedFS 归档，再导入历史 OpenLineage 事件。初始化任务应支持重复执行。
+从仓库根目录启动。使用与历史导入相同的交付包，默认路径为 `cleaned-data/warehouse`。
+
+```sh
+docker compose --profile lineage up --build -d
+docker compose --profile lineage logs lineage-init
+```
+
+打开 [OpenMetadata](http://127.0.0.1:8585/)，本地默认账号为 `admin@open-metadata.org`，密码为 `admin`。在目录中搜索以下表名，打开 **Lineage** 标签。需要查看 ODS 原件时，打开上游 ODS 节点的详情，描述中列有归档清单及原件对象键。
+
+| ClickHouse 明细 | MySQL 字典 | ODS 原件 |
+| --- | --- | --- |
+| [dwd_asset_daily](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan.dwd_asset_daily/lineage) | `dim_asset` | 日行情 CSV 和代码对照 |
+| [dwd_indicator_value](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan.dwd_indicator_value/lineage) | `dim_indicator` | 指标观测工作簿 |
+| [dwd_calendar_release](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan.dwd_calendar_release/lineage) | `dim_indicator_definition` | 经济日历工作簿 |
+
+每张明细表对应三条边。ODS 原件分别连接明细和字典，字典连接明细。定位具体记录见[原件回查示例](../../docs/09-OpenMetadata首阶段血缘.md#本阶段覆盖与回查方式)。
+
+## 重跑和配置
+
+```sh
+docker compose --profile lineage run --rm --no-deps lineage-init
+```
+
+重跑复用现有资产，逐组读回并确认三条预期关系。初始化任务要求交付包及全部相关导入目标已经就绪。
+
+OpenMetadata 使用现有 MySQL 中独立的 `openmetadata_db` 和账号。首次建库可通过 `GUOYUAN_OPENMETADATA_DB_PASSWORD` 设置密码，已有账号继续沿用建库时的密码。Elasticsearch 使用独立卷，OpenMetadata 的 HTTP 端口绑定到本机，由 `GUOYUAN_OPENMETADATA_PORT` 覆盖。初始化任务支持通过 `GUOYUAN_OPENMETADATA_ADMIN_EMAIL` 和 `GUOYUAN_OPENMETADATA_ADMIN_PASSWORD` 使用已配置的账号，或通过 `GUOYUAN_OPENMETADATA_TOKEN` 使用已有授权令牌。
+
+本机验收时镜像仓库返回 502，使用已校验 SHA-256 的 OpenMetadata 2.1.1 官方发行包构建了本地镜像。重启同一套本地服务时可继续指定该镜像。
+
+```sh
+GUOYUAN_OPENMETADATA_IMAGE=guoyuan-openmetadata-server:2.1.1-local docker compose --profile lineage up --build -d
+```
