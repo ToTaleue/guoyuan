@@ -1,0 +1,9 @@
+FROM python:3.13-slim
+WORKDIR /app
+COPY deploy/init/history-requirements.txt ./requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+COPY data-pipelines/ingest/history_manifest.py ./
+COPY deploy/init/import_history.py ./
+COPY deploy/init/mysql ./mysql
+COPY deploy/init/clickhouse ./clickhouse
+ENTRYPOINT ["python", "-u", "/app/import_history.py"]
