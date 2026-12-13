@@ -2,7 +2,7 @@
 
 新闻、X 帖子、公众号索引和研报摘要共用两张 MySQL 表。原件归档至 SeaweedFS。列表按标的和日期查询，点开详情再读正文。 [看板第一版](02-实施路线图.md#看板第一版)
 
-## `content_item`
+## `dwd_content_item`
 
 一条资讯占一行。标题、正文和来源信息由导入程序从原件读取，摘要由 LLM 提取。
 
@@ -20,13 +20,13 @@
 
 以 `(source_type, source_record_key)` 为唯一键，支持重复导入。
 
-## `content_asset_impact`
+## `dwd_content_asset_impact`
 
 每行记录一篇内容对某个标的的一条陈述。同一篇研报可以对黄金给出利多判断，同时对美元给出利空判断。
 
 | 字段 | 建议类型 | 含义 |
 | --- | --- | --- |
-| `impact_id`、`content_id` | BIGINT UNSIGNED | 陈述主键和所属资讯 ID，后者关联 `content_item.content_id`。 |
+| `impact_id`、`content_id` | BIGINT UNSIGNED | 陈述主键和所属资讯 ID，后者关联 `dwd_content_item.content_id`。 |
 | `asset_id`、`asset_mention` | BIGINT UNSIGNED、VARCHAR(255) | 资产字典 ID 和原文中的产品名或代码。无法唯一匹配时保留原文，`asset_id` 为空。 |
 | `content_date` | DATE | 从所属资讯复制的日期，用于按标的筛选时间范围。源日期更正时同步更新。 |
 | `direction` | VARCHAR(16) | `bullish` 利多、`bearish` 利空、`neutral` 明确中性、`unknown` 方向无法判断。 |
