@@ -115,6 +115,13 @@ def normalize(record):
     return row
 
 
+def write_catalog(path, rows):
+    with path.open("w", encoding="utf-8", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=OUTPUT_COLUMNS)
+        writer.writeheader()
+        writer.writerows(rows)
+
+
 def main():
     parser = argparse.ArgumentParser(description="清洗代码对照并生成 dim_asset CSV")
     parser.add_argument("--source", type=Path, required=True)
@@ -128,10 +135,7 @@ def main():
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=args.output.parent) as scratch:
             staged = Path(scratch) / "dim_asset.csv"
-            with staged.open("w", encoding="utf-8", newline="") as stream:
-                writer = csv.DictWriter(stream, fieldnames=OUTPUT_COLUMNS)
-                writer.writeheader()
-                writer.writerows(rows)
+            write_catalog(staged, rows)
             staged.replace(args.output)
     except (OSError, ValueError, csv.Error) as error:
         parser.exit(1, f"清洗失败：{error}\n")
