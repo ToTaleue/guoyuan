@@ -52,7 +52,7 @@ rtk proxy python3 'data-pipelines/cleaning/日历数据/clean_calendar.py'
 
 | 产物 | 用途 |
 | --- | --- |
-| `calendar_releases.csv` | 清洗后的发布明细，含原始文本、数值状态、结构化明细和源行号。`release_clock` 为日内秒数，`*_detail` 为 JSON，十进制数以字符串保存。 |
+| `calendar_releases.csv` | 清洗暂存明细，含原始文本、数值状态、结构化明细和源位置。`release_clock` 为日内秒数，`*_detail` 为 JSON，十进制数以字符串保存。入库按表设计选取查询字段，批次归档保留 `release_id` 和源信息供回查。 |
 | `calendar_catalog.csv` | 字典暂存，含地区、分类、值类型和统计口径。`vote_options` 按源字段顺序登记，入库时按 `series_code` 分配或沿用 `series_id`。 |
 | `calendar_rejects.csv` | 排除或拒收记录，保留原始字段及原因。 |
 | `calendar_value_issues.csv` | 无法确认含义的值及对应的工作表、行、列和原文。 |
