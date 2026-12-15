@@ -154,6 +154,17 @@ services:
       timeout: 3s
       retries: 20
 
+  auth-db-init:
+    profiles: [backend]
+    build: *history-build
+    entrypoint: ["python", "-u", "/app/init_auth_database.py"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
   auth-service:
     profiles: [backend]
     build:
@@ -161,6 +172,8 @@ services:
       args:
         MODULE: auth-service
     depends_on:
+      auth-db-init:
+        condition: service_completed_successfully
       nacos:
         condition: service_healthy
     environment:
@@ -168,9 +181,10 @@ services:
       GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
       GUOYUAN_AUTH_BIND_ADDRESS: 0.0.0.0
       SERVER_PORT: 18084
-      GUOYUAN_AUTH_USERNAME: ${GUOYUAN_AUTH_USERNAME:-}
-      GUOYUAN_AUTH_PASSWORD: ${GUOYUAN_AUTH_PASSWORD:-}
-      GUOYUAN_AUTH_ROLE: ${GUOYUAN_AUTH_ROLE:-USER}
+      GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-}
+      GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:-}
+      GUOYUAN_AUTH_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_auth?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
       GUOYUAN_JWT_TTL: ${GUOYUAN_JWT_TTL:-15m}
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
       GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}

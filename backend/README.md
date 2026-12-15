@@ -11,7 +11,7 @@ Spring Boot 多模块项目。网关对接前端，各服务负责认证、查�
 
 ## 启动认证、注册发现和行情查询
 
-在仓库根目录准备历史数据包后，把 `GUOYUAN_AUTH_USERNAME` 和 `GUOYUAN_AUTH_PASSWORD` 加入本地 `.env`，或在当前 shell 导出这两个变量。前者为登录名，后者为登录密码。
+在仓库根目录准备历史数据包后，把 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD` 加入本地 `.env`，或在当前 shell 导出这两个变量。首次启动用这组凭据在 MySQL 中初始化管理员。管理员登录后可通过 `POST /api/auth/accounts` 为其他人开通普通账号。
 
 ```sh
 rtk proxy docker compose --profile backend up --build -d --wait

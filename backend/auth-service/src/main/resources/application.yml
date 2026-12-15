@@ -5,6 +5,10 @@ server:
 spring:
   application:
     name: auth-service
+  datasource:
+    url: ${GUOYUAN_AUTH_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan_auth?connectTimeout=3000&socketTimeout=5000}
+    username: guoyuan_auth
+    password: ${GUOYUAN_AUTH_MYSQL_PASSWORD:guoyuan-auth-local}
   cloud:
     nacos:
       discovery:
@@ -14,9 +18,8 @@ spring:
 
 guoyuan:
   auth:
-    username: ${GUOYUAN_AUTH_USERNAME:}
-    password: ${GUOYUAN_AUTH_PASSWORD:}
-    role: ${GUOYUAN_AUTH_ROLE:USER}
+    admin-username: ${GUOYUAN_AUTH_ADMIN_USERNAME:}
+    admin-password: ${GUOYUAN_AUTH_ADMIN_PASSWORD:}
     ttl: ${GUOYUAN_JWT_TTL:15m}
     issuer: ${GUOYUAN_JWT_ISSUER:guoyuan-auth}
     audience: ${GUOYUAN_JWT_AUDIENCE:guoyuan-market}
