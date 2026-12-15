@@ -14,7 +14,7 @@ docker compose up --build -d
 
 | 服务 | 本机入口 | 可查看内容 |
 | --- | --- | --- |
-| MySQL | [Adminer](http://127.0.0.1:18080/)，服务器 `mysql`，用户名和库名 `guoyuan` | 资产、指标和经济日历字典，来源及导入状态 |
+| MySQL | [Adminer](http://127.0.0.1:18090/)，服务器 `mysql`，用户名和库名 `guoyuan` | 资产、指标和经济日历字典，来源及导入状态 |
 | ClickHouse | [查询页面](http://127.0.0.1:18123/play)，用户名和库名 `guoyuan` | `dwd_asset_daily`、`dwd_indicator_value`、`dwd_calendar_release` |
 | SeaweedFS | [对象浏览器](http://127.0.0.1:18888/buckets/guoyuan-ods/) | `raw/` 原件、`batches/` 对账材料、`packages/` 交付包清单 |
 

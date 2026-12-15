@@ -15,4 +15,4 @@ rtk proxy pnpm --dir frontend dev
 
 打开 `http://127.0.0.1:5173/`，默认进入「历史行情与事件」。导航栏可切换到「数据目录」。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
 
-开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。网关默认地址为 `http://127.0.0.1:18080`。若同时运行仓库的 Adminer 和独立后端，在启动 Compose 时为两者分配不同端口，并在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL` 指向实际网关。WebSocket 联调时，将前端地址加入网关的 `GUOYUAN_WS_ALLOWED_ORIGINS`。
+开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。

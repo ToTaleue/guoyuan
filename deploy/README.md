@@ -24,7 +24,7 @@ docker compose exec clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER
 docker compose logs import-history
 ```
 
-在 [Adminer](http://127.0.0.1:18080/) 选择 MySQL，服务器填 `mysql`，用户和库名填 `guoyuan`，默认密码为 `guoyuan-local`。ClickHouse 页面可执行 `SHOW TABLES FROM guoyuan`。SeaweedFS 的 S3 端点是 `http://127.0.0.1:18333`，默认访问键为 `guoyuan`，密钥为 `guoyuan-local-secret`。所有发布端口绑定在本机地址，可用 `docker-compose.yml` 里的 `GUOYUAN_*` 变量覆盖。
+在 [Adminer](http://127.0.0.1:18090/) 选择 MySQL，服务器填 `mysql`，用户和库名填 `guoyuan`，默认密码为 `guoyuan-local`。ClickHouse 页面可执行 `SHOW TABLES FROM guoyuan`。SeaweedFS 的 S3 端点是 `http://127.0.0.1:18333`，默认访问键为 `guoyuan`，密钥为 `guoyuan-local-secret`。所有发布端口绑定在本机地址，可用 `docker-compose.yml` 里的 `GUOYUAN_*` 变量覆盖。
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 

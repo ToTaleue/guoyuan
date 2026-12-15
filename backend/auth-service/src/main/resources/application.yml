@@ -1,0 +1,23 @@
+server:
+  address: ${GUOYUAN_AUTH_BIND_ADDRESS:127.0.0.1}
+  port: ${GUOYUAN_AUTH_PORT:18084}
+
+spring:
+  application:
+    name: auth-service
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${GUOYUAN_NACOS_DISCOVERY_ENABLED:false}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:18848}
+        prefer-ip-address: true
+
+guoyuan:
+  auth:
+    username: ${GUOYUAN_AUTH_USERNAME:}
+    password: ${GUOYUAN_AUTH_PASSWORD:}
+    role: ${GUOYUAN_AUTH_ROLE:USER}
+    ttl: ${GUOYUAN_JWT_TTL:15m}
+    issuer: ${GUOYUAN_JWT_ISSUER:guoyuan-auth}
+    audience: ${GUOYUAN_JWT_AUDIENCE:guoyuan-market}
+    secure-cookie: ${GUOYUAN_SECURE_COOKIE:true}

@@ -8,3 +8,23 @@ Spring Boot 多模块项目。网关对接前端，各服务负责认证、查�
 - [特征服务](feature-service/README.md)
 - [预警服务](alert-service/README.md)
 - [WebSocket 推送服务](push-service/README.md)
+
+## 启动认证、注册发现和行情查询
+
+在仓库根目录准备历史数据包后，把 `GUOYUAN_AUTH_USERNAME` 和 `GUOYUAN_AUTH_PASSWORD` 加入本地 `.env`，或在当前 shell 导出这两个变量。前者为登录名，后者为登录密码。
+
+```sh
+rtk proxy docker compose --profile backend up --build -d --wait
+```
+
+网关监听 `127.0.0.1:18080`，Nacos 控制台监听 `127.0.0.1:18880`，Adminer 监听 `127.0.0.1:18090`。认证和行情服务在 Compose 内网注册到 Nacos，由网关按服务名转发。服务配置从 `application.yml` 和环境变量读取。
+
+通过网关向 `POST /api/auth/login` 发送包含 `username` 和 `password` 的 JSON。用响应中的 `accessToken` 设置 `Authorization: Bearer <accessToken>`，即可请求 `GET /api/data/assets` 和 `GET /api/data/assets/1/daily`。前端 Vite 开发服务器默认把 `/api` 转发到该网关。
+
+## 本机构建
+
+```sh
+rtk proxy backend/mvnw -f backend/pom.xml verify
+```
+
+使用 JDK 25。只启动仓库组件时可直接运行 `docker compose up --build -d`，联合演示 OpenMetadata 时可同时启用 `backend` 和 `lineage` profile。

@@ -16,6 +16,20 @@ x-openmetadata-environment: &openmetadata-environment
   AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
   SERVER_HOST_API_URL: http://openmetadata-server:8585/api
 
+x-backend-healthcheck: &backend-healthcheck
+  test:
+    - CMD
+    - bash
+    - -ec
+    - |
+      exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT}
+      printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+      read -r status <&3
+      [[ "$$status" == *" 200 "* ]]
+  interval: 3s
+  timeout: 3s
+  retries: 30
+
 services:
   mysql:
     image: mysql:8.4.13.1
@@ -105,7 +119,108 @@ services:
     environment:
       ADMINER_DEFAULT_SERVER: mysql
     ports:
-      - "127.0.0.1:${GUOYUAN_ADMINER_PORT:-18080}:8080"
+      - "127.0.0.1:${GUOYUAN_ADMINER_PORT:-18090}:8080"
+
+  nacos:
+    profiles: [backend]
+    image: nacos/nacos-server:v3.1.1
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        export NACOS_AUTH_TOKEN="$$(head -c 48 /dev/urandom | base64)"
+        export NACOS_AUTH_IDENTITY_KEY="nacos-local"
+        export NACOS_AUTH_IDENTITY_VALUE="$$(head -c 24 /dev/urandom | base64)"
+        exec sh bin/docker-startup.sh
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+      # Local development endpoints are bound to loopback.
+      JAVA_TOOL_OPTIONS: >-
+        -Dnacos.core.auth.enabled=false
+        -Dnacos.core.auth.admin.enabled=false
+        -Dnacos.core.auth.console.enabled=false
+    ports:
+      - "127.0.0.1:18848:8848"
+      - "127.0.0.1:19848:9848"
+      - "127.0.0.1:18880:8080"
+    volumes:
+      - nacos-data:/home/nacos/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8848/nacos/v3/admin/core/state/readiness"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  auth-service:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: auth-service
+    depends_on:
+      nacos:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_AUTH_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18084
+      GUOYUAN_AUTH_USERNAME: ${GUOYUAN_AUTH_USERNAME:-}
+      GUOYUAN_AUTH_PASSWORD: ${GUOYUAN_AUTH_PASSWORD:-}
+      GUOYUAN_AUTH_ROLE: ${GUOYUAN_AUTH_ROLE:-USER}
+      GUOYUAN_JWT_TTL: ${GUOYUAN_JWT_TTL:-15m}
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+      GUOYUAN_SECURE_COOKIE: ${GUOYUAN_SECURE_COOKIE:-true}
+    healthcheck: *backend-healthcheck
+
+  data-service:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: data-service
+    depends_on:
+      nacos:
+        condition: service_healthy
+      import-history:
+        condition: service_completed_successfully
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_DATA_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18081
+      GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
+      GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
+    healthcheck: *backend-healthcheck
+
+  api-gateway:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: api-gateway
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      data-service:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_GATEWAY_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18080
+      GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+    ports:
+      - "127.0.0.1:${GUOYUAN_GATEWAY_PORT:-18080}:18080"
+    healthcheck: *backend-healthcheck
 
   openmetadata-search:
     profiles: [lineage]
@@ -183,3 +298,4 @@ volumes:
   clickhouse:
   seaweedfs:
   openmetadata-search:
+  nacos-data:
