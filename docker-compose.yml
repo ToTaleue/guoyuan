@@ -214,6 +214,29 @@ services:
       GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
     healthcheck: *backend-healthcheck
 
+  push-service:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: push-service
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      nacos:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_PUSH_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18085
+      GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173}
+      GUOYUAN_PUSH_DEMO_ENABLED: ${GUOYUAN_PUSH_DEMO_ENABLED:-false}
+    healthcheck: *backend-healthcheck
+
   api-gateway:
     profiles: [backend]
     build:
@@ -229,6 +252,7 @@ services:
       NACOS_SERVER_ADDR: nacos:8848
       GUOYUAN_GATEWAY_BIND_ADDRESS: 0.0.0.0
       SERVER_PORT: 18080
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173}
       GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
       GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
