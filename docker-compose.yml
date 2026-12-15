@@ -34,14 +34,14 @@ services:
   mysql:
     image: mysql:8.4.13.1
     environment:
-      MYSQL_DATABASE: guoyuan
+      MYSQL_DATABASE: guoyuan_data
       MYSQL_USER: guoyuan
       MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
       MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
     ports:
       - "127.0.0.1:${GUOYUAN_MYSQL_PORT:-13306}:3306"
     volumes:
-      - mysql:/var/lib/mysql
+      - mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null"]
       interval: 3s
@@ -51,7 +51,7 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.56.12
     environment:
-      CLICKHOUSE_DB: guoyuan
+      CLICKHOUSE_DB: guoyuan_data
       CLICKHOUSE_USER: guoyuan
       CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
@@ -59,7 +59,7 @@ services:
       - "127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:-18123}:8123"
       - "127.0.0.1:${GUOYUAN_CLICKHOUSE_NATIVE_PORT:-19000}:9000"
     volumes:
-      - clickhouse:/var/lib/clickhouse
+      - clickhouse-data:/var/lib/clickhouse
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD --database $$CLICKHOUSE_DB --query 'SELECT 1' >/dev/null"]
       interval: 3s
@@ -193,7 +193,7 @@ services:
       GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
       GUOYUAN_DATA_BIND_ADDRESS: 0.0.0.0
       SERVER_PORT: 18081
-      GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_data?connectTimeout=3000&socketTimeout=5000
       GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
       GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
       GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
@@ -230,7 +230,7 @@ services:
       xpack.security.enabled: "false"
       ES_JAVA_OPTS: -Xms1g -Xmx1g
     volumes:
-      - openmetadata-search:/usr/share/elasticsearch/data
+      - openmetadata-search-data:/usr/share/elasticsearch/data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null"]
       interval: 5s
@@ -294,8 +294,8 @@ services:
         condition: service_healthy
 
 volumes:
-  mysql:
-  clickhouse:
+  mysql-data:
+  clickhouse-data:
   seaweedfs:
-  openmetadata-search:
+  openmetadata-search-data:
   nacos-data:

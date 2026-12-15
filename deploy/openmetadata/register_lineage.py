@@ -6,7 +6,7 @@ from urllib.request import Request, urlopen
 
 import pymysql
 
-from import_history import BUCKET, DIMENSIONS, PACKAGE, clickhouse, read_manifest
+from import_history import BUCKET, DATABASE, DIMENSIONS, PACKAGE, clickhouse, read_manifest
 
 API = 'http://openmetadata-server:8585/api/v1'
 STORAGE_SERVICE = 'guoyuan_seaweedfs'
@@ -87,9 +87,9 @@ def column(name, native):
 
 def table_columns(cursor, facts, dictionary):
     tables = clickhouse('SELECT name, type FROM system.columns '
-                        f"WHERE database = 'guoyuan' AND table = '{facts}' ORDER BY position FORMAT JSONEachRow")
+                        f"WHERE database = '{DATABASE}' AND table = '{facts}' ORDER BY position FORMAT JSONEachRow")
     cursor.execute('SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS '
-                   'WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION', ('guoyuan', dictionary))
+                   'WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION', (DATABASE, dictionary))
     fact_columns = [column(item['name'], item['type']) for item in map(json.loads, tables.splitlines())]
     dictionary_columns = [column(name, native) for name, native in cursor.fetchall()]
     if not fact_columns or not dictionary_columns:
@@ -109,7 +109,7 @@ def create_catalog(token):
         service = f'guoyuan_{engine}'
         put(token, 'services/databaseServices', {'name': service, 'serviceType': service_type})
         database = put(token, 'databases', {'name': 'default', 'service': service})
-        schema = put(token, 'databaseSchemas', {'name': 'guoyuan', 'database': database['fullyQualifiedName']})
+        schema = put(token, 'databaseSchemas', {'name': DATABASE, 'database': database['fullyQualifiedName']})
         schemas[engine] = schema['fullyQualifiedName']
     return bucket, schemas
 
@@ -158,7 +158,7 @@ def register_dataset(token, cursor, dataset, manifest_key, bucket, schemas):
 def main():
     manifest = read_manifest(PACKAGE)
     with pymysql.connect(host='mysql', user='guoyuan', password=os.environ['MYSQL_PASSWORD'],
-                         database='guoyuan', charset='utf8mb4') as connection:
+                         database=DATABASE, charset='utf8mb4') as connection:
         with connection.cursor() as cursor:
             keys = ready_manifests(cursor, manifest)
             token = authenticate()

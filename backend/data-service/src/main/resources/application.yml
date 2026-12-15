@@ -15,7 +15,7 @@ spring:
     problemdetails:
       enabled: true
   datasource:
-    url: ${GUOYUAN_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan?connectTimeout=3000&socketTimeout=5000}
+    url: ${GUOYUAN_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan_data?connectTimeout=3000&socketTimeout=5000}
     username: ${GUOYUAN_MYSQL_USER:guoyuan}
     password: ${GUOYUAN_MYSQL_PASSWORD:guoyuan-local}
     hikari:
@@ -25,7 +25,7 @@ spring:
 guoyuan:
   clickhouse:
     url: ${GUOYUAN_CLICKHOUSE_URL:http://127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:18123}}
-    database: ${GUOYUAN_CLICKHOUSE_DB:guoyuan}
+    database: ${GUOYUAN_CLICKHOUSE_DB:guoyuan_data}
     username: ${GUOYUAN_CLICKHOUSE_USER:guoyuan}
     password: ${GUOYUAN_CLICKHOUSE_PASSWORD:guoyuan-local}
   openmetadata:

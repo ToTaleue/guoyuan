@@ -11,9 +11,9 @@ docker compose --profile lineage logs lineage-init
 
 | ClickHouse 明细 | MySQL 字典 | ODS 原件 |
 | --- | --- | --- |
-| [dwd_asset_daily](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan.dwd_asset_daily/lineage) | `dim_asset` | 日行情 CSV 和代码对照 |
-| [dwd_indicator_value](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan.dwd_indicator_value/lineage) | `dim_indicator` | 指标观测工作簿 |
-| [dwd_calendar_release](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan.dwd_calendar_release/lineage) | `dim_indicator_definition` | 经济日历工作簿 |
+| [dwd_asset_daily](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan_data.dwd_asset_daily/lineage) | `dim_asset` | 日行情 CSV 和代码对照 |
+| [dwd_indicator_value](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan_data.dwd_indicator_value/lineage) | `dim_indicator` | 指标观测工作簿 |
+| [dwd_calendar_release](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan_data.dwd_calendar_release/lineage) | `dim_indicator_definition` | 经济日历工作簿 |
 
 每张明细表对应三条边。ODS 原件分别连接明细和字典，字典连接明细。定位具体记录见[原件回查示例](../../docs/09-OpenMetadata首阶段血缘.md#本阶段覆盖与回查方式)。
 

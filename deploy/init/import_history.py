@@ -20,6 +20,7 @@ from history_manifest import (
 )
 
 PACKAGE = Path('/package')
+DATABASE = 'guoyuan_data'
 BUCKET = 'guoyuan-ods'
 DIMENSIONS = {
     'dwd_asset_daily': ('dim_asset', 'wind_code', 'asset_id', (
@@ -82,7 +83,7 @@ def read_manifest(root):
 
 
 def clickhouse(query, data=None):
-    params = urlencode({'database': 'guoyuan', 'query': query, 'wait_end_of_query': 1,
+    params = urlencode({'database': DATABASE, 'query': query, 'wait_end_of_query': 1,
                         'input_format_null_as_default': 0})
     request = Request(f'http://clickhouse:8123/?{params}', method='POST', data=data or b'', headers={
         'X-ClickHouse-User': 'guoyuan', 'X-ClickHouse-Key': os.environ['CLICKHOUSE_PASSWORD'],
@@ -283,7 +284,7 @@ def import_package(cursor, manifest):
 def main():
     manifest = read_manifest(PACKAGE)
     with pymysql.connect(host='mysql', user='guoyuan', password=os.environ['MYSQL_PASSWORD'],
-                         database='guoyuan', charset='utf8mb4', autocommit=True) as connection:
+                         database=DATABASE, charset='utf8mb4', autocommit=True) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SET time_zone = '+00:00'")
             import_package(cursor, manifest)

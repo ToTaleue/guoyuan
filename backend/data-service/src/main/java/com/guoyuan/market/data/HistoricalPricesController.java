@@ -28,7 +28,7 @@ class HistoricalPricesController {
     private static final LocalDate EXCLUSIVE_DATE_LIMIT = LocalDate.of(2300, 1, 1);
     private static final BigInteger MAX_ASSET_ID = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private static final int MAX_RANGE_DAYS = 366;
-    private static final String LINEAGE_PATH = "/table/guoyuan_clickhouse.default.guoyuan.dwd_asset_daily/lineage";
+    private static final String LINEAGE_PATH = "/table/guoyuan_clickhouse.default.guoyuan_data.dwd_asset_daily/lineage";
 
     private final AssetCatalog assets;
     private final DailyPrices prices;
