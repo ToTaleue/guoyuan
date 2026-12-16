@@ -10,3 +10,5 @@
 !data-pipelines/
 !data-pipelines/ingest/
 !data-pipelines/ingest/history_manifest.py
+!deploy/openmetadata/
+!deploy/openmetadata/*.py

@@ -1,6 +1,6 @@
 # 部署
 
-根目录 `docker-compose.yml` 提供结构化历史数据仓库的一键启动入口。当前提供 MySQL、ClickHouse、SeaweedFS、Adminer 和一次性导入任务。查询服务和 OpenMetadata 接入见实施路线图。
+根目录 `docker-compose.yml` 提供结构化历史数据仓库的一键启动入口。当前提供 MySQL、ClickHouse、SeaweedFS、Adminer 和一次性导入任务。`lineage` profile 提供 OpenMetadata 及历史血缘初始化。
 
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。

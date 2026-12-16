@@ -6,4 +6,6 @@ COPY data-pipelines/ingest/history_manifest.py ./
 COPY deploy/init/import_history.py ./
 COPY deploy/init/mysql ./mysql
 COPY deploy/init/clickhouse ./clickhouse
+COPY deploy/openmetadata/*.py ./openmetadata/
+ENV PYTHONPATH=/app
 ENTRYPOINT ["python", "-u", "/app/import_history.py"]
