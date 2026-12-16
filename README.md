@@ -10,12 +10,12 @@
 docker compose up --build -d
 ```
 
-导入完成后 Compose 启动 MySQL 的浏览器入口。`docker compose logs import-history` 可查看导入结果。MySQL 和 ClickHouse 使用数据库 `guoyuan`。SeaweedFS 的 `guoyuan-ods` 桶保存原件和对账材料。
+导入完成后 Compose 启动 MySQL 的浏览器入口。`docker compose logs import-history` 可查看导入结果。MySQL 和 ClickHouse 使用数据库 `guoyuan_data`。SeaweedFS 的 `guoyuan-ods` 桶保存原件和对账材料。
 
 | 服务 | 本机入口 | 可查看内容 |
 | --- | --- | --- |
-| MySQL | [Adminer](http://127.0.0.1:18080/)，服务器 `mysql`，用户名和库名 `guoyuan` | 资产、指标和经济日历字典，来源及导入状态 |
-| ClickHouse | [查询页面](http://127.0.0.1:18123/play)，用户名和库名 `guoyuan` | `dwd_asset_daily`、`dwd_indicator_value`、`dwd_calendar_release` |
+| MySQL | [Adminer](http://127.0.0.1:18090/)，服务器 `mysql`，用户名 `guoyuan`，库名 `guoyuan_data` | 资产、指标和经济日历字典，来源及导入状态 |
+| ClickHouse | [查询页面](http://127.0.0.1:18123/play)，用户名 `guoyuan`，库名 `guoyuan_data` | `dwd_asset_daily`、`dwd_indicator_value`、`dwd_calendar_release` |
 | SeaweedFS | [对象浏览器](http://127.0.0.1:18888/buckets/guoyuan-ods/) | `raw/` 原件、`batches/` 对账材料、`packages/` 交付包清单 |
 
 MySQL 和 ClickHouse 默认本机密码为 `guoyuan-local`。访问设置、重新生成数据包和校验命令见[部署说明](deploy/README.md#结构化历史数据启动)。

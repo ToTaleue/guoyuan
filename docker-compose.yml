@@ -16,18 +16,32 @@ x-openmetadata-environment: &openmetadata-environment
   AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
   SERVER_HOST_API_URL: http://openmetadata-server:8585/api
 
+x-backend-healthcheck: &backend-healthcheck
+  test:
+    - CMD
+    - bash
+    - -ec
+    - |
+      exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT}
+      printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+      read -r status <&3
+      [[ "$$status" == *" 200 "* ]]
+  interval: 3s
+  timeout: 3s
+  retries: 30
+
 services:
   mysql:
     image: mysql:8.4.13.1
     environment:
-      MYSQL_DATABASE: guoyuan
+      MYSQL_DATABASE: guoyuan_data
       MYSQL_USER: guoyuan
       MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
       MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
     ports:
       - "127.0.0.1:${GUOYUAN_MYSQL_PORT:-13306}:3306"
     volumes:
-      - mysql:/var/lib/mysql
+      - mysql-data:/var/lib/mysql
     healthcheck:
       test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null"]
       interval: 3s
@@ -37,7 +51,7 @@ services:
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.56.12
     environment:
-      CLICKHOUSE_DB: guoyuan
+      CLICKHOUSE_DB: guoyuan_data
       CLICKHOUSE_USER: guoyuan
       CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
@@ -45,7 +59,7 @@ services:
       - "127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:-18123}:8123"
       - "127.0.0.1:${GUOYUAN_CLICKHOUSE_NATIVE_PORT:-19000}:9000"
     volumes:
-      - clickhouse:/var/lib/clickhouse
+      - clickhouse-data:/var/lib/clickhouse
     healthcheck:
       test: ["CMD-SHELL", "clickhouse-client --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD --database $$CLICKHOUSE_DB --query 'SELECT 1' >/dev/null"]
       interval: 3s
@@ -105,7 +119,146 @@ services:
     environment:
       ADMINER_DEFAULT_SERVER: mysql
     ports:
-      - "127.0.0.1:${GUOYUAN_ADMINER_PORT:-18080}:8080"
+      - "127.0.0.1:${GUOYUAN_ADMINER_PORT:-18090}:8080"
+
+  nacos:
+    profiles: [backend]
+    image: nacos/nacos-server:v3.1.1
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        export NACOS_AUTH_TOKEN="$$(head -c 48 /dev/urandom | base64)"
+        export NACOS_AUTH_IDENTITY_KEY="nacos-local"
+        export NACOS_AUTH_IDENTITY_VALUE="$$(head -c 24 /dev/urandom | base64)"
+        exec sh bin/docker-startup.sh
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+      # Local development endpoints are bound to loopback.
+      JAVA_TOOL_OPTIONS: >-
+        -Dnacos.core.auth.enabled=false
+        -Dnacos.core.auth.admin.enabled=false
+        -Dnacos.core.auth.console.enabled=false
+    ports:
+      - "127.0.0.1:18848:8848"
+      - "127.0.0.1:19848:9848"
+      - "127.0.0.1:18880:8080"
+    volumes:
+      - nacos-data:/home/nacos/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8848/nacos/v3/admin/core/state/readiness"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  auth-db-init:
+    profiles: [backend]
+    build: *history-build
+    entrypoint: ["python", "-u", "/app/init_auth_database.py"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  auth-service:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: auth-service
+    depends_on:
+      auth-db-init:
+        condition: service_completed_successfully
+      nacos:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_AUTH_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18084
+      GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-}
+      GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:-}
+      GUOYUAN_AUTH_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_auth?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+      GUOYUAN_JWT_TTL: ${GUOYUAN_JWT_TTL:-15m}
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+      GUOYUAN_SECURE_COOKIE: ${GUOYUAN_SECURE_COOKIE:-true}
+    healthcheck: *backend-healthcheck
+
+  data-service:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: data-service
+    depends_on:
+      nacos:
+        condition: service_healthy
+      import-history:
+        condition: service_completed_successfully
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_DATA_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18081
+      GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_data?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
+      GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
+    healthcheck: *backend-healthcheck
+
+  push-service:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: push-service
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      nacos:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_PUSH_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18085
+      GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173}
+      GUOYUAN_PUSH_DEMO_ENABLED: ${GUOYUAN_PUSH_DEMO_ENABLED:-false}
+    healthcheck: *backend-healthcheck
+
+  api-gateway:
+    profiles: [backend]
+    build:
+      context: ./backend
+      args:
+        MODULE: api-gateway
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      data-service:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_GATEWAY_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18080
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173}
+      GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+    ports:
+      - "127.0.0.1:${GUOYUAN_GATEWAY_PORT:-18080}:18080"
+    healthcheck: *backend-healthcheck
 
   openmetadata-search:
     profiles: [lineage]
@@ -115,7 +268,7 @@ services:
       xpack.security.enabled: "false"
       ES_JAVA_OPTS: -Xms1g -Xmx1g
     volumes:
-      - openmetadata-search:/usr/share/elasticsearch/data
+      - openmetadata-search-data:/usr/share/elasticsearch/data
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null"]
       interval: 5s
@@ -179,7 +332,8 @@ services:
         condition: service_healthy
 
 volumes:
-  mysql:
-  clickhouse:
+  mysql-data:
+  clickhouse-data:
   seaweedfs:
-  openmetadata-search:
+  openmetadata-search-data:
+  nacos-data:
