@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { loadMarkets } from './market-data'
 import type { Market, Point } from './market-data'
 import { ApiError } from '../api'
+import { EconomicCalendar } from './EconomicCalendar'
 import './market.css'
 
 const favoriteStorageKey = 'guoyuan.prototype.favorite-assets'
@@ -26,7 +27,7 @@ const changeClass = (value: number) => value >= 0 ? 'up' : 'down'
 const unitNames: Record<string, string> = { index_points: '点', percent: '%', USD: '美元', usd: '美元' }
 const unitText = (market: Market) => unitNames[market.unit] ?? market.unit
 
-function Chart({ market, days, hovered, onHover }: { market: Market; days: number; hovered?: Point; onHover: (point?: Point) => void }) {
+function Chart({ market, days, hovered, onHover, onSelectDate }: { market: Market; days: number; hovered?: Point; onHover: (point?: Point) => void; onSelectDate: (date: string) => void }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const cutoff = new Date(`${last(market).date}T00:00:00Z`)
   cutoff.setUTCDate(cutoff.getUTCDate() - days)
@@ -103,7 +104,7 @@ function Chart({ market, days, hovered, onHover }: { market: Market; days: numbe
     const ratio = (event.clientX - bounds.left - 12) / (bounds.width - 84)
     const index = Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1))))
     onHover(points[index])
-  }} onPointerLeave={() => onHover()} />
+  }} onPointerLeave={() => onHover()} onClick={() => { if (active) onSelectDate(active.date) }} />
 }
 
 function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }: {
@@ -149,10 +150,6 @@ function PriceHeader({ market, hovered }: { market: Market; hovered?: Point }) {
 
 function RangeBar({ days, setDays }: { days: number; setDays: (days: number) => void }) {
   return <div className="range-bar"><span>历史走势</span><div>{ranges.map(([label, value]) => <button key={value} className={days === value ? 'active' : ''} onClick={() => setDays(value)}>{label}</button>)}</div></div>
-}
-
-function Events() {
-  return <section className="market-panel events"><div className="panel-heading"><strong>经济日历</strong><span>事件</span></div><div className="event-empty">经济日历待接入</div></section>
 }
 
 function Sparkline({ market }: { market: Market }) {
@@ -224,6 +221,7 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
   const [selectedCode, setSelectedCode] = useState('000300.SH')
   const [days, setDays] = useState(180)
   const [hovered, setHovered] = useState<Point>()
+  const [calendarDate, setCalendarDate] = useState('')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>(() => {
@@ -281,6 +279,7 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
   }
   const select = (market: Market) => {
     setSelectedCode(market.code)
+    setCalendarDate(last(market).date)
     setHovered(undefined)
     const index = favorites.findIndex(item => item.code === market.code)
     if (index !== -1) setFavoritePage(Math.floor(index / pageSize))
@@ -296,17 +295,17 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
         <section className="market-panel chart-panel">
           <PriceHeader market={selected} hovered={hovered}/>
           <RangeBar days={days} setDays={value => { setDays(value); setHovered(undefined) }}/>
-          <Chart market={selected} days={days} hovered={hovered} onHover={setHovered}/>
+          <Chart market={selected} days={days} hovered={hovered} onHover={setHovered} onSelectDate={setCalendarDate}/>
           <div className="chart-footer">
-            <span>{selected.code} · ClickHouse · DWD 日行情</span>
+            <span>{selected.code} · DWD 日行情 · 点击图中日期查看日历</span>
             <a href={selected.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a>
           </div>
         </section>
         <aside className="terminal-side">
           <Watchlist markets={markets} selected={selected} select={select} favoriteCodes={favoriteCodes} toggleFavorite={toggleFavorite}/>
-          <Events/>
         </aside>
       </div>
+      <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
     </>}
   </div>
 }

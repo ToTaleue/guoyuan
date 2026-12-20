@@ -107,3 +107,10 @@
 .login-card { width: 100%; max-width: 380px; background: var(--panel); }
 .login-card h1 { font-size: 23px; font-weight: 600; color: var(--text); margin: 0 0 24px; }
 .login-error { margin-bottom: 16px; }
+.calendar-panel { margin-top: 16px; }
+.dataset-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 16px; }
+.dataset-filters input, .dataset-filters select { background: var(--panel); color: var(--text); border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; outline-color: var(--accent); min-width: 0; }
+.dataset-filters .data-status { margin-left: auto; }
+.table-secondary { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.terminal-side { grid-template-rows: 1fr; }
+.terminal-side .watch-rows { max-height: 490px; }
