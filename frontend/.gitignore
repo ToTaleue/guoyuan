@@ -1,2 +1,5 @@
 node_modules/
 dist/
+offline/
+public/data/market.json
+.local-check/

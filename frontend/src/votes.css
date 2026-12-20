@@ -1,0 +1,132 @@
+.votes {
+  padding: 18px var(--pad);
+}
+.votes-head,
+.votes-list strong {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.votes-head {
+  font-size: 13px;
+  color: var(--muted);
+  flex-wrap: wrap;
+  row-gap: 8px;
+}
+.votes-head time {
+  margin-left: auto;
+}
+.votes-head .link {
+  margin-left: 4px;
+}
+.votes-head h2 + .link {
+  margin-left: auto;
+}
+.votes-count {
+  font-size: 12px;
+}
+.votes h2 span,
+.votes strong span {
+  padding: 2px 8px;
+  font-size: 12px;
+  font-weight: 550;
+  background: #edf2fa;
+  color: #51688c;
+  border-radius: 5px;
+}
+.votes h2 span {
+  font-size: 14px;
+}
+.votes span[data-vote='偏多'] {
+  background: #fff0ef;
+  color: #c5363b;
+}
+.votes span[data-vote='偏空'] {
+  background: #e5f7f1;
+  color: #007c5f;
+}
+#votes-rule {
+  margin-top: 12px;
+  font-size: 13px;
+  color: #516582;
+  line-height: 1.8;
+}
+.votes-list {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 0;
+  margin-top: 16px;
+}
+.votes-list button {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 16px;
+  color: var(--muted);
+  font-size: 12px;
+  padding-left: var(--pad);
+  border-left: 1px solid var(--line);
+}
+.votes-list button:first-child {
+  padding-left: 0;
+  border: 0;
+}
+.votes-list button > span {
+  white-space: nowrap;
+}
+.votes-list b {
+  font-weight: 500;
+  color: #304568;
+}
+.votes-list strong {
+  flex-basis: 100%;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  gap: 8px;
+}
+.votes-list button:hover strong {
+  color: var(--blue);
+}
+@media (max-width: 960px) {
+  .votes-list {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .votes-list button:nth-child(odd) {
+    padding-left: 0;
+    border: 0;
+  }
+}
+@media (max-width: 640px) {
+  .votes {
+    padding: 15px;
+  }
+  .votes-head {
+    justify-content: space-between;
+    font-size: 12px;
+  }
+  .votes-head .link {
+    order: 1;
+  }
+  .votes-head time,
+  .votes-count {
+    order: 2;
+    margin: 0;
+  }
+  .votes-list button {
+    flex-flow: column nowrap;
+    align-items: start;
+    gap: 3px;
+    padding-left: 12px;
+  }
+  .votes-list strong {
+    flex-basis: auto;
+    font-size: 14px;
+    margin-bottom: 3px;
+    gap: 5px;
+  }
+  .votes strong span {
+    padding: 2px 5px;
+    font-size: 11px;
+  }
+}

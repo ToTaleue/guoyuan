@@ -10,12 +10,17 @@
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",
-    "build": "pnpm run typecheck && vite build",
+    "test": "node --experimental-strip-types --test tests/market.test.mjs",
+    "build": "tsc --noEmit && vite build",
+    "offline": "tsc --noEmit && node scripts/offline.mjs",
+    "snapshot": "python scripts/build_snapshot.py",
     "preview": "vite preview"
   },
   "dependencies": {
     "@ant-design/pro-layout": "7.22.7",
     "antd": "5.29.3",
+    "echarts": "6.1.0",
+    "lucide-react": "0.562.0",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "react-router": "^7.9.6"

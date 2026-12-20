@@ -1,18 +1,34 @@
-# 前端
+# 多资产市场状态监控看板
 
-React + Vite 看板。通过 API 网关查询数据和订阅实时推送，展示行情、特征、市场状态、预警和数据血缘。
+前端采用 React、TypeScript、Vite 和 ECharts，默认从赛题交付包生成的本地快照读取数据。历史模式无需启动 Docker 或登录。页面包含市场总览、行情中心、特征分析、风险预警和数据目录。
 
-首个联调页面为「历史行情与事件」，同时推进页面交互与 `data-service` 查询接口。图表、经济日历、原件回查和 OpenMetadata 跳转对应的数据字段见 [首版与前端一起联调](../docs/backend/01-数据服务.md#首版与前端一起联调)。
+## 启动
 
-## 本地开发
-
-在仓库根目录执行以下命令。使用 Node.js 22.22+ 或 24+。pnpm 版本在 `package.json` 中固定。
+使用 Node.js 22.22+ 或 24+ 及项目指定的 pnpm。把数据包解压到仓库根目录，确认存在 `cleaned-data/warehouse/manifest.json`。在仓库根目录执行以下命令，生成快照需要 Python 3.10+ 和 PyArrow。
 
 ```sh
-rtk proxy pnpm --dir frontend install --frozen-lockfile
-rtk proxy pnpm --dir frontend dev
+cd frontend
+pnpm install --frozen-lockfile
+python -m pip install pyarrow
+pnpm snapshot
+pnpm dev
 ```
 
-打开 `http://127.0.0.1:5173/`，默认进入「历史行情与事件」。导航栏可切换到「数据目录」。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
+打开 [本地看板](http://127.0.0.1:5173/)。如已有带 PyArrow 的环境，直接用该环境的 Python 执行 `scripts/build_snapshot.py` 即可。包位于其他位置时，先将 `GUOYUAN_PACKAGE_DIR` 设为包含 `manifest.json` 的目录。更换数据包后，重新生成快照并刷新。
 
-开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。
+## 演示与验证
+
+- 按 `Ctrl K` 搜索代码或名称。点击主图的交易日可查看收盘值、来源文件和行号，经济日历同步定位。拖动图表可平移时间窗口。
+- 在特征分析页查看 A 股四指数投票和判定规则。点击热力图色块可回看当日特征，点击「查看走势」切换到该资产和日期。
+- 在风险预警页设定日涨跌幅和国债基点阈值，按所选日期或最近 30 个交易日复盘。自选和阈值保存在当前浏览器。
+- 数据目录展示整包行数、批次、文件清单和质量统计。资产预览可追溯到来源文件，指标预览使用最近 60 条非空观测。
+
+在 `frontend` 目录运行 `pnpm test` 检查计算口径。有快照时还会核对 [市场特征计算口径](../docs/05-市场特征计算口径.md) 中的沪深 300 指标和 A 股状态样例。运行 `pnpm build` 进行类型检查和生产构建，`pnpm preview` 可预览构建结果。
+
+运行 `pnpm offline` 可重新生成单文件演示版 `offline/guoyuan.html`，在浏览器中直接打开即可。**快照、包含快照的构建产物和离线文件均含竞赛数据，仅供授权范围内使用。** 这些路径已加入 Git 忽略规则。
+
+## 数据范围与网关
+
+快照脚本校验清单中明细和字典的 SHA-256 与行数。行情截取最近两年的收盘价和国债收益率，经济日历选取行情截止日前 31 天至之后 8 天的中美重点事件，缺失值显示为横线。日历按原件时间展示。不同市场按各自交易日回看，样本不足时不生成趋势信号。状态和预警由前端按历史规则计算，当前未订阅实时推送。
+
+开发服务器将同源 `/api` 和 `/ws` 请求转发到网关，默认地址为 `http://127.0.0.1:18080`。其他地址可在 `frontend/.env.local` 设置 `GUOYUAN_GATEWAY_URL`。参照 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证和行情 API，再点击看板右上角的用户图标登录。网关模式只读取资产字典和日线，不混用快照的经济日历及数据目录。离线文件不提供登录。接口字段见 [历史行情与事件联调说明](../docs/backend/01-数据服务.md#首版与前端一起联调)。

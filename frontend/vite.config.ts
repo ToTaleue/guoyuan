@@ -7,6 +7,18 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    build: {
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: 'echarts', test: /[\\/]echarts[\\/]lib[\\/]/ },
+              { name: 'zrender', test: /[\\/]zrender[\\/]lib[\\/]/, priority: 10 },
+            ],
+          },
+        },
+      },
+    },
     server: {
       host: '127.0.0.1',
       port: 5173,
