@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Table } from 'antd'
+import { Link } from 'react-router'
 import { ApiError, request } from '../api'
 
 type Indicator = { indicatorId: string; code: string; name: string; frequency: string | null; unit: string | null; coverage: { startDate: string; endDate: string; rowCount: number } | null }
@@ -118,7 +119,7 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
         { title: '观测日期', dataIndex: 'date' },
         { title: '观测值', render: (_, point) => formatValue(point.value) },
         { title: '工作表', dataIndex: 'sourceSheet' },
-        { title: '源行列', render: (_, point) => `${point.sourceColumn}${point.sourceRow}` },
+        { title: '源行列', render: (_, point) => <Link to={`/catalog?${new URLSearchParams({ source: point.sourceFileId, row: String(point.sourceRow), sheet: point.sourceSheet, column: point.sourceColumn })}`}>{point.sourceColumn}{point.sourceRow} ↗</Link> },
       ]}/></section>
     </div>
   </div>

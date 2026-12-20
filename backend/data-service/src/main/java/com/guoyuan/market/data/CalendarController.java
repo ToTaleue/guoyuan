@@ -36,12 +36,21 @@ class CalendarController {
     }
 
     @GetMapping("/api/data/calendar")
-    CalendarDay day(@RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
-        if (date.getYear() < 1900 || date.getYear() >= 2300) {
+    CalendarDay day(@RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date) {
+        if (date != null && (date.getYear() < 1900 || date.getYear() >= 2300)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Date outside supported range");
         }
         String batch = catalog.readyBatch("dwd_calendar_release").orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Calendar batch is not ready"));
+        if (date == null) {
+            date = warehouse.query("""
+                    SELECT maxOrNull(release_date) AS date FROM dwd_calendar_release
+                    WHERE batch_id = {batch:FixedString(64)} FORMAT JSON
+                    """, Map.of("batch", batch), DateRows.class).data().getFirst().date();
+            if (date == null) {
+                return new CalendarDay(null, List.of(), lineageUrl);
+            }
+        }
         var rows = warehouse.query("""
                 SELECT release_id AS releaseId, release_clock AS clock, toString(series_id) AS seriesId,
                        region_code AS regionCode, fallback_name AS fallbackName,
@@ -80,6 +89,8 @@ class CalendarController {
                    BigDecimal formerValue, String formerStatus, Detail formerDetail,
                    BigDecimal forecastValue, String forecastStatus, Detail forecastDetail,
                    BigDecimal actualValue, String actualStatus, Detail actualDetail) {}
+    record LatestDate(LocalDate date) {}
+    record DateRows(List<LatestDate> data) {}
     record CalendarRows(List<Release> data) {}
     record Definition(String seriesId, String name, String unit, String category) {}
     record Event(Release release, Definition definition) {}

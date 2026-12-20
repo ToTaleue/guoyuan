@@ -1,6 +1,6 @@
 import { request } from '../api'
 
-export type Point = { date: string; value: number }
+export type Point = { date: string; value: number; sourceFileId: string; sourceLine: number }
 export type Market = {
   name: string
   code: string
@@ -12,7 +12,7 @@ export type Market = {
 }
 
 type Asset = { assetId: string; name: string; windCode: string; assetClass: string; measure: string; unit: string }
-type DailySeries = { points: { tradeDate: string; value: number }[]; lineageUrl: string }
+type DailySeries = { points: { tradeDate: string; value: number; sourceFileId: string; sourceLine: number }[]; lineageUrl: string }
 
 export async function loadMarkets(token: string, signal: AbortSignal): Promise<Market[]> {
   const options = { signal }
@@ -28,7 +28,7 @@ export async function loadMarkets(token: string, signal: AbortSignal): Promise<M
         category: asset.assetClass,
         measure: asset.measure,
         unit: asset.unit,
-        points: daily.points.map(point => ({ date: point.tradeDate, value: point.value })),
+        points: daily.points.map(point => ({ date: point.tradeDate, value: point.value, sourceFileId: point.sourceFileId, sourceLine: point.sourceLine })),
         lineageUrl: daily.lineageUrl,
       }
     }))

@@ -1,10 +1,11 @@
-import { Alert, Button, Card, ConfigProvider, Empty, Form, Input, Result, theme } from 'antd'
+import { Alert, Button, Card, ConfigProvider, Form, Input, Result, theme } from 'antd'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router'
 import { useCallback, useEffect, useState } from 'react'
 import { ApiError, login } from './api'
 import type { Session } from './api'
 import { MarketHistory } from './history/MarketHistory'
 import { LineagePage } from './LineagePage'
+import { DatasetCatalog, HomePage } from './DatasetCatalog'
 import { Icon, type IconName } from './WorkspaceIcon'
 import './workspace.css'
 
@@ -15,18 +16,6 @@ const pages: { path: string; name: string; icon: IconName }[] = [
   { path: '/catalog', name: '数据目录', icon: 'compass' },
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
 ]
-
-function HomePage() {
-  return <div className="market-page">
-    <header className="market-page-heading"><h1>主页</h1></header>
-    <div className="home-topics">
-      {pages.slice(1).map(page => <Link className="market-panel home-topic" key={page.path} to={page.path}>
-        <span className="topic-icon"><Icon name={page.icon} size={23}/></span>
-        <h2>{page.name}</h2><Icon name="right" size={18}/>
-      </Link>)}
-    </div>
-  </div>
-}
 
 function readSession(): Session | null {
   try {
@@ -126,9 +115,9 @@ export function App() {
       <main className="workspace-content">
         <div className="workspace-page" key={location.pathname}>
           <Routes>
-            <Route index element={<HomePage/>}/>
+            <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
             <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
-            <Route path="/catalog" element={<div className="market-page"><h1>数据目录</h1><Card><Empty description="待接入数据集和来源信息" /></Card></div>}/>
+            <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
             <Route path="/lineage" element={<LineagePage/>}/>
             <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>
           </Routes>

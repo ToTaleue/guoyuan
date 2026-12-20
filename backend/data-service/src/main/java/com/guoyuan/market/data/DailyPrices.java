@@ -31,7 +31,7 @@ class DailyPrices {
     }
 
     List<Point> between(AssetCatalog.Asset asset, String batchId, LocalDate from, LocalDate to) {
-        var sql = "SELECT trade_date AS tradeDate, value\n" + FILTER + """
+        var sql = "SELECT trade_date AS tradeDate, value, source_file_id AS sourceFileId, source_line AS sourceLine\n" + FILTER + """
                   AND trade_date BETWEEN {from:Date32} AND {through:Date32}
                 ORDER BY trade_date
                 SETTINGS output_format_json_quote_decimals = 1, max_execution_time = 4
@@ -41,7 +41,7 @@ class DailyPrices {
                 "from", from, "through", to.minusDays(1)), PointRows.class).data();
     }
 
-    record Point(LocalDate tradeDate, BigDecimal value) {
+    record Point(LocalDate tradeDate, BigDecimal value, String sourceFileId, long sourceLine) {
     }
 
     record PointRows(List<Point> data) {

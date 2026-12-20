@@ -134,3 +134,27 @@
 .dataset-button { background: var(--selected); border: 1px solid var(--border); color: var(--accent); padding: 8px 15px; border-radius: 7px; }
 .dataset-button:disabled { opacity: .5; cursor: default; }
 @media (max-width: 950px) { .indicator-layout { grid-template-columns: 1fr; } .indicator-rows { max-height: 230px; } }
+.home-summary { display: flex; flex-direction: column; }
+.home-summary header { display: flex; align-items: center; gap: 13px; padding: 18px 20px; border-bottom: 1px solid var(--border); }
+.home-summary h2 { font-size: 16px; margin: 0 0 4px; }
+.home-summary small { display: block; color: var(--muted); font-size: 12px; }
+.home-counts { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 25px; padding: 24px 20px; }
+.home-counts strong, .quality-stats strong { display: block; font-size: 25px; font-variant-numeric: tabular-nums; margin-bottom: 5px; }
+.home-summary footer { display: flex; justify-content: flex-end; border-top: 1px solid var(--border); padding: 12px 20px; }
+.home-summary a, .catalog-table a, .source-panel a { color: var(--accent); }
+.catalog-scroll { overflow: auto; }
+.catalog-table { width: 100%; border-collapse: collapse; text-align: left; }
+.catalog-table th, .catalog-table td { padding: 14px 16px; border-top: 1px solid var(--border); white-space: nowrap; }
+.catalog-table th { color: var(--muted); background: var(--bg); font-size: 12px; font-weight: 550; }
+.catalog-table details { font-size: 11px; margin-top: 5px; color: var(--muted); }
+.batch-code { display: block; max-width: 260px; white-space: normal; overflow-wrap: anywhere; margin-top: 5px; }
+.ready-status { color: var(--up); }
+.quality-panel { margin-top: 16px; }
+.quality-stats { display: flex; gap: 30px; flex-wrap: wrap; padding: 20px; }
+.quality-stats small { color: var(--muted); display: block; margin-bottom: 4px; }
+.quality-bar { display: flex; margin: 0 20px 20px; height: 9px; border-radius: 5px; overflow: hidden; background: #e5ae65; }
+.quality-bar span { background: var(--accent); }
+.source-panel { margin-bottom: 16px; }
+.source-details { display: grid; gap: 8px; padding: 18px; overflow-wrap: anywhere; }
+.source-details small, .source-details code { color: var(--muted); }
+.chart-footer { flex-wrap: wrap; gap: 8px; }

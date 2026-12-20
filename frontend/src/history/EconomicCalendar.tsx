@@ -10,7 +10,7 @@ type Release = {
   actualValue: number | null; actualStatus: string; actualDetail: Detail
 }
 type Event = { release: Release; definition: { name: string; unit: string | null; category: string } | null }
-type Day = { date: string; events: Event[]; lineageUrl: string }
+type Day = { date: string | null; events: Event[]; lineageUrl: string }
 const statusLabels: Record<string, string> = { blank: '空白', unpublished: '未公布', placeholder: '占位值', not_applicable: '不适用', review: '待核查' }
 const numeric = (value: number) => value.toLocaleString('en-US', { maximumSignificantDigits: 15 })
 function valueText(value: number | null, status: string, detail: Detail) {
@@ -32,12 +32,12 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
   const [region, setRegion] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (!date) return
     const controller = new AbortController()
     setLoading(true)
     setError('')
     setData(undefined)
-    request<Day>(`/api/data/calendar?date=${encodeURIComponent(date)}`, { signal: controller.signal }, token)
+    setRegion('')
+    request<Day>(date ? `/api/data/calendar?date=${encodeURIComponent(date)}` : '/api/data/calendar', { signal: controller.signal }, token)
       .then(result => { if (!controller.signal.aborted) setData(result) })
       .catch(error => {
         if (controller.signal.aborted) return
@@ -46,14 +46,14 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
       }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [date, token, onSessionExpired, attempt])
-  const events = data?.date === date ? data.events : []
+  const events = data && (!date || data.date === date) ? data.events : []
   const regions = [...new Set(events.map(event => event.release.regionCode))].sort((a, b) => a - b)
   const shown = events.filter(event => (!region || String(event.release.regionCode) === region) &&
     `${event.definition?.name ?? event.release.fallbackName ?? ''} ${event.definition?.category ?? ''}`.toLowerCase().includes(query.toLowerCase()))
   return <section className="market-panel calendar-panel">
     <div className="panel-heading"><strong>经济日历</strong><span>源日期与时刻 · 时区未确认</span></div>
     <div className="dataset-filters">
-      <input aria-label="日历日期" type="date" value={date} min="1900-01-01" max="2299-12-31" onChange={e => { if (e.target.value) { setDate(e.target.value); setRegion('') } }}/>
+      <input aria-label="日历日期" type="date" value={date || data?.date || ''} min="1900-01-01" max="2299-12-31" onChange={e => { if (e.target.value) { setDate(e.target.value); setRegion('') } }}/>
       <input aria-label="搜索日历事件" placeholder="搜索事件名称" value={query} onChange={e => setQuery(e.target.value)}/>
       <select aria-label="地区" value={region} onChange={e => setRegion(e.target.value)}><option value="">全部地区</option>{regions.map(code => <option key={code} value={code}>地区 {code}</option>)}</select>
       <span className="data-status">{shown.length} / {events.length} 条</span>

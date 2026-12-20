@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import { loadMarkets } from './market-data'
 import type { Market, Point } from './market-data'
 import { ApiError } from '../api'
@@ -105,7 +106,12 @@ function Chart({ market, days, hovered, onHover, onSelectDate }: { market: Marke
     const ratio = (event.clientX - bounds.left - 12) / (bounds.width - 84)
     const index = Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1))))
     onHover(points[index])
-  }} onPointerLeave={() => onHover()} onClick={() => { if (active) onSelectDate(active.date) }} />
+  }} onPointerLeave={() => onHover()} onClick={event => {
+    const bounds = event.currentTarget.getBoundingClientRect()
+    const ratio = (event.clientX - bounds.left - 12) / (bounds.width - 84)
+    const index = Math.max(0, Math.min(points.length - 1, Math.round(ratio * (points.length - 1))))
+    onSelectDate(points[index].date)
+  }} />
 }
 
 function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }: {
@@ -218,15 +224,24 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
 }
 
 export function MarketHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
-  const [tab, setTab] = useState<'prices' | 'indicators'>('prices')
+  const [params, setParams] = useSearchParams()
+  const tab = params.get('tab') === 'indicators' ? 'indicators' : 'prices'
+  const setTab = (value: 'prices' | 'indicators') => setParams(value === 'indicators' ? { tab: value } : {})
+  const calendarOnly = params.get('tab') === 'calendar'
   return <div className="market-page">
     <div className="market-page-heading"><h1>行情指标</h1></div>
     <div className="dataset-tabs" role="tablist" aria-label="行情指标类型">
-      <button role="tab" aria-selected={tab === 'prices'} onClick={() => setTab('prices')}>资产行情</button>
+      <button role="tab" aria-selected={tab === 'prices' && !calendarOnly} onClick={() => setTab('prices')}>资产行情</button>
       <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}>指标观测</button>
+      <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}>经济日历</button>
     </div>
-    {tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
+    {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
   </div>
+}
+
+function CalendarHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+  const [date, setDate] = useState('')
+  return <EconomicCalendar date={date} setDate={setDate} token={token} onSessionExpired={onSessionExpired}/>
 }
 
 function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
@@ -235,6 +250,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
   const [days, setDays] = useState(180)
   const [hovered, setHovered] = useState<Point>()
   const [calendarDate, setCalendarDate] = useState('')
+  const [sourceDate, setSourceDate] = useState('')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>(() => {
@@ -276,6 +292,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     return () => controller.abort()
   }, [token, onSessionExpired, attempt])
   const selected = markets.find(market => market.code === selectedCode) ?? markets[0]
+  const sourcePoint = selected && (selected.points.find(point => point.date === sourceDate) ?? last(selected))
   const favorites = favoriteCodes.flatMap(code => {
     const market = markets.find(item => item.code === code)
     return market ? [market] : []
@@ -293,6 +310,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
   const select = (market: Market) => {
     setSelectedCode(market.code)
     setCalendarDate(last(market).date)
+    setSourceDate('')
     setHovered(undefined)
     const index = favorites.findIndex(item => item.code === market.code)
     if (index !== -1) setFavoritePage(Math.floor(index / pageSize))
@@ -305,9 +323,10 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
         <section className="market-panel chart-panel">
           <PriceHeader market={selected} hovered={hovered}/>
           <RangeBar days={days} setDays={value => { setDays(value); setHovered(undefined) }}/>
-          <Chart market={selected} days={days} hovered={hovered} onHover={setHovered} onSelectDate={setCalendarDate}/>
+          <Chart market={selected} days={days} hovered={hovered} onHover={setHovered} onSelectDate={date => { setCalendarDate(date); setSourceDate(date) }}/>
           <div className="chart-footer">
             <span>{selected.code} · DWD 日行情 · 点击图中日期查看日历</span>
+            {sourcePoint?.sourceFileId && <Link to={`/catalog?${new URLSearchParams({ source: sourcePoint.sourceFileId, row: String(sourcePoint.sourceLine) })}`}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</Link>}
             <a href={selected.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a>
           </div>
         </section>
