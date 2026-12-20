@@ -48,7 +48,10 @@ function Chart({ market, days, hovered, onHover }: { market: Market; days: numbe
       const low = min - padding, high = max + padding
       const x = (i: number) => left + i / Math.max(1, points.length - 1) * (right - left)
       const y = (value: number) => bottom - (value - low) / (high - low) * (bottom - top)
-      const grid = '#293140', text = '#8c9bb0', line = '#43a6f6'
+      const colors = getComputedStyle(canvas)
+      const grid = colors.getPropertyValue('--border').trim()
+      const text = colors.getPropertyValue('--muted').trim()
+      const line = colors.getPropertyValue('--accent').trim()
       context.font = '11px ui-monospace, monospace'
       context.fillStyle = text
       context.strokeStyle = grid
@@ -91,7 +94,9 @@ function Chart({ market, days, hovered, onHover }: { market: Market; days: numbe
     draw()
     const observer = new ResizeObserver(draw)
     observer.observe(canvas)
-    return () => observer.disconnect()
+    const appearance = new MutationObserver(draw)
+    appearance.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+    return () => { observer.disconnect(); appearance.disconnect() }
   }, [market, days, active])
   return <canvas className="market-chart" ref={ref} aria-label={`${market.name}历史日线`} onPointerMove={event => {
     const bounds = event.currentTarget.getBoundingClientRect()
@@ -186,7 +191,7 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
   const visible = markets.slice(page * pageSize, (page + 1) * pageSize)
   return <section aria-label="收藏资产">
     <div className="favorites-heading">
-      <h2>收藏资产</h2>
+      <h2>重点资产</h2>
       <div className="favorites-controls">
         <span>{markets.length} 个收藏</span>
         {pageCount > 1 && <div className="favorites-pagination">
@@ -282,7 +287,7 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
   }
   return <div className="market-page">
     <div className="market-page-heading">
-      <h1>历史行情与事件</h1>
+      <h1>行情指标</h1>
       <span className="data-status"><i/> 历史数据 · {selected ? last(selected).date : '加载中'}</span>
     </div>
     {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty">正在读取历史行情…</div> : <>
