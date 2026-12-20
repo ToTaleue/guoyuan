@@ -3,6 +3,7 @@ import { loadMarkets } from './market-data'
 import type { Market, Point } from './market-data'
 import { ApiError } from '../api'
 import { EconomicCalendar } from './EconomicCalendar'
+import { IndicatorHistory } from './IndicatorHistory'
 import './market.css'
 
 const favoriteStorageKey = 'guoyuan.prototype.favorite-assets'
@@ -217,6 +218,18 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
 }
 
 export function MarketHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+  const [tab, setTab] = useState<'prices' | 'indicators'>('prices')
+  return <div className="market-page">
+    <div className="market-page-heading"><h1>行情指标</h1></div>
+    <div className="dataset-tabs" role="tablist" aria-label="行情指标类型">
+      <button role="tab" aria-selected={tab === 'prices'} onClick={() => setTab('prices')}>资产行情</button>
+      <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}>指标观测</button>
+    </div>
+    {tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
+  </div>
+}
+
+function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
   const [markets, setMarkets] = useState<Market[]>([])
   const [selectedCode, setSelectedCode] = useState('000300.SH')
   const [days, setDays] = useState(180)
@@ -284,11 +297,8 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
     const index = favorites.findIndex(item => item.code === market.code)
     if (index !== -1) setFavoritePage(Math.floor(index / pageSize))
   }
-  return <div className="market-page">
-    <div className="market-page-heading">
-      <h1>行情指标</h1>
-      <span className="data-status"><i/> 历史数据 · {selected ? last(selected).date : '加载中'}</span>
-    </div>
+  return <div>
+    <div className="price-status"><span className="data-status"><i/> 历史数据 · {selected ? last(selected).date : '加载中'}</span></div>
     {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty">正在读取历史行情…</div> : <>
       <FavoriteAssets markets={favorites} selected={selected} select={select} pageSize={pageSize} page={page} setPage={setFavoritePage}/>
       <div className="terminal-layout">
