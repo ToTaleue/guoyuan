@@ -2,11 +2,11 @@ import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { ApiError, request } from './api'
 import { Icon } from './WorkspaceIcon'
+import { SourceDetails } from './SourceDetails'
 
 type Target = { table: string; rowCount: number; status: string }
 type Dataset = { name: string; batchId: string; targets: Target[]; lineageUrl: string }
 type Quality = { rows: number; matched: number; unmatched: number; former: Record<string, number>; forecast: Record<string, number>; actual: Record<string, number> }
-type Source = { sourceId: string; name: string; sizeBytes: number }
 type Props = { token: string; onSessionExpired: () => void }
 const datasetNames: Record<string, string> = { dwd_asset_daily: '日行情', dwd_indicator_value: '指标观测', dwd_calendar_release: '经济日历' }
 const dimensionNames: Record<string, string> = { dim_asset: '资产', dim_indicator: '指标序列', dim_indicator_definition: '日历指标定义' }
@@ -62,9 +62,10 @@ function CalendarQuality(props: Props) {
   </section>
 }
 function SourceLookup({ sourceId, ...props }: Props & { sourceId: string }) {
-  const result = useData<Source>(`/api/data/sources/${encodeURIComponent(sourceId)}`, props)
   const [params] = useSearchParams()
-  return <section className="market-panel source-panel"><div className="panel-heading"><strong>原始文件定位</strong><Link to="/catalog">关闭</Link></div>{result.data && <div className="source-details"><strong>{result.data.name}</strong><small>{count(result.data.sizeBytes)} 字节</small>{params.get('row') && <small>{params.get('sheet') ? `${params.get('sheet')} · ${params.get('column') ?? ''}${params.get('row')}` : `第 ${params.get('row')} 行`}</small>}<code>{result.data.sourceId}</code></div>}<ResultsState {...result}/></section>
+  return <section className="market-panel source-panel"><div className="panel-heading"><strong>原始文件定位</strong><Link to="/catalog">关闭</Link></div>
+    <SourceDetails location={{ sourceId, row: Number(params.get('row') ?? 1), sheet: params.get('sheet') ?? undefined, column: params.get('column') ?? undefined }} {...props}/>
+  </section>
 }
 export function DatasetCatalog(props: Props) {
   const result = useData<Dataset[]>('/api/data/datasets', props)

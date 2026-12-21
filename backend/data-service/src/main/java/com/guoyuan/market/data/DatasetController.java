@@ -12,7 +12,6 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.server.ResponseStatusException;
@@ -63,17 +62,6 @@ class DatasetController {
                 """, Map.of("batch", batch), QualityRows.class).data().getFirst();
     }
 
-    @GetMapping("/api/data/sources/{sourceId}")
-    Source source(@PathVariable String sourceId) {
-        if (!sourceId.matches("[0-9a-f]{64}")) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid source identifier");
-        }
-        return mysql.sql("SELECT source_file_id, source_name, size_bytes FROM source_file WHERE source_file_id = :id")
-                .param("id", sourceId).query((row, index) -> new Source(row.getString("source_file_id"),
-                        row.getString("source_name"), row.getLong("size_bytes"))).optional().orElseThrow(() ->
-                        new ResponseStatusException(HttpStatus.NOT_FOUND, "Source not found"));
-    }
-
     @ExceptionHandler({DataAccessException.class, RestClientException.class})
     ProblemDetail unavailable() {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Data catalog is unavailable");
@@ -84,5 +72,4 @@ class DatasetController {
     record CalendarQuality(long rows, long matched, long unmatched, Map<String, Long> former,
                            Map<String, Long> forecast, Map<String, Long> actual) {}
     record QualityRows(List<CalendarQuality> data) {}
-    record Source(String sourceId, String name, long sizeBytes) {}
 }

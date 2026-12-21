@@ -212,6 +212,9 @@ services:
       GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
       GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
       GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
+      GUOYUAN_S3_ENDPOINT: http://seaweedfs:8333
+      GUOYUAN_S3_ACCESS_KEY: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
+      GUOYUAN_S3_SECRET_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
     healthcheck: *backend-healthcheck
 
   push-service:
