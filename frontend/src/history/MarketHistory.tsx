@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { loadEarlierMarket, loadMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
@@ -7,6 +7,8 @@ import { ApiError } from '../api'
 import { EconomicCalendar } from './EconomicCalendar'
 import { IndicatorHistory } from './IndicatorHistory'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
+import { Icon } from '../WorkspaceIcon'
+import { AssetBadge } from './AssetBadge'
 import './market.css'
 
 const favoriteStorageKey = 'guoyuan.prototype.favorite-assets'
@@ -25,9 +27,16 @@ const dailyChange = (market: Market, point = last(market)) => {
   if (!prior) return 0
   return isYield(market) ? (point.value - prior.value) * 100 : (point.value / prior.value - 1) * 100
 }
-const changeText = (market: Market, point?: Point) => `${signed(dailyChange(market, point))}${isYield(market) ? ' bp' : '%'}`
 const priceText = (market: Market) => number(last(market).value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '')
-const changeClass = (value: number) => value >= 0 ? 'up' : 'down'
+const changeClass = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : ''
+
+function PriceChange({ market, point }: { market: Market; point?: Point }) {
+  const change = dailyChange(market, point)
+  return <span className={`price-change ${changeClass(change)}`}>
+    {change !== 0 && <Icon name={change > 0 ? 'rise' : 'fall'} size={13}/>}
+    {signed(change)}{isYield(market) ? ' bp' : '%'}
+  </span>
+}
 const unitNames: Record<string, string> = { index_points: '点', percent: '%', USD: '美元', usd: '美元' }
 const unitText = (market: Market) => unitNames[market.unit] ?? market.unit
 
@@ -44,7 +53,7 @@ function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }:
   const shown = markets.filter(market => (category === '全部' || market.category === category) && `${market.name} ${market.code}`.toLowerCase().includes(query.toLowerCase()))
   return <section className="market-panel watchlist">
     <div className="panel-heading"><strong>观察列表</strong><span>{markets.length} 个资产</span></div>
-    <div className="watch-filters"><input aria-label="搜索资产" placeholder="搜索名称或代码" value={query} onChange={event => setQuery(event.target.value)} /><select aria-label="资产类别" value={category} onChange={event => setCategory(event.target.value)}>{categories.map(item => <option key={item}>{item}</option>)}</select></div>
+    <div className="watch-filters"><label className="search-field"><Icon name="search" size={15}/><input aria-label="搜索资产" placeholder="搜索名称或代码" value={query} onChange={event => setQuery(event.target.value)} /></label><select aria-label="资产类别" value={category} onChange={event => setCategory(event.target.value)}>{categories.map(item => <option key={item}>{item}</option>)}</select></div>
     <div className="watch-columns"><span>资产</span><span>收盘 / 日变动</span></div>
     <div className="watch-rows">
       {shown.map(market => {
@@ -57,10 +66,10 @@ function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }:
             aria-pressed={favorited}
             title={favoriteLabel}
             onClick={() => toggleFavorite(market)}
-          >{favorited ? '★' : '☆'}</button>
+          ><Icon name="star" size={16} filled={favorited}/></button>
           <button className="watch-select" onClick={() => select(market)}>
-            <span><b>{market.name}</b><small>{market.code}</small></span>
-            <span><b className="numeric">{priceText(market)}</b><small className={changeClass(dailyChange(market))}>{changeText(market)}</small></span>
+            <span className="watch-asset"><AssetBadge market={market}/><span><b>{market.name}</b><small>{market.code}</small></span></span>
+            <span><b className="numeric">{priceText(market)}</b><small><PriceChange market={market}/></small></span>
           </button>
         </div>
       })}
@@ -69,14 +78,14 @@ function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }:
 }
 
 function PriceHeader({ market, hovered }: { market: Market; hovered?: Point }) {
-  return <div className="price-header"><div><div className="asset-label">{market.category} <span>·</span> {market.code}</div><h2>{market.name}</h2><div className="price-line"><strong className="numeric">{hovered ? number(hovered.value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '') : priceText(market)}</strong><span className={changeClass(dailyChange(market, hovered))}>{changeText(market, hovered)}</span><small>{hovered?.date ?? last(market).date}</small></div></div><div className="measure-label">{isYield(market) ? '到期收益率' : '收盘价'}<br/><span>{unitText(market)} · 日线</span></div></div>
+  return <div className="price-header"><div><div className="asset-label">{market.category} <span>·</span> {market.code}</div><h2><AssetBadge market={market}/>{market.name}</h2><div className="price-line"><strong className="numeric">{hovered ? number(hovered.value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '') : priceText(market)}</strong><PriceChange market={market} point={hovered}/><small>{hovered?.date ?? last(market).date}</small></div></div><div className="measure-label">{isYield(market) ? '到期收益率' : '收盘价'}<br/><span>{unitText(market)} · 日线</span></div></div>
 }
 
 function RangeBar({ range, setRange }: { range: ChartRange; setRange: (range: ChartRange) => void }) {
   return <div className="range-bar">
     <span>历史走势</span>
     <div>{ranges.map(([label, value]) => <button key={value} className={range.days === value ? 'active' : ''} onClick={() => setRange({ days: value })}>{label}</button>)}
-      <button title="恢复最新时间范围和自动价格比例" onClick={() => setRange({ days: range.days })}>复位</button>
+      <button title="恢复最新时间范围和自动价格比例" onClick={() => setRange({ days: range.days })}><Icon name="reset" size={13}/> 复位</button>
     </div>
   </div>
 }
@@ -142,33 +151,29 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
     <div className="chart-footer">
       <span>{market.code} · DWD 日行情 · 点击图中日期查看日历</span>
       {sourcePoint.sourceFileId && <button className="source-link" onClick={() => setLocation({ sourceId: sourcePoint.sourceFileId, row: sourcePoint.sourceLine, label: `${market.name} · ${sourcePoint.date} · ${sourcePoint.value}`, batchId: market.batchId, dataset: 'dwd_asset_daily', lineageUrl: market.lineageUrl })}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</button>}
-      <a href={market.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a>
+      <a href={market.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 <Icon name="arrow" size={13}/></a>
     </div>
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
   </section>
 }
 
 function Sparkline({ market }: { market: Market }) {
-  const ref = useRef<HTMLCanvasElement>(null)
-  useEffect(() => {
-    const canvas = ref.current!
-    const context = canvas.getContext('2d')!
-    const values = market.points.slice(-35).map(point => point.value)
-    const low = Math.min(...values), high = Math.max(...values)
-    context.clearRect(0, 0, canvas.width, canvas.height)
-    const colors = getComputedStyle(canvas)
-    context.strokeStyle = colors.getPropertyValue(dailyChange(market) >= 0 ? '--up' : '--down').trim()
-    context.lineWidth = 2
-    context.beginPath()
-    values.forEach((value, i) => {
-      const x = 3 + i / Math.max(1, values.length - 1) * (canvas.width - 6)
-      const y = canvas.height - 3 - (value - low) / (high - low || 1) * (canvas.height - 6)
-      if (i === 0) context.moveTo(x, y)
-      else context.lineTo(x, y)
-    })
-    context.stroke()
-  }, [market])
-  return <canvas ref={ref} className="sparkline" width={150} height={42} aria-label={`${market.name}近35个观测日走势`} />
+  const id = useId()
+  const values = market.points.slice(-35).map(point => point.value)
+  const low = Math.min(...values), high = Math.max(...values)
+  const path = values.map((value, index) => {
+    const x = 3 + index / Math.max(1, values.length - 1) * 144
+    const y = 39 - (value - low) / (high - low || 1) * 36
+    return `${index === 0 ? 'M' : 'L'}${x},${y}`
+  }).join(' ')
+  return <svg className={`sparkline ${changeClass(dailyChange(market))}`} viewBox="0 0 150 42" preserveAspectRatio="none" role="img" aria-label={`${market.name}近35个观测日走势`}>
+    <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
+      <stop offset="0%" stopColor="currentColor" stopOpacity=".21"/>
+      <stop offset="100%" stopColor="currentColor" stopOpacity="0"/>
+    </linearGradient></defs>
+    <path d={`${path} L${values.length > 1 ? 147 : 3},42 L3,42 Z`} fill={`url(#${id})`}/>
+    <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
+  </svg>
 }
 
 
@@ -188,23 +193,23 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
       <div className="favorites-controls">
         <span>{markets.length} 个收藏</span>
         {pageCount > 1 && <div className="favorites-pagination">
-          <button aria-label="上一页收藏资产" disabled={page === 0} onClick={() => setPage(page - 1)}>‹</button>
+          <button aria-label="上一页收藏资产" disabled={page === 0} onClick={() => setPage(page - 1)}><Icon name="left" size={16}/></button>
           <span aria-live="polite">{page + 1} / {pageCount}</span>
-          <button aria-label="下一页收藏资产" disabled={page === pageCount - 1} onClick={() => setPage(page + 1)}>›</button>
+          <button aria-label="下一页收藏资产" disabled={page === pageCount - 1} onClick={() => setPage(page + 1)}><Icon name="right" size={16}/></button>
         </div>}
       </div>
     </div>
-    {visible.length === 0 ? <div className="market-panel favorites-empty">点击观察列表中的 ☆ 收藏资产</div> : <div className="overview-grid">
+    {visible.length === 0 ? <div className="market-panel favorites-empty">点击观察列表中的 <Icon name="star" size={14}/> 收藏资产</div> : <div className="overview-grid">
       {visible.map(market => <button
         className={`market-panel overview-card ${market.code === selected.code ? 'selected' : ''}`}
         key={market.code}
         aria-pressed={market.code === selected.code}
         onClick={() => select(market)}
       >
-        <span>{market.name} <small>{market.category}</small></span>
+        <span><span className="overview-name"><AssetBadge market={market}/><span title={market.name}>{market.name}</span></span><small>{market.category}</small></span>
         <strong className="numeric">{priceText(market)}</strong>
         <div>
-          <span className={changeClass(dailyChange(market))}>{changeText(market)}</span>
+          <PriceChange market={market}/>
           <Sparkline market={market}/>
         </div>
       </button>)}
@@ -220,9 +225,9 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
   return <div className="market-page">
     <div className="market-page-heading"><h1>行情指标</h1></div>
     <div className="dataset-tabs" role="tablist" aria-label="行情指标类型">
-      <button role="tab" aria-selected={tab === 'prices' && !calendarOnly} onClick={() => setTab('prices')}>资产行情</button>
-      <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}>指标观测</button>
-      <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}>经济日历</button>
+      <button role="tab" aria-selected={tab === 'prices' && !calendarOnly} onClick={() => setTab('prices')}><Icon name="chart" size={16}/>资产行情</button>
+      <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}><Icon name="heart" size={16}/>指标观测</button>
+      <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}><Icon name="calendar" size={16}/>经济日历</button>
     </div>
     {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
   </div>

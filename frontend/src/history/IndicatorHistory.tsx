@@ -1,3 +1,4 @@
+import { Icon } from '../WorkspaceIcon'
 import { useEffect, useState } from 'react'
 import { Table } from 'antd'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
@@ -105,7 +106,7 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
   return <div className="indicator-layout">
     <section className="market-panel indicator-list">
       <div className="panel-heading"><strong>指标序列</strong><span>{indicators.length} 项</span></div>
-      <div className="watch-filters"><input placeholder="搜索指标名称或代码" aria-label="搜索指标" value={query} onChange={event => setQuery(event.target.value)}/></div>
+      <div className="watch-filters"><label className="search-field"><Icon name="search" size={15}/><input placeholder="搜索指标名称或代码" aria-label="搜索指标" value={query} onChange={event => setQuery(event.target.value)}/></label></div>
       <div className="indicator-rows">{filtered.map(item => <button key={item.indicatorId} className={selected?.indicatorId === item.indicatorId ? 'selected' : ''} onClick={() => select(item)}><strong>{item.name}</strong><small>{item.coverage?.rowCount.toLocaleString() ?? '0'} 条观测 · {item.unit ?? '单位未标注'}</small></button>)}</div>
     </section>
     <div className="indicator-main">
@@ -114,13 +115,13 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
         {selected?.coverage && <><div className="dataset-filters"><span>观测区间</span><input type="date" aria-label="开始日期" value={range.from} min={selected.coverage.startDate} max={selected.coverage.endDate} onChange={event => setRange(old => ({ ...old, from: event.target.value }))}/><span>至</span><input type="date" aria-label="截止日期" value={range.through} min={selected.coverage.startDate} max={selected.coverage.endDate} onChange={event => setRange(old => ({ ...old, through: event.target.value }))}/><button className="dataset-button" disabled={!valid} onClick={() => setSubmitted({ ...range })}>查询</button><span className="data-status">最多十年</span></div>
         <div className="indicator-coverage">源数据覆盖 {selected.coverage.startDate} 至 {selected.coverage.endDate}</div></>}
         {error ? <div className="event-empty">{error}<button className="retry-button" onClick={() => selected ? setSubmitted({ ...submitted }) : setAttempt(value => value + 1)}>重试</button></div> : loading ? <div className="event-empty">正在读取观测…</div> : <ObservationChart key={`${selected?.indicatorId}/${series?.from}/${series?.to}`} points={points} unit={selected?.unit ?? null}/>}
-        {series && <div className="chart-footer"><span>{points.length} 条原始观测</span><a href={series.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a></div>}
+        {series && <div className="chart-footer"><span>{points.length} 条原始观测</span><a href={series.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 <Icon name="arrow" size={13}/></a></div>}
       </section>
       <section className="market-panel"><div className="panel-heading"><strong>观测明细</strong><span>{points.length} 条</span></div><Table<Observation> size="small" loading={loading} dataSource={[...points].reverse()} rowKey="date" pagination={{ pageSize: 10, showSizeChanger: false }} scroll={{ x: 510 }} columns={[
         { title: '观测日期', dataIndex: 'date' },
         { title: '观测值', render: (_, point) => formatValue(point.value) },
         { title: '工作表', dataIndex: 'sourceSheet' },
-        { title: '源行列', render: (_, point) => <button className="source-link" onClick={() => setLocation({ sourceId: point.sourceFileId, row: point.sourceRow, sheet: point.sourceSheet, column: point.sourceColumn, label: `${selected?.name} · ${point.date} · ${point.value}`, batchId: series?.batchId, dataset: 'dwd_indicator_value', lineageUrl: series?.lineageUrl })}>{point.sourceColumn}{point.sourceRow} ↗</button> },
+        { title: '源行列', render: (_, point) => <button className="source-link" onClick={() => setLocation({ sourceId: point.sourceFileId, row: point.sourceRow, sheet: point.sourceSheet, column: point.sourceColumn, label: `${selected?.name} · ${point.date} · ${point.value}`, batchId: series?.batchId, dataset: 'dwd_indicator_value', lineageUrl: series?.lineageUrl })}>{point.sourceColumn}{point.sourceRow} <Icon name="arrow" size={13}/></button> },
       ]}/></section>
     </div>
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>

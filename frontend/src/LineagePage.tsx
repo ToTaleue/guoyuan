@@ -1,3 +1,4 @@
+import { Icon } from './WorkspaceIcon'
 import './history/market.css'
 
 const baseUrl = import.meta.env.VITE_OPENMETADATA_URL || 'http://127.0.0.1:8585'
@@ -15,13 +16,13 @@ export function LineagePage() {
   return <div className="market-page lineage-page">
     <header className="market-page-heading">
       <h1>数据血缘</h1>
-      <a className="metadata-link" href={baseUrl} target="_blank" rel="noreferrer">打开 OpenMetadata ↗</a>
+      <a className="metadata-link" href={baseUrl} target="_blank" rel="noreferrer">打开 OpenMetadata <Icon name="arrow" size={14}/></a>
     </header>
     <div className="lineage-list">
       {datasets.map(dataset => <section className="market-panel lineage-asset" key={dataset.table}>
         <div className="lineage-asset-heading">
           <div><h2>{dataset.title}</h2><span className="lineage-code">{dataset.table}</span></div>
-          <a className="lineage-action" href={lineageUrl(dataset.table)} target="_blank" rel="noreferrer">查看血缘 ↗</a>
+          <a className="lineage-action" href={lineageUrl(dataset.table)} target="_blank" rel="noreferrer">查看血缘 <Icon name="arrow" size={13}/></a>
         </div>
         <div className="lineage-flow">
           <div className="lineage-node"><span>ODS · SeaweedFS</span><strong>{dataset.source}</strong></div>

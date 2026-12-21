@@ -42,7 +42,7 @@ export function HomePage(props: Props) {
     <header className="market-page-heading"><h1>主页</h1></header>
     <div className="home-topics">
       {result.data?.map(dataset => <section className="market-panel home-summary" key={dataset.name}>
-        <header><span className="topic-icon"><Icon name={dataset.name === 'dwd_calendar_release' ? 'calendar' : 'chart'}/></span><div><h2>{datasetNames[dataset.name]}</h2><small>{dataset.name}</small></div></header>
+        <header><span className="topic-icon"><Icon name={dataset.name === 'dwd_calendar_release' ? 'calendar' : dataset.name === 'dwd_indicator_value' ? 'heart' : 'chart'}/></span><div><h2>{datasetNames[dataset.name]}</h2><small>{dataset.name}</small></div></header>
         <div className="home-counts">{dataset.targets.filter(target => target.table !== 'source_file').map(target => <div key={target.table}><strong>{count(target.rowCount)}</strong><small>{dimensionNames[target.table] ?? '历史观测'}</small></div>)}</div>
         <footer><Link to={dataset.name === 'dwd_asset_daily' ? '/history' : `/history?tab=${dataset.name === 'dwd_indicator_value' ? 'indicators' : 'calendar'}`}>查看数据 <Icon name="right" size={14}/></Link></footer>
       </section>)}
@@ -77,12 +77,12 @@ export function DatasetCatalog(props: Props) {
     <header className="market-page-heading"><h1>数据目录</h1><Link className="metadata-link" to="/lineage">数据血缘 <Icon name="right" size={15}/></Link></header>
     {source && <SourceLookup sourceId={source} {...props}/>}
     <section className="market-panel catalog-panel">
-      <div className="dataset-filters"><input value={query} onChange={event => setQuery(event.target.value)} aria-label="搜索数据集" placeholder="搜索数据集或表名"/><span className="data-status">{shown.length} 个数据集</span></div>
+      <div className="dataset-filters"><label className="search-field"><Icon name="search" size={15}/><input value={query} onChange={event => setQuery(event.target.value)} aria-label="搜索数据集" placeholder="搜索数据集或表名"/></label><span className="data-status">{shown.length} 个数据集</span></div>
       <div className="catalog-scroll"><table className="catalog-table"><thead><tr><th>数据集</th><th>已入库记录</th><th>字典条数</th><th>源文件</th><th>状态</th><th>血缘</th></tr></thead><tbody>{shown.map(dataset => {
         const fact = dataset.targets.find(target => target.table === dataset.name)
         const dim = dataset.targets.find(target => target.table.startsWith('dim_'))
         const files = dataset.targets.find(target => target.table === 'source_file')
-        return <tr key={dataset.name}><td><strong>{datasetNames[dataset.name]}</strong><div className="table-secondary">{dataset.name}</div><details><summary>批次标识</summary><code className="batch-code">{dataset.batchId}</code></details></td><td>{fact ? count(fact.rowCount) : '—'}</td><td>{dim ? count(dim.rowCount) : '—'}<div className="table-secondary">{dim?.table}</div></td><td>{files ? count(files.rowCount) : '—'}</td><td><span className="ready-status">{fact?.status === 'ready' ? '已就绪' : fact?.status ?? '未知'}</span></td><td><a href={dataset.lineageUrl} target="_blank" rel="noreferrer">查看 ↗</a></td></tr>
+        return <tr key={dataset.name}><td><strong>{datasetNames[dataset.name]}</strong><div className="table-secondary">{dataset.name}</div><details><summary>批次标识</summary><code className="batch-code">{dataset.batchId}</code></details></td><td>{fact ? count(fact.rowCount) : '—'}</td><td>{dim ? count(dim.rowCount) : '—'}<div className="table-secondary">{dim?.table}</div></td><td>{files ? count(files.rowCount) : '—'}</td><td><span className={`ready-status ${fact?.status === 'ready' ? 'is-ready' : ''}`}>{fact?.status === 'ready' ? <><Icon name="check" size={12}/>已就绪</> : fact?.status ?? '未知'}</span></td><td><a href={dataset.lineageUrl} target="_blank" rel="noreferrer">查看 <Icon name="arrow" size={13}/></a></td></tr>
       })}</tbody></table></div>
       <ResultsState {...result}/>{!result.loading && !result.error && shown.length === 0 && <div className="event-empty">暂无符合条件的数据集</div>}
     </section>

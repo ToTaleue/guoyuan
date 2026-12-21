@@ -1,3 +1,4 @@
+import { Icon } from '../WorkspaceIcon'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 import { Table } from 'antd'
@@ -73,7 +74,7 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
     <div className="panel-heading"><strong>经济日历</strong><span>源日期与时刻 · 时区未确认</span></div>
     <div className="dataset-filters">
       <input aria-label="日历日期" type="date" value={date || data?.date || ''} min="1900-01-01" max="2299-12-31" onChange={e => { if (e.target.value) { setDate(e.target.value); setRegion('') } }}/>
-      <input aria-label="搜索日历事件" placeholder="搜索事件名称" value={query} onChange={e => setQuery(e.target.value)}/>
+      <label className="search-field"><Icon name="search" size={15}/><input aria-label="搜索日历事件" placeholder="搜索事件名称" value={query} onChange={e => setQuery(e.target.value)}/></label>
       <select aria-label="地区" value={region} onChange={e => setRegion(e.target.value)}><option value="">全部地区</option>{regions.map(code => <option key={code} value={code}>地区 {code}</option>)}</select>
       <span className="data-status">{shown.length} / {events.length} 条</span>
     </div>
@@ -84,10 +85,10 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
       { title: '预测值', render: (_, { release }) => valueText(release.forecastValue, release.forecastStatus, release.forecastDetail) },
       { title: '实际值', render: (_, { release }) => valueText(release.actualValue, release.actualStatus, release.actualDetail) },
       { title: '单位', render: (_, event) => event.definition?.unit ?? '—' },
-      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? '读取中…' : '查看 ↗'}</button> },
+      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? '读取中…' : <>查看 <Icon name="arrow" size={13}/></>}</button> },
     ]}/>}
     {sourceError && <div role="alert" className="event-empty">{sourceError}</div>}
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
-    {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span><a href={data.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a></div>}
+    {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span><a href={data.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 <Icon name="arrow" size={13}/></a></div>}
   </section>
 }
