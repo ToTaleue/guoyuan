@@ -2,7 +2,11 @@
 
 React + Vite 看板。通过 API 网关查询数据和订阅实时推送，展示行情、特征、市场状态、预警和数据血缘。
 
-首个联调页面为「历史行情与事件」，同时推进页面交互与 `data-service` 查询接口。图表、经济日历、原件回查和 OpenMetadata 跳转对应的数据字段见 [首版与前端一起联调](../docs/backend/01-数据服务.md#首版与前端一起联调)。
+正式界面采用 OpenMetadata AI 模式的侧栏和工作区布局，默认浅色主题。行情指标、经济日历、指标观测、数据目录和血缘入口均使用现有历史数据。图表、经济日历、来源定位和 OpenMetadata 跳转对应的数据字段见 [首版与前端一起联调](../docs/backend/01-数据服务.md#首版与前端一起联调)。
+
+## Compose 部署
+
+从仓库根目录执行 `docker compose up --build -d --wait`，打开 `http://127.0.0.1:18000/`。镜像构建时执行 pnpm 安装和正式构建，Nginx 提供静态页面并将同源 `/api` 和 `/ws` 请求转发到 API 网关。前端端口可通过 `GUOYUAN_FRONTEND_PORT` 设置。OpenMetadata 公开地址由构建参数传入，默认使用 `GUOYUAN_OPENMETADATA_URL` 或 `http://127.0.0.1:8585`，端口跟随 `GUOYUAN_OPENMETADATA_PORT`。
 
 ## 本地开发
 
@@ -13,6 +17,6 @@ rtk proxy pnpm --dir frontend install --frozen-lockfile
 rtk proxy pnpm --dir frontend dev
 ```
 
-打开 `http://127.0.0.1:5173/`，默认进入「历史行情与事件」。导航栏可切换到「数据目录」。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
+打开 `http://127.0.0.1:5173/`，使用已初始化的账号登录后，默认进入「主页」。在「行情指标」中可以收藏资产、切换资产与日期、按日期查看经济日历及查询指标观测。在「数据目录」中查看已就绪批次与日历质量，或打开「数据血缘」。原型仍可通过 `/prototype.html` 查看。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
 
-开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。
+开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。数据血缘页默认使用 `http://127.0.0.1:8585`，可通过 `VITE_OPENMETADATA_URL` 设置 OpenMetadata 的公开地址。

@@ -1,19 +1,14 @@
 package com.guoyuan.market.data;
 
 import java.math.BigDecimal;
-import java.net.http.HttpClient;
-import java.time.Duration;
 import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import org.springframework.beans.factory.annotation.Value;
-import org.springframework.http.MediaType;
-import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Repository;
-import org.springframework.web.client.RestClient;
-import org.springframework.web.client.RestClientException;
 
 @Repository
 class DailyPrices {
@@ -25,53 +20,61 @@ class DailyPrices {
               AND batch_id = {batchId:FixedString(64)}
             """;
 
-    private final RestClient clickhouse;
+    private final WarehouseQuery warehouse;
 
-    DailyPrices(@Value("${guoyuan.clickhouse.url}") String url,
-                @Value("${guoyuan.clickhouse.database}") String database,
-                @Value("${guoyuan.clickhouse.username}") String username,
-                @Value("${guoyuan.clickhouse.password}") String password) {
-        var http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(3)).build();
-        var requestFactory = new JdkClientHttpRequestFactory(http);
-        requestFactory.setReadTimeout(Duration.ofSeconds(5));
-        this.clickhouse = RestClient.builder().baseUrl(url).requestFactory(requestFactory)
-                .defaultHeaders(headers -> {
-                    headers.setBasicAuth(username, password);
-                    headers.set("X-ClickHouse-Database", database);
-                })
-                .build();
+    DailyPrices(WarehouseQuery warehouse) {
+        this.warehouse = warehouse;
+    }
+
+    Map<AssetMeasure, List<SummaryPoint>> recent(String batchId) {
+        var rows = warehouse.query("""
+                SELECT toString(asset_id) AS assetId, measure, trade_date AS tradeDate, value
+                FROM dwd_asset_daily
+                WHERE batch_id = {batchId:FixedString(64)}
+                ORDER BY asset_id, measure, trade_date DESC
+                LIMIT 35 BY asset_id, measure
+                SETTINGS output_format_json_quote_decimals = 1, max_execution_time = 4
+                FORMAT JSON
+                """, Map.of("batchId", batchId), SummaryRows.class).data();
+        Map<AssetMeasure, List<SummaryPoint>> grouped = new HashMap<>();
+        for (var row : rows) {
+            grouped.computeIfAbsent(new AssetMeasure(row.assetId(), row.measure()), ignored -> new ArrayList<>())
+                    .add(new SummaryPoint(row.tradeDate(), row.value()));
+        }
+        grouped.replaceAll((key, points) -> List.copyOf(points.reversed()));
+        return grouped;
     }
 
     Optional<LocalDate> latestDate(AssetCatalog.Asset asset, String batchId) {
-        var rows = query("SELECT maxOrNull(trade_date) AS tradeDate\n" + FILTER + "FORMAT JSON",
+        var rows = warehouse.query("SELECT maxOrNull(trade_date) AS tradeDate\n" + FILTER + "FORMAT JSON",
                 Map.of("assetId", asset.assetId(), "measure", asset.measure(), "batchId", batchId), LatestDateRows.class);
         return Optional.ofNullable(rows.data().getFirst().tradeDate());
     }
 
     List<Point> between(AssetCatalog.Asset asset, String batchId, LocalDate from, LocalDate to) {
-        var sql = "SELECT trade_date AS tradeDate, value\n" + FILTER + """
+        var sql = "SELECT trade_date AS tradeDate, value, source_file_id AS sourceFileId, source_line AS sourceLine\n" + FILTER + """
                   AND trade_date BETWEEN {from:Date32} AND {through:Date32}
                 ORDER BY trade_date
                 SETTINGS output_format_json_quote_decimals = 1, max_execution_time = 4
                 FORMAT JSON
                 """;
-        return query(sql, Map.of("assetId", asset.assetId(), "measure", asset.measure(), "batchId", batchId,
+        return warehouse.query(sql, Map.of("assetId", asset.assetId(), "measure", asset.measure(), "batchId", batchId,
                 "from", from, "through", to.minusDays(1)), PointRows.class).data();
     }
 
-    private <T> T query(String sql, Map<String, ?> parameters, Class<T> responseType) {
-        T response = clickhouse.post().uri(uri -> {
-            uri.path("/");
-            parameters.keySet().forEach(name -> uri.queryParam("param_" + name, "{" + name + "}"));
-            return uri.build(parameters);
-        }).contentType(MediaType.TEXT_PLAIN).body(sql).retrieve().body(responseType);
-        if (response == null) {
-            throw new RestClientException("Empty ClickHouse response");
-        }
-        return response;
+    record AssetMeasure(String assetId, String measure) {
     }
 
-    record Point(LocalDate tradeDate, BigDecimal value) {
+    record SummaryPoint(LocalDate tradeDate, BigDecimal value) {
+    }
+
+    record SummaryRow(String assetId, String measure, LocalDate tradeDate, BigDecimal value) {
+    }
+
+    record SummaryRows(List<SummaryRow> data) {
+    }
+
+    record Point(LocalDate tradeDate, BigDecimal value, String sourceFileId, long sourceLine) {
     }
 
     record PointRows(List<Point> data) {

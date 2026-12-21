@@ -2,13 +2,15 @@
 
 多资产市场状态监控平台。
 
-## 启动历史数据仓库
+## 一键启动
 
-本地交付包默认在 `cleaned-data/warehouse/`。数据包已就位时，启动命令如下。
+本地交付包默认在 `cleaned-data/warehouse/`。首次启动前，在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（密码至少 15 个字符）。数据包已就位时，执行以下命令。
 
 ```sh
-docker compose up --build -d
+docker compose up --build -d --wait
 ```
+
+打开 [市场状态监控平台](http://127.0.0.1:18000/)，使用管理员账号登录。Compose 自动启动存储、导入历史数据、注册发现、后端微服务及 Nginx 前端。需要同时启动 OpenMetadata 时，添加 `--profile lineage`。
 
 导入完成后 Compose 启动 MySQL 的浏览器入口。`docker compose logs import-history` 可查看导入结果。MySQL 和 ClickHouse 使用数据库 `guoyuan_data`。SeaweedFS 的 `guoyuan-ods` 桶保存原件和对账材料。
 

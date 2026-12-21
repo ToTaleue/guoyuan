@@ -25,14 +25,18 @@ class AssetCatalog {
     }
 
     Optional<String> readyDailyBatch() {
+        return readyBatch("dwd_asset_daily");
+    }
+
+    Optional<String> readyBatch(String dataset) {
         return mysql.sql("""
                 SELECT b.batch_id
                 FROM ingest_batch b
                 JOIN ingest_package p ON p.package_id = b.package_id
-                WHERE b.dataset = 'dwd_asset_daily' AND b.status = 'ready' AND p.status = 'ready'
+                WHERE b.dataset = :dataset AND b.status = 'ready' AND p.status = 'ready'
                 ORDER BY b.ready_at DESC, b.batch_id DESC
                 LIMIT 1
-                """).query(String.class).optional();
+                """).param("dataset", dataset).query(String.class).optional();
     }
 
     List<Asset> list() {

@@ -2,10 +2,13 @@ package com.guoyuan.market.data;
 
 import java.math.BigInteger;
 import java.net.URI;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.format.annotation.DateTimeFormat;
@@ -33,6 +36,12 @@ class HistoricalPricesController {
     private final AssetCatalog assets;
     private final DailyPrices prices;
     private final URI lineageUrl;
+    private final Cache<String, MarketSummary> summaries = Caffeine.newBuilder()
+            .maximumSize(4).expireAfterWrite(Duration.ofMinutes(10)).build();
+    private final Cache<DailyKey, DailySeries> series = Caffeine.newBuilder()
+            .maximumWeight(100_000)
+            .weigher((DailyKey key, DailySeries value) -> Math.max(1, value.points().size()))
+            .expireAfterWrite(Duration.ofMinutes(10)).build();
 
     HistoricalPricesController(AssetCatalog assets, DailyPrices prices,
                                @Value("${guoyuan.openmetadata.base-url}") String openMetadataUrl) {
@@ -47,10 +56,24 @@ class HistoricalPricesController {
         return assets.list();
     }
 
+    @GetMapping("/summary")
+    MarketSummary summary() {
+        return summaries.get(readyDailyBatch(), batchId -> {
+            var recent = prices.recent(batchId);
+            var items = assets.list().stream()
+                    .map(asset -> new AssetSummary(asset, recent.getOrDefault(
+                            new DailyPrices.AssetMeasure(asset.assetId(), asset.measure()), List.of())))
+                    .filter(item -> !item.points().isEmpty())
+                    .toList();
+            return new MarketSummary(batchId, lineageUrl, items);
+        });
+    }
+
     @GetMapping("/{assetId}/daily")
     DailySeries daily(@PathVariable BigInteger assetId,
                       @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
+                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
+                      @RequestParam(required = false) String batchId) {
         if (assetId.signum() <= 0 || assetId.compareTo(MAX_ASSET_ID) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "assetId must be a positive UInt64");
         }
@@ -58,7 +81,18 @@ class HistoricalPricesController {
             validateRange(from, to);
         }
 
-        String batchId = readyDailyBatch();
+        String readyBatch = readyDailyBatch();
+        if (batchId != null && !batchId.equals(readyBatch)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Historical data batch has changed");
+        }
+        return series.get(new DailyKey(readyBatch, assetId, from, to), this::loadDaily);
+    }
+
+    private DailySeries loadDaily(DailyKey key) {
+        var assetId = key.assetId();
+        var batchId = key.batchId();
+        var from = key.from();
+        var to = key.to();
         var asset = assets.find(assetId).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.NOT_FOUND, "Asset does not exist"));
         if (from == null) {
@@ -69,7 +103,7 @@ class HistoricalPricesController {
             }
         }
         return new DailySeries(asset.assetId(), asset.measure(), asset.unit(), from, to,
-                prices.between(asset, batchId, from, to), lineageUrl);
+                List.copyOf(prices.between(asset, batchId, from, to)), lineageUrl, batchId);
     }
 
     private String readyDailyBatch() {
@@ -91,7 +125,16 @@ class HistoricalPricesController {
                 HttpStatus.SERVICE_UNAVAILABLE, "Historical data warehouse is unavailable");
     }
 
+    record AssetSummary(AssetCatalog.Asset asset, List<DailyPrices.SummaryPoint> points) {
+    }
+
+    record MarketSummary(String batchId, URI lineageUrl, List<AssetSummary> assets) {
+    }
+
+    record DailyKey(String batchId, BigInteger assetId, LocalDate from, LocalDate to) {
+    }
+
     record DailySeries(String assetId, String measure, String unit, LocalDate from, LocalDate to,
-                       List<DailyPrices.Point> points, URI lineageUrl) {
+                       List<DailyPrices.Point> points, URI lineageUrl, String batchId) {
     }
 }

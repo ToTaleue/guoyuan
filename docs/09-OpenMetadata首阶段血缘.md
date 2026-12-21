@@ -2,11 +2,24 @@
 
 **评审稿**　覆盖已入库的日行情、指标观测和经济日历。先在 OpenMetadata 中跑通日行情，再复用同一个初始化任务覆盖另外两组数据。每组验收一条从 DWD 明细回到 ODS 原件的路径。
 
+## 已实现的扩展
+
+三类历史数据均已登记 ODS 原件集合、明细 Parquet、字典 CSV、目标表和 Python 清洗及历史导入作业。清洗产物按批次归档于 SeaweedFS 的 `batches/<batch_id>/products/`，导入作业的成功记录使用 MySQL `ingest_batch` 的真实时间和批次 ID。字段映射从规范化产物的 schema 与导入逻辑生成。行情指标页面可查看原件预览、下载和批次信息。经济日历通过 `dwd_calendar_source` 关联原件工作表与行号。
+
+```mermaid
+flowchart LR
+    ODS[ODS 原件] -->|Python 清洗| P[Parquet]
+    ODS -->|Python 清洗| C[字典 CSV]
+    C -->|历史导入| D[MySQL 字典]
+    P -->|历史导入| F[ClickHouse 明细]
+    D -->|ID 映射| F
+```
+
 ## 日行情怎么落图
 
 实际的数据处理经过 Python 清洗打包和启动导入。Python 读取原始行情 CSV 和 `代码对照.csv`，产出日行情 Parquet 和字典 CSV。`import-history` 从只读挂载的交付包读取产物，先写入 MySQL 的 `dim_asset`，再将 `wind_code` 映射为 `asset_id`，写入 ClickHouse 的 `dwd_asset_daily`。原件及批次清单归档到 SeaweedFS。 [打包实现](../data-pipelines/ingest/package_history.py) · [导入实现](../deploy/init/import_history.py)
 
-首阶段在 OpenMetadata 中按数据集展示这条关系。日行情 ODS 节点代表清单中列出的原件集合。边的说明写明经过的清洗、Parquet 导入或字典查找步骤。
+最初的表级关系如下。扩展后的实际血缘见上图。日行情 ODS 节点代表清单中列出的原件集合。边的说明写明经过的清洗、Parquet 导入或字典查找步骤。
 
 ```mermaid
 flowchart LR
@@ -29,7 +42,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | 行情 CSV 和代码对照 | `dwd_asset_daily` | `dim_asset` | 按 `batch_id`、`source_file_id` 找到原始 CSV，用 `source_line` 定位物理行。 |
 | 指标工作簿 | `dwd_indicator_value` | `dim_indicator` | 按 `batch_id`、`source_file_id` 找到原始工作簿，用 `source_sheet`、`source_row`、`source_column` 定位单元格。 |
-| 经济日历工作簿 | `dwd_calendar_release` | `dim_indicator_definition` | 按 `batch_id` 找到清单及同版交付包的 Parquet，用 `release_id` 找出原件、工作表和行号。 |
+| 经济日历工作簿 | `dwd_calendar_release` | `dim_indicator_definition` | 按 `batch_id` 和 `release_id` 查询 `dwd_calendar_source`，定位原文件、工作表和行号。历史导入从同版交付包的 Parquet 补齐定位表。 |
 
 ## 实施与验收
 
