@@ -4,6 +4,10 @@ React + Vite 看板。通过 API 网关查询数据和订阅实时推送，展�
 
 正式界面采用 OpenMetadata AI 模式的侧栏和工作区布局，默认浅色主题。行情指标、经济日历、指标观测、数据目录和血缘入口均使用现有历史数据。图表、经济日历、来源定位和 OpenMetadata 跳转对应的数据字段见 [首版与前端一起联调](../docs/backend/01-数据服务.md#首版与前端一起联调)。
 
+## Compose 部署
+
+从仓库根目录执行 `docker compose up --build -d --wait`，打开 `http://127.0.0.1:18000/`。镜像构建时执行 pnpm 安装和正式构建，Nginx 提供静态页面并将同源 `/api` 和 `/ws` 请求转发到 API 网关。前端端口可通过 `GUOYUAN_FRONTEND_PORT` 设置。OpenMetadata 公开地址由构建参数传入，默认使用 `GUOYUAN_OPENMETADATA_URL` 或 `http://127.0.0.1:8585`，端口跟随 `GUOYUAN_OPENMETADATA_PORT`。
+
 ## 本地开发
 
 在仓库根目录执行以下命令。使用 Node.js 22.22+ 或 24+。pnpm 版本在 `package.json` 中固定。

@@ -15,6 +15,6 @@
 单独调试时，先启动 Compose 的数据库初始化服务，再在当前 shell 导出管理员变量后运行 Maven。认证服务默认监听 `127.0.0.1:18084`。如果在 Compose 中自定义了 `GUOYUAN_AUTH_MYSQL_PASSWORD`，在本机运行认证服务时也需要导出同一个值。
 
 ```sh
-rtk proxy docker compose --profile backend up --build auth-db-init
+rtk proxy docker compose up --build auth-db-init
 rtk proxy backend/mvnw -f backend/auth-service/pom.xml spring-boot:run
 ```

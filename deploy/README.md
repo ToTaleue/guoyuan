@@ -1,6 +1,6 @@
 # 部署
 
-根目录 `docker-compose.yml` 提供结构化历史数据仓库的一键启动入口。当前提供 MySQL、ClickHouse、SeaweedFS、Adminer 和一次性导入任务。`lineage` profile 提供 OpenMetadata 及历史血缘初始化。
+根目录 `docker-compose.yml` 默认启动历史数据仓库、Nacos、后端微服务、API 网关和 Nginx 前端。`lineage` profile 提供 OpenMetadata 及历史血缘初始化。
 
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。
@@ -13,10 +13,10 @@
 
 ```sh
 uv run --no-project --python 3.13 --with pyarrow==26.0.1 python data-pipelines/ingest/package_history.py
-docker compose up --build -d
+docker compose up --build -d --wait adminer
 ```
 
-打包命令复用现有清洗流程，生成 `cleaned-data/warehouse/manifest.json`、三份 Parquet、三份字典 CSV、ODS 原件和质量材料。也可用 `GUOYUAN_PACKAGE_DIR` 挂载已生成的同结构包。Compose 等待三种存储就绪后执行 SQL 和导入。导入成功后 Compose 启动 Adminer。
+打包命令复用现有清洗流程，生成 `cleaned-data/warehouse/manifest.json`、三份 Parquet、三份字典 CSV、ODS 原件和质量材料。也可用 `GUOYUAN_PACKAGE_DIR` 挂载已生成的同结构包。以上命令仅启动历史数据仓库。Compose 等待三种存储就绪后执行 SQL 和导入，成功后启动 Adminer。全平台启动见[根目录说明](../README.md#一键启动)。
 
 ```sh
 docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT dataset, status FROM ingest_batch ORDER BY dataset;"'
@@ -38,5 +38,5 @@ docker compose logs import-history
 
 ```sh
 docker compose down --volumes --remove-orphans
-docker compose up --build -d
+docker compose up --build -d --wait adminer
 ```

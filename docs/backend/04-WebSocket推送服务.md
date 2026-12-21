@@ -28,7 +28,7 @@ flowchart LR
 ## 握手与订阅
 
 1. 看板从同源 `POST /api/auth/login` 登录，浏览器保存现有的 `guoyuan_ws` Cookie。Cookie 设置 `HttpOnly`、`SameSite=Strict`、`Path=/ws`，正式部署走 HTTPS/WSS 并保留 `Secure`。本机纯 HTTP 联调可配置 `GUOYUAN_SECURE_COOKIE=false`。 [认证服务实现](../../backend/auth-service/src/main/java/com/guoyuan/market/auth/AuthController.java) · [浏览器握手规范](https://websockets.spec.whatwg.org/#opening-handshake)
-2. 网关为 `GET /ws/push` 增加专用认证匹配，在升级前从该 Cookie 提取并验证 JWT，缺失、无效或过期时返回 `401`。网关和推送服务均使用现有 JWKS、issuer、audience 和有效期校验规则，并将握手 `Origin` 与配置的看板来源比对。网关拒绝未获准的来源并返回 `403`，本地允许来源包含 `http://127.0.0.1:5173`。
+2. 网关为 `GET /ws/push` 增加专用认证匹配，在升级前从该 Cookie 提取并验证 JWT，缺失、无效或过期时返回 `401`。网关和推送服务均使用现有 JWKS、issuer、audience 和有效期校验规则，并将握手 `Origin` 与配置的看板来源比对。网关拒绝未获准的来源并返回 `403`，Compose 默认允许来源包含 Vite 的 `http://127.0.0.1:5173` 和 Nginx 的 `http://127.0.0.1:18000`，后者随 `GUOYUAN_FRONTEND_PORT` 配置变化。
 3. 以已验证的 `sub` 绑定连接账号。每次订阅检查频道和资源权限，JWT 到期后停止处理消息，空闲连接在下一次巡检时关闭，关闭码为 `4401`。接入正式预警后，预警事件只推给 `owner_id` 与连接账号一致的订阅者。
 
 使用原生 WebSocket 和 JSON 文本帧。客户端发送 `subscribe` / `unsubscribe`，服务端用 `ack` / `error` 回显 `request_id`，重复操作按幂等处理。订阅成功后先发确认，再发该订阅的事件。频道由服务端登记，标的级频道要求合法、可访问的 `asset_id`，预警的接收账号由服务端确定。设置 `GUOYUAN_PUSH_DEMO_ENABLED=true` 可启用 `demo`，每次从未订阅切换到已订阅时发送一条示例事件。 [本机联调](../../backend/push-service/README.md#本机联调)

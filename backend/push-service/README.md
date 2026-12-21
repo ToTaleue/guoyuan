@@ -8,10 +8,10 @@
 
 ```sh
 rtk proxy env GUOYUAN_PUSH_DEMO_ENABLED=true GUOYUAN_SECURE_COOKIE=false \
-  docker compose --profile backend up --build -d --wait
+  docker compose up --build -d --wait
 ```
 
-启动前端 Vite，打开 `http://127.0.0.1:5173`。在浏览器控制台执行以下代码，用同源登录获取握手 Cookie。订阅成功时控制台依次输出 `ack` 和 `event`。 [前端启动说明](../../frontend/README.md)
+打开 `http://127.0.0.1:18000`，或启动前端 Vite 后打开 `http://127.0.0.1:5173`。在浏览器控制台执行以下代码，用同源登录获取握手 Cookie。订阅成功时控制台依次输出 `ack` 和 `event`。 [前端启动说明](../../frontend/README.md)
 
 ```js
 const login = await fetch('/api/auth/login', {
@@ -28,4 +28,4 @@ socket.addEventListener('open', () => {
 socket.addEventListener('message', ({ data }) => console.log(JSON.parse(data)))
 ```
 
-`GUOYUAN_PUSH_ALLOWED_ORIGINS` 接受逗号分隔的浏览器来源，网关和推送服务共享此配置。默认允许 `http://127.0.0.1:5173`。正式环境使用 HTTPS/WSS 并保留登录 Cookie 的 `Secure` 属性。
+`GUOYUAN_PUSH_ALLOWED_ORIGINS` 接受逗号分隔的浏览器来源，网关和推送服务共享此配置。Compose 默认允许 `http://127.0.0.1:5173` 和 Nginx 前端地址（由 `GUOYUAN_FRONTEND_PORT` 决定，默认 `http://127.0.0.1:18000`）。正式环境使用 HTTPS/WSS 并保留登录 Cookie 的 `Secure` 属性。
