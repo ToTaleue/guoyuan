@@ -12,10 +12,11 @@ export type Market = {
   unit: string
   points: Point[]
   lineageUrl: string
+  batchId: string
 }
 
 type Asset = { assetId: string; name: string; windCode: string; assetClass: string; measure: string; unit: string; startDate: string }
-type DailySeries = { from: string; points: { tradeDate: string; value: number; sourceFileId: string; sourceLine: number }[]; lineageUrl: string }
+type DailySeries = { from: string; points: { tradeDate: string; value: number; sourceFileId: string; sourceLine: number }[]; lineageUrl: string; batchId: string }
 
 export async function loadMarkets(token: string, signal: AbortSignal): Promise<Market[]> {
   const options = { signal }
@@ -36,6 +37,7 @@ export async function loadMarkets(token: string, signal: AbortSignal): Promise<M
         unit: asset.unit,
         points: daily.points.map(toPoint),
         lineageUrl: daily.lineageUrl,
+        batchId: daily.batchId,
       }
     }))
     markets.push(...group)

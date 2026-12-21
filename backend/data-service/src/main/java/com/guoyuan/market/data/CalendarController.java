@@ -15,6 +15,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.client.RestClientException;
@@ -48,7 +49,7 @@ class CalendarController {
                     WHERE batch_id = {batch:FixedString(64)} FORMAT JSON
                     """, Map.of("batch", batch), DateRows.class).data().getFirst().date();
             if (date == null) {
-                return new CalendarDay(null, List.of(), lineageUrl);
+                return new CalendarDay(null, List.of(), lineageUrl, batch);
             }
         }
         var rows = warehouse.query("""
@@ -75,7 +76,24 @@ class CalendarController {
                             row.getString("name"), row.getString("unit"), row.getString("category")))
                     .list().forEach(item -> definitions.put(item.seriesId(), item));
         }
-        return new CalendarDay(date, rows.stream().map(row -> new Event(row, definitions.get(row.seriesId()))).toList(), lineageUrl);
+        return new CalendarDay(date, rows.stream().map(row -> new Event(row, definitions.get(row.seriesId()))).toList(), lineageUrl, batch);
+    }
+
+    @GetMapping("/api/data/calendar/{releaseId}/source")
+    CalendarSource releaseSource(@PathVariable String releaseId, @RequestParam String batchId) {
+        if (!releaseId.matches("[0-9a-f]{64}") || !batchId.matches("[0-9a-f]{64}")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid calendar record identifier");
+        }
+        if (!catalog.readyBatch("dwd_calendar_release").filter(batchId::equals).isPresent()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Calendar batch not found");
+        }
+        return warehouse.query("""
+                SELECT source_file_id AS sourceId, source_sheet AS sheet, source_row AS row
+                FROM dwd_calendar_source
+                WHERE batch_id = {batchId:FixedString(64)} AND release_id = {releaseId:FixedString(64)}
+                LIMIT 1 FORMAT JSON
+                """, Map.of("batchId", batchId, "releaseId", releaseId), SourceRows.class).data().stream().findFirst()
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Calendar source not found"));
     }
 
     @ExceptionHandler({DataAccessException.class, RestClientException.class})
@@ -94,5 +112,7 @@ class CalendarController {
     record CalendarRows(List<Release> data) {}
     record Definition(String seriesId, String name, String unit, String category) {}
     record Event(Release release, Definition definition) {}
-    record CalendarDay(LocalDate date, List<Event> events, URI lineageUrl) {}
+    record CalendarDay(LocalDate date, List<Event> events, URI lineageUrl, String batchId) {}
+    record CalendarSource(String sourceId, String sheet, int row) {}
+    record SourceRows(List<CalendarSource> data) {}
 }

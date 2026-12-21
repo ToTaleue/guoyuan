@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 import { Table } from 'antd'
+import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 
 type Detail = { lower: number | null; upper: number | null; votes: Record<string, number>; reference_value: number | null; reference_kind: string | null }
 type Release = {
@@ -10,7 +11,7 @@ type Release = {
   actualValue: number | null; actualStatus: string; actualDetail: Detail
 }
 type Event = { release: Release; definition: { name: string; unit: string | null; category: string } | null }
-type Day = { date: string | null; events: Event[]; lineageUrl: string }
+type Day = { date: string | null; events: Event[]; lineageUrl: string; batchId: string }
 const statusLabels: Record<string, string> = { blank: '空白', unpublished: '未公布', placeholder: '占位值', not_applicable: '不适用', review: '待核查' }
 const numeric = (value: number) => value.toLocaleString('en-US', { maximumSignificantDigits: 15 })
 function valueText(value: number | null, status: string, detail: Detail) {
@@ -29,6 +30,9 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [query, setQuery] = useState('')
+  const [location, setLocation] = useState<SourceLocation>()
+  const [sourceLoading, setSourceLoading] = useState('')
+  const [sourceError, setSourceError] = useState('')
   const [region, setRegion] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -46,6 +50,21 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
       }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
     return () => controller.abort()
   }, [date, token, onSessionExpired, attempt])
+  async function viewSource(event: Event) {
+    if (!data || sourceLoading) return
+    setSourceLoading(event.release.releaseId)
+    setSourceError('')
+    try {
+      const source = await request<SourceLocation>(`/api/data/calendar/${event.release.releaseId}/source?batchId=${data.batchId}`, {}, token)
+      setLocation({ ...source, dataset: 'dwd_calendar_release', batchId: data.batchId, lineageUrl: data.lineageUrl,
+        label: `${event.definition?.name ?? event.release.fallbackName ?? '经济日历'} · ${data.date}` })
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSessionExpired()
+      else setSourceError(error instanceof Error ? error.message : '事件来源查询失败')
+    } finally {
+      setSourceLoading('')
+    }
+  }
   const events = data && (!date || data.date === date) ? data.events : []
   const regions = [...new Set(events.map(event => event.release.regionCode))].sort((a, b) => a - b)
   const shown = events.filter(event => (!region || String(event.release.regionCode) === region) &&
@@ -65,7 +84,10 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
       { title: '预测值', render: (_, { release }) => valueText(release.forecastValue, release.forecastStatus, release.forecastDetail) },
       { title: '实际值', render: (_, { release }) => valueText(release.actualValue, release.actualStatus, release.actualDetail) },
       { title: '单位', render: (_, event) => event.definition?.unit ?? '—' },
+      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? '读取中…' : '查看 ↗'}</button> },
     ]}/>}
+    {sourceError && <div role="alert" className="event-empty">{sourceError}</div>}
+    <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
     {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span><a href={data.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a></div>}
   </section>
 }

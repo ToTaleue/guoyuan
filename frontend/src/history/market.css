@@ -175,3 +175,11 @@
 .source-preview .source-highlight-row td { background: color-mix(in srgb, var(--accent) 10%, transparent); }
 .source-preview .source-highlight-row .source-highlight-cell { background: color-mix(in srgb, var(--accent) 22%, transparent); font-weight: 600; }
 .source-lineage-link { margin-top: 18px; text-align: right; }
+
+.source-link { border: 0; background: transparent; color: var(--accent); cursor: pointer; font: inherit; padding: 0; text-align: left; }
+.source-link:hover { text-decoration: underline; }
+.source-link:disabled { opacity: .65; cursor: wait; }
+.source-path { margin-top: 24px; }
+.source-stages { display: grid; gap: 8px; margin-top: 10px; }
+.source-stages span { display: block; padding: 10px 14px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel); }
+.source-stages span + span::before { content: '↓'; color: var(--muted); margin-right: 10px; }

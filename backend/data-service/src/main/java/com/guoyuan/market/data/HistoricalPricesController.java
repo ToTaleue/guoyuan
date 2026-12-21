@@ -69,7 +69,7 @@ class HistoricalPricesController {
             }
         }
         return new DailySeries(asset.assetId(), asset.measure(), asset.unit(), from, to,
-                prices.between(asset, batchId, from, to), lineageUrl);
+                prices.between(asset, batchId, from, to), lineageUrl, batchId);
     }
 
     private String readyDailyBatch() {
@@ -92,6 +92,6 @@ class HistoricalPricesController {
     }
 
     record DailySeries(String assetId, String measure, String unit, LocalDate from, LocalDate to,
-                       List<DailyPrices.Point> points, URI lineageUrl) {
+                       List<DailyPrices.Point> points, URI lineageUrl, String batchId) {
     }
 }

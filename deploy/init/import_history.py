@@ -212,12 +212,35 @@ def check_facts(dataset):
     return actual
 
 
+def import_calendar_sources(dataset):
+    batch = dataset['batch_id']
+    expected = dataset['facts']['rows']
+    query = ("SELECT count(), uniqExact(release_id) FROM dwd_calendar_source "
+             f"WHERE batch_id = '{batch}'")
+    count, unique = map(int, clickhouse(query).split())
+    if count == unique == expected:
+        return
+    if count:
+        clickhouse(f"ALTER TABLE dwd_calendar_source DELETE WHERE batch_id = '{batch}' SETTINGS mutations_sync = 2")
+    columns = ['release_id', 'source_file_id', 'source_sheet', 'source_row']
+    rows = parquet.read_table(PACKAGE / dataset['facts']['path'], columns=columns)
+    rows = rows.append_column('batch_id', pa.repeat(batch, len(rows)))
+    with io.BytesIO() as buffer:
+        parquet.write_table(rows, buffer, compression='zstd')
+        clickhouse(f"INSERT INTO dwd_calendar_source ({', '.join(rows.column_names)}) FORMAT Parquet", buffer.getvalue())
+    if tuple(map(int, clickhouse(query).split())) != (expected, expected):
+        raise ValueError(f'Calendar source mapping does not match batch {batch}')
+    print(f'dwd_calendar_source: {expected} record locations verified')
+
+
 def import_dataset(cursor, s3, package_id, dataset):
     table, batch_id = dataset['dataset'], dataset['batch_id']
     manifest_key = archive_dataset(s3, dataset)
     cursor.execute('SELECT status FROM ingest_batch WHERE batch_id = %s', (batch_id,))
     previous = cursor.fetchone()
     if previous and previous[0] == 'ready':
+        if table == 'dwd_calendar_release':
+            import_calendar_sources(dataset)
         print(f'{table}: already ready, {check_facts(dataset)} rows')
         return
     cursor.execute('INSERT INTO ingest_batch (batch_id, package_id, dataset, manifest_key, status) '
@@ -234,6 +257,8 @@ def import_dataset(cursor, s3, package_id, dataset):
             clickhouse(f"ALTER TABLE {table} DELETE WHERE batch_id = '{batch_id}' SETTINGS mutations_sync = 2")
         load_table(dataset, lookup)
         total = check_facts(dataset)
+        if table == 'dwd_calendar_release':
+            import_calendar_sources(dataset)
         cursor.executemany('INSERT INTO ingest_result (batch_id, target_table, status, row_count) '
                            "VALUES (%s, %s, 'ready', %s) AS incoming "
                            'ON DUPLICATE KEY UPDATE status = incoming.status, row_count = incoming.row_count, error = NULL',

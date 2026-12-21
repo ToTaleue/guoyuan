@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Table } from 'antd'
-import { Link } from 'react-router'
+import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { ApiError, request } from '../api'
 
 type Indicator = { indicatorId: string; code: string; name: string; frequency: string | null; unit: string | null; coverage: { startDate: string; endDate: string; rowCount: number } | null }
 type Observation = { date: string; value: number; sourceFileId: string; sourceSheet: string; sourceRow: number; sourceColumn: string }
-type Series = { indicatorId: string; from: string; to: string; points: Observation[]; lineageUrl: string }
+type Series = { indicatorId: string; from: string; to: string; points: Observation[]; lineageUrl: string; batchId: string }
 const formatValue = (value: number) => value.toLocaleString('en-US', { maximumSignificantDigits: 15 })
 const frequencyLabels: Record<string, string> = { daily: '日频', weekly: '周频', monthly: '月频', quarterly: '季频', yearly: '年频' }
 const dayAfter = (date: string) => {
@@ -57,6 +57,7 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
   const [range, setRange] = useState({ from: '', through: '' })
   const [submitted, setSubmitted] = useState({ from: '', through: '' })
   const [series, setSeries] = useState<Series>()
+  const [location, setLocation] = useState<SourceLocation>()
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
   const [attempt, setAttempt] = useState(0)
@@ -119,8 +120,9 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
         { title: '观测日期', dataIndex: 'date' },
         { title: '观测值', render: (_, point) => formatValue(point.value) },
         { title: '工作表', dataIndex: 'sourceSheet' },
-        { title: '源行列', render: (_, point) => <Link to={`/catalog?${new URLSearchParams({ source: point.sourceFileId, row: String(point.sourceRow), sheet: point.sourceSheet, column: point.sourceColumn })}`}>{point.sourceColumn}{point.sourceRow} ↗</Link> },
+        { title: '源行列', render: (_, point) => <button className="source-link" onClick={() => setLocation({ sourceId: point.sourceFileId, row: point.sourceRow, sheet: point.sourceSheet, column: point.sourceColumn, label: `${selected?.name} · ${point.date} · ${point.value}`, batchId: series?.batchId, dataset: 'dwd_indicator_value', lineageUrl: series?.lineageUrl })}>{point.sourceColumn}{point.sourceRow} ↗</button> },
       ]}/></section>
     </div>
+    <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
   </div>
 }

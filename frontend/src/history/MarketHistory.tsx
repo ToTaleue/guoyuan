@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
-import { Link, useSearchParams } from 'react-router'
+import { useSearchParams } from 'react-router'
 import { loadEarlierMarket, loadMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
 import type { Market, Point } from './market-data'
 import { ApiError } from '../api'
 import { EconomicCalendar } from './EconomicCalendar'
 import { IndicatorHistory } from './IndicatorHistory'
+import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import './market.css'
 
 const favoriteStorageKey = 'guoyuan.prototype.favorite-assets'
@@ -91,6 +92,7 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
   const [market, setMarket] = useState(initialMarket)
   const [hovered, setHovered] = useState<Point>()
   const [source, setSource] = useState<Point>()
+  const [location, setLocation] = useState<SourceLocation>()
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const currentMarket = useRef(market)
@@ -139,9 +141,10 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
     </div>
     <div className="chart-footer">
       <span>{market.code} · DWD 日行情 · 点击图中日期查看日历</span>
-      {sourcePoint.sourceFileId && <Link to={`/catalog?${new URLSearchParams({ source: sourcePoint.sourceFileId, row: String(sourcePoint.sourceLine) })}`}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</Link>}
+      {sourcePoint.sourceFileId && <button className="source-link" onClick={() => setLocation({ sourceId: sourcePoint.sourceFileId, row: sourcePoint.sourceLine, label: `${market.name} · ${sourcePoint.date} · ${sourcePoint.value}`, batchId: market.batchId, dataset: 'dwd_asset_daily', lineageUrl: market.lineageUrl })}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</button>}
       <a href={market.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 ↗</a>
     </div>
+    <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
   </section>
 }
 

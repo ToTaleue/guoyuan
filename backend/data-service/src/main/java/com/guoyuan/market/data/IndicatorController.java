@@ -77,7 +77,7 @@ class IndicatorController {
                 ORDER BY observation_date
                 SETTINGS output_format_json_quote_decimals = 1, max_execution_time = 4 FORMAT JSON
                 """, Map.of("id", indicatorId, "batch", batch, "from", from, "through", to.minusDays(1)), PointRows.class).data();
-        return new Observations(indicatorId.toString(), from, to, points, lineageUrl);
+        return new Observations(indicatorId.toString(), from, to, points, lineageUrl, batch);
     }
 
     private String readyBatch() {
@@ -95,5 +95,5 @@ class IndicatorController {
     record Indicator(String indicatorId, String code, String name, String frequency, String unit, Coverage coverage) {}
     record Point(LocalDate date, BigDecimal value, String sourceFileId, String sourceSheet, long sourceRow, String sourceColumn) {}
     record PointRows(List<Point> data) {}
-    record Observations(String indicatorId, LocalDate from, LocalDate to, List<Point> points, URI lineageUrl) {}
+    record Observations(String indicatorId, LocalDate from, LocalDate to, List<Point> points, URI lineageUrl, String batchId) {}
 }
