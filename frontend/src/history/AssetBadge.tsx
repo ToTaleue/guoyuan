@@ -1,7 +1,7 @@
 import { Bitcoin, ChartNoAxesCombined, Coins, DollarSign, Droplet, Landmark } from 'lucide-react'
-import type { Market } from './market-data'
+import type { MarketSummary } from './market-data'
 
-export function AssetBadge({ market }: { market: Market }) {
+export function AssetBadge({ market }: { market: MarketSummary }) {
   if (market.code === '000300.SH') return <svg className="asset-badge" viewBox="0 0 24 24" aria-hidden="true">
     <circle cx="12" cy="12" r="12" fill="#e54442"/>
     <g fill="#ffdb61">

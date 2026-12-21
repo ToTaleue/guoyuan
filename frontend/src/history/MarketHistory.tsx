@@ -1,8 +1,8 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
-import { loadEarlierMarket, loadMarkets } from './market-data'
+import { cachedMarket, cachedMarkets, clearMarketCache, loadEarlierMarket, loadMarket, loadMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
-import type { Market, Point } from './market-data'
+import type { Market, MarketSummary, Point } from './market-data'
 import { ApiError } from '../api'
 import { EconomicCalendar } from './EconomicCalendar'
 import { IndicatorHistory } from './IndicatorHistory'
@@ -19,18 +19,18 @@ const ranges = [ ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365] ] as const
 const preferred = ['沪深300', '标普500', '纳斯达克100', '恒生指数', 'COMEX黄金期货', 'Brent原油', '美元指数DXY', '中国10年国债收益率', '美国10年期国债收益率', '比特币BTC']
 const number = (value: number, decimals = 2) => value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
 const signed = (value: number, digits = 2) => `${value >= 0 ? '+' : ''}${number(value, digits)}`
-const isYield = (market: Market) => market.measure === 'yield'
-const last = (market: Market) => market.points[market.points.length - 1]
-const previous = (market: Market) => market.points[market.points.length - 2]
-const dailyChange = (market: Market, point = last(market)) => {
+const isYield = (market: MarketSummary) => market.measure === 'yield'
+const last = <T extends { date: string; value: number }>(market: { points: T[] }) => market.points[market.points.length - 1]
+const previous = (market: MarketSummary) => market.points[market.points.length - 2]
+const dailyChange = (market: MarketSummary, point = last(market)) => {
   const prior = point === last(market) ? previous(market) : market.points[market.points.indexOf(point) - 1]
   if (!prior) return 0
   return isYield(market) ? (point.value - prior.value) * 100 : (point.value / prior.value - 1) * 100
 }
-const priceText = (market: Market) => number(last(market).value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '')
+const priceText = (market: MarketSummary) => number(last(market).value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '')
 const changeClass = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : ''
 
-function PriceChange({ market, point }: { market: Market; point?: Point }) {
+function PriceChange({ market, point }: { market: MarketSummary; point?: Point }) {
   const change = dailyChange(market, point)
   return <span className={`price-change ${changeClass(change)}`}>
     {change !== 0 && <Icon name={change > 0 ? 'rise' : 'fall'} size={13}/>}
@@ -38,14 +38,14 @@ function PriceChange({ market, point }: { market: Market; point?: Point }) {
   </span>
 }
 const unitNames: Record<string, string> = { index_points: '点', percent: '%', USD: '美元', usd: '美元' }
-const unitText = (market: Market) => unitNames[market.unit] ?? market.unit
+const unitText = (market: MarketSummary) => unitNames[market.unit] ?? market.unit
 
 function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }: {
-  markets: Market[]
-  selected: Market
-  select: (market: Market) => void
+  markets: MarketSummary[]
+  selected: MarketSummary
+  select: (market: MarketSummary) => void
   favoriteCodes: string[]
-  toggleFavorite: (market: Market) => void
+  toggleFavorite: (market: MarketSummary) => void
 }) {
   const [query, setQuery] = useState('')
   const [category, setCategory] = useState('全部')
@@ -90,14 +90,41 @@ function RangeBar({ range, setRange }: { range: ChartRange; setRange: (range: Ch
   </div>
 }
 
-function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpired, onSelectDate }: {
-  initialMarket: Market
+type PriceChartProps = {
   range: ChartRange
   setRange: (range: ChartRange) => void
   token: string
   onSessionExpired: () => void
   onSelectDate: (date: string) => void
-}) {
+  onBatchChanged: () => void
+}
+
+function SelectedPriceChart({ summary, ...props }: PriceChartProps & { summary: MarketSummary }) {
+  const { token, onSessionExpired, onBatchChanged } = props
+  const [market, setMarket] = useState(() => cachedMarket(summary, token))
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    setError('')
+    loadMarket(summary, token, controller.signal).then(next => {
+      if (controller.signal.aborted) return
+      if (next.points.length === 0) setError('当前批次没有可用的行情观测')
+      else setMarket(next)
+    }).catch(error => {
+      if (controller.signal.aborted) return
+      if (error instanceof ApiError && error.status === 401) onSessionExpired()
+      else if (error instanceof ApiError && error.status === 409) onBatchChanged()
+      else setError(error instanceof Error ? error.message : '行情查询失败')
+    })
+    return () => controller.abort()
+  }, [summary, token, onSessionExpired, onBatchChanged, attempt])
+  if (error) return <section className="market-panel event-empty">{error}<button className="retry-button" onClick={() => setAttempt(value => value + 1)}>重试</button></section>
+  if (!market) return <section className="market-panel event-empty">正在读取 {summary.name} 日线…</section>
+  return <PriceChartPanel initialMarket={market} {...props}/>
+}
+
+function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpired, onSelectDate, onBatchChanged }: PriceChartProps & { initialMarket: Market }) {
   const [market, setMarket] = useState(initialMarket)
   const [hovered, setHovered] = useState<Point>()
   const [source, setSource] = useState<Point>()
@@ -125,6 +152,7 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
     } catch (error) {
       if (controller.signal.aborted) return
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
+      else if (error instanceof ApiError && error.status === 409) onBatchChanged()
       else {
         failure.current = true
         setError(error instanceof Error ? error.message : '更早行情查询失败')
@@ -157,7 +185,7 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
   </section>
 }
 
-function Sparkline({ market }: { market: Market }) {
+function Sparkline({ market }: { market: MarketSummary }) {
   const id = useId()
   const values = market.points.slice(-35).map(point => point.value)
   const low = Math.min(...values), high = Math.max(...values)
@@ -178,9 +206,9 @@ function Sparkline({ market }: { market: Market }) {
 
 
 function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: {
-  markets: Market[]
-  selected: Market
-  select: (market: Market) => void
+  markets: MarketSummary[]
+  selected: MarketSummary
+  select: (market: MarketSummary) => void
   pageSize: number
   page: number
   setPage: (page: number) => void
@@ -238,8 +266,13 @@ function CalendarHistory({ token, onSessionExpired }: { token: string; onSession
   return <EconomicCalendar date={date} setDate={setDate} token={token} onSessionExpired={onSessionExpired}/>
 }
 
+function sortMarkets(markets: MarketSummary[]) {
+  const rank = (market: MarketSummary) => preferred.includes(market.name) ? preferred.indexOf(market.name) : 999
+  return [...markets].sort((a, b) => rank(a) - rank(b))
+}
+
 function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
-  const [markets, setMarkets] = useState<Market[]>([])
+  const [markets, setMarkets] = useState(() => sortMarkets(cachedMarkets(token) ?? []))
   const [selectedCode, setSelectedCode] = useState('000300.SH')
   const [range, setRange] = useState<ChartRange>({ days: 180 })
   const [calendarDate, setCalendarDate] = useState('')
@@ -273,8 +306,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     setError('')
     loadMarkets(token, controller.signal).then(items => {
       if (controller.signal.aborted) return
-      const rank = (market: Market) => preferred.includes(market.name) ? preferred.indexOf(market.name) : 999
-      setMarkets([...items].sort((a, b) => rank(a) - rank(b)))
+      setMarkets(sortMarkets(items))
       if (items.length === 0) setError('当前批次没有可用的行情观测')
     }).catch(error => {
       if (controller.signal.aborted) return
@@ -283,13 +315,19 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     })
     return () => controller.abort()
   }, [token, onSessionExpired, attempt])
+  const refreshMarkets = useCallback(() => {
+    clearMarketCache()
+    setMarkets([])
+    setCalendarDate('')
+    setAttempt(value => value + 1)
+  }, [])
   const selected = markets.find(market => market.code === selectedCode) ?? markets[0]
   const favorites = favoriteCodes.flatMap(code => {
     const market = markets.find(item => item.code === code)
     return market ? [market] : []
   })
   const page = Math.min(favoritePage, Math.max(0, Math.ceil(favorites.length / pageSize) - 1))
-  const toggleFavorite = (market: Market) => {
+  const toggleFavorite = (market: MarketSummary) => {
     if (favoriteCodes.includes(market.code)) {
       setFavoriteCodes(favoriteCodes.filter(code => code !== market.code))
       setFavoritePage(Math.min(page, Math.max(0, Math.ceil((favorites.length - 1) / pageSize) - 1)))
@@ -298,7 +336,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
       setFavoritePage(Math.floor(favorites.length / pageSize))
     }
   }
-  const select = (market: Market) => {
+  const select = (market: MarketSummary) => {
     setSelectedCode(market.code)
     setCalendarDate(last(market).date)
     const index = favorites.findIndex(item => item.code === market.code)
@@ -309,7 +347,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty">正在读取历史行情…</div> : <>
       <FavoriteAssets markets={favorites} selected={selected} select={select} pageSize={pageSize} page={page} setPage={setFavoritePage}/>
       <div className="terminal-layout">
-        <PriceChartPanel key={selected.assetId} initialMarket={selected} range={range} setRange={setRange} token={token} onSessionExpired={onSessionExpired} onSelectDate={setCalendarDate}/>
+        <SelectedPriceChart key={`${selected.batchId}:${selected.assetId}`} summary={selected} range={range} setRange={setRange} token={token} onSessionExpired={onSessionExpired} onSelectDate={setCalendarDate} onBatchChanged={refreshMarkets}/>
         <aside className="terminal-side">
           <Watchlist markets={markets} selected={selected} select={select} favoriteCodes={favoriteCodes} toggleFavorite={toggleFavorite}/>
         </aside>

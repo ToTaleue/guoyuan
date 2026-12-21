@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { ApiError, login } from './api'
 import type { Session } from './api'
 import { MarketHistory } from './history/MarketHistory'
+import { clearMarketCache } from './history/market-data'
 import { LineagePage } from './LineagePage'
 import { DatasetCatalog, HomePage } from './DatasetCatalog'
 import { Icon, type IconName } from './WorkspaceIcon'
@@ -73,6 +74,7 @@ export function App() {
   const [session, setSession] = useState<Session | null>(readSession)
   const logout = useCallback(() => {
     sessionStorage.removeItem(sessionKey)
+    clearMarketCache()
     setSession(null)
     setAccountOpen(false)
   }, [])
