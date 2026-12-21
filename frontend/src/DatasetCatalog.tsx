@@ -39,16 +39,30 @@ function ResultsState({ loading, error, retry }: { loading: boolean; error: stri
 export function HomePage(props: Props) {
   const result = useData<Dataset[]>('/api/data/datasets', props)
   return <div className="market-page">
-    <header className="market-page-heading"><h1>主页</h1></header>
+    <header className="market-page-heading"><h1>主页</h1><span className="home-subtitle">市场数据工作台</span></header>
     <div className="home-topics">
       {result.data?.map(dataset => <section className="market-panel home-summary" key={dataset.name}>
         <header><span className="topic-icon"><Icon name={dataset.name === 'dwd_calendar_release' ? 'calendar' : dataset.name === 'dwd_indicator_value' ? 'heart' : 'chart'}/></span><div><h2>{datasetNames[dataset.name]}</h2><small>{dataset.name}</small></div></header>
         <div className="home-counts">{dataset.targets.filter(target => target.table !== 'source_file').map(target => <div key={target.table}><strong>{count(target.rowCount)}</strong><small>{dimensionNames[target.table] ?? '历史观测'}</small></div>)}</div>
         <footer><Link to={dataset.name === 'dwd_asset_daily' ? '/history' : `/history?tab=${dataset.name === 'dwd_indicator_value' ? 'indicators' : 'calendar'}`}>查看数据 <Icon name="right" size={14}/></Link></footer>
       </section>)}
-      <section className="market-panel home-summary"><header><span className="topic-icon"><Icon name="lineage"/></span><div><h2>数据治理</h2><small>数据目录 · OpenMetadata</small></div></header><div className="home-counts"><Link to="/catalog">数据目录与质量</Link><Link to="/lineage">数据血缘</Link></div><footer><Link to="/catalog">查看数据集 <Icon name="right" size={14}/></Link></footer></section>
     </div>
     <ResultsState {...result}/>
+    <section className="home-governance">
+      <h2>数据治理</h2>
+      <div>
+        <Link className="market-panel" to="/catalog">
+          <span className="topic-icon"><Icon name="database"/></span>
+          <span>数据目录与质量<small>入库记录、数据批次和日历匹配情况</small></span>
+          <Icon name="right" size={16}/>
+        </Link>
+        <Link className="market-panel" to="/lineage">
+          <span className="topic-icon"><Icon name="lineage"/></span>
+          <span>数据血缘<small>数据来源、处理路径和 OpenMetadata</small></span>
+          <Icon name="right" size={16}/>
+        </Link>
+      </div>
+    </section>
   </div>
 }
 function CalendarQuality(props: Props) {

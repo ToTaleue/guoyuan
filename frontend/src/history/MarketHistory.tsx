@@ -54,8 +54,9 @@ function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }:
   return <section className="market-panel watchlist">
     <div className="panel-heading"><strong>观察列表</strong><span>{markets.length} 个资产</span></div>
     <div className="watch-filters"><label className="search-field"><Icon name="search" size={15}/><input aria-label="搜索资产" placeholder="搜索名称或代码" value={query} onChange={event => setQuery(event.target.value)} /></label><select aria-label="资产类别" value={category} onChange={event => setCategory(event.target.value)}>{categories.map(item => <option key={item}>{item}</option>)}</select></div>
-    <div className="watch-columns"><span>资产</span><span>收盘 / 日变动</span></div>
+    <div className="watch-columns"><span>资产名称</span><span>收盘</span><span>日变动</span></div>
     <div className="watch-rows">
+      {!shown.length && <div className="event-empty">没有匹配的资产</div>}
       {shown.map(market => {
         const favorited = favoriteCodes.includes(market.code)
         const favoriteLabel = `${favorited ? '取消收藏' : '收藏'}${market.name}`
@@ -69,7 +70,8 @@ function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }:
           ><Icon name="star" size={16} filled={favorited}/></button>
           <button className="watch-select" onClick={() => select(market)}>
             <span className="watch-asset"><AssetBadge market={market}/><span><b>{market.name}</b><small>{market.code}</small></span></span>
-            <span><b className="numeric">{priceText(market)}</b><small><PriceChange market={market}/></small></span>
+            <b className="numeric">{priceText(market)}</b>
+            <PriceChange market={market}/>
           </button>
         </div>
       })}
@@ -78,7 +80,18 @@ function Watchlist({ markets, selected, select, favoriteCodes, toggleFavorite }:
 }
 
 function PriceHeader({ market, hovered }: { market: Market; hovered?: Point }) {
-  return <div className="price-header"><div><div className="asset-label">{market.category} <span>·</span> {market.code}</div><h2><AssetBadge market={market}/>{market.name}</h2><div className="price-line"><strong className="numeric">{hovered ? number(hovered.value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '') : priceText(market)}</strong><PriceChange market={market} point={hovered}/><small>{hovered?.date ?? last(market).date}</small></div></div><div className="measure-label">{isYield(market) ? '到期收益率' : '收盘价'}<br/><span>{unitText(market)} · 日线</span></div></div>
+  return <div className="price-header">
+    <div className="asset-label">
+      <h2><AssetBadge market={market}/>{market.name}</h2>
+      <span>{market.code}</span><span>{market.category}</span>
+    </div>
+    <div className="price-line">
+      <strong className="numeric">{hovered ? number(hovered.value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '') : priceText(market)}</strong>
+      <PriceChange market={market} point={hovered}/>
+      <small>{hovered?.date ?? last(market).date}</small>
+    </div>
+    <div className="measure-label">{isYield(market) ? '到期收益率' : '收盘价'} · {unitText(market)} · 日线</div>
+  </div>
 }
 
 function RangeBar({ range, setRange }: { range: ChartRange; setRange: (range: ChartRange) => void }) {
@@ -216,16 +229,16 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
   const pageCount = Math.max(1, Math.ceil(markets.length / pageSize))
   const visible = markets.slice(page * pageSize, (page + 1) * pageSize)
   return <section aria-label="收藏资产">
-    <div className="favorites-heading">
-      <h2>重点资产</h2>
+    <div className="price-status">
       <div className="favorites-controls">
-        <span>{markets.length} 个收藏</span>
+        <span><Icon name="star" size={14} filled/> {markets.length} 个收藏</span>
         {pageCount > 1 && <div className="favorites-pagination">
           <button aria-label="上一页收藏资产" disabled={page === 0} onClick={() => setPage(page - 1)}><Icon name="left" size={16}/></button>
           <span aria-live="polite">{page + 1} / {pageCount}</span>
           <button aria-label="下一页收藏资产" disabled={page === pageCount - 1} onClick={() => setPage(page + 1)}><Icon name="right" size={16}/></button>
         </div>}
       </div>
+      <span className="history-date"><i/>历史数据 <time>{last(selected).date}</time></span>
     </div>
     {visible.length === 0 ? <div className="market-panel favorites-empty">点击观察列表中的 <Icon name="star" size={14}/> 收藏资产</div> : <div className="overview-grid">
       {visible.map(market => <button
@@ -234,12 +247,10 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
         aria-pressed={market.code === selected.code}
         onClick={() => select(market)}
       >
-        <span><span className="overview-name"><AssetBadge market={market}/><span title={market.name}>{market.name}</span></span><small>{market.category}</small></span>
+        <span className="overview-name"><AssetBadge market={market}/><span title={market.name}>{market.name}</span><small>{market.category}</small></span>
         <strong className="numeric">{priceText(market)}</strong>
-        <div>
-          <PriceChange market={market}/>
-          <Sparkline market={market}/>
-        </div>
+        <PriceChange market={market}/>
+        <Sparkline market={market}/>
       </button>)}
     </div>}
   </section>
@@ -250,13 +261,15 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
   const tab = params.get('tab') === 'indicators' ? 'indicators' : 'prices'
   const setTab = (value: 'prices' | 'indicators') => setParams(value === 'indicators' ? { tab: value } : {})
   const calendarOnly = params.get('tab') === 'calendar'
-  return <div className="market-page">
-    <div className="market-page-heading"><h1>行情指标</h1></div>
-    <div className="dataset-tabs" role="tablist" aria-label="行情指标类型">
-      <button role="tab" aria-selected={tab === 'prices' && !calendarOnly} onClick={() => setTab('prices')}><Icon name="chart" size={16}/>资产行情</button>
-      <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}><Icon name="heart" size={16}/>指标观测</button>
-      <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}><Icon name="calendar" size={16}/>经济日历</button>
-    </div>
+  return <div className="market-page history-page">
+    <header className="market-page-heading">
+      <h1>行情指标</h1>
+      <div className="dataset-tabs" role="tablist" aria-label="行情指标类型">
+        <button role="tab" aria-selected={tab === 'prices' && !calendarOnly} onClick={() => setTab('prices')}><Icon name="chart" size={16}/>资产行情</button>
+        <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}><Icon name="heart" size={16}/>指标观测</button>
+        <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}><Icon name="calendar" size={16}/>经济日历</button>
+      </div>
+    </header>
     {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
   </div>
 }
@@ -343,7 +356,6 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     if (index !== -1) setFavoritePage(Math.floor(index / pageSize))
   }
   return <div>
-    <div className="price-status"><span className="data-status"><i/> 历史数据 · {selected ? last(selected).date : '加载中'}</span></div>
     {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty">正在读取历史行情…</div> : <>
       <FavoriteAssets markets={favorites} selected={selected} select={select} pageSize={pageSize} page={page} setPage={setFavoritePage}/>
       <div className="terminal-layout">
