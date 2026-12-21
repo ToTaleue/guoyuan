@@ -25,7 +25,7 @@ export function LineagePage() {
         </div>
         <div className="lineage-flow">
           <div className="lineage-node"><span>ODS · SeaweedFS</span><strong>{dataset.source}</strong></div>
-          <div className="lineage-node"><span>MySQL · 字典</span><strong className="lineage-code">{dataset.dimension}</strong></div>
+          <div className="lineage-branch"><div className="lineage-node"><span>Python 清洗 · SeaweedFS</span><strong>明细 Parquet / 字典 CSV</strong></div><div className="lineage-node"><span>历史导入 · MySQL 字典</span><strong className="lineage-code">{dataset.dimension}</strong></div></div>
           <div className="lineage-node lineage-target"><span>DWD · ClickHouse</span><strong className="lineage-code">{dataset.table}</strong></div>
         </div>
       </section>)}

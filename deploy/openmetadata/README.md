@@ -15,15 +15,16 @@ docker compose --profile lineage logs lineage-init
 | [dwd_indicator_value](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan_data.dwd_indicator_value/lineage) | `dim_indicator` | 指标观测工作簿 |
 | [dwd_calendar_release](http://127.0.0.1:8585/table/guoyuan_clickhouse.default.guoyuan_data.dwd_calendar_release/lineage) | `dim_indicator_definition` | 经济日历工作簿 |
 
-每张明细表对应三条边。ODS 原件分别连接明细和字典，字典连接明细。定位具体记录见[原件回查示例](../../docs/09-OpenMetadata首阶段血缘.md#本阶段覆盖与回查方式)。
+每张明细表对应五条边。ODS 原件经 Python 清洗连接归档的明细 Parquet 和字典 CSV，再由历史导入作业写入两库，字典连接明细。打开产物与数据表间的血缘边可查看字段映射，导入作业可查看已就绪批次的执行记录。定位具体记录见[原件回查示例](../../docs/09-OpenMetadata首阶段血缘.md#本阶段覆盖与回查方式)。
 
 ## 重跑和配置
 
 ```sh
+docker compose run --rm --no-deps import-history
 docker compose --profile lineage run --rm --no-deps lineage-init
 ```
 
-重跑复用现有资产，逐组读回并确认三条预期关系。初始化任务要求交付包及全部相关导入目标已经就绪。
+重跑复用现有资产，逐组读回并确认五条预期关系、字段映射和导入执行记录。初始化任务要求交付包及全部相关导入目标已经就绪。
 
 OpenMetadata 使用现有 MySQL 中独立的 `openmetadata_db` 和账号。首次建库可通过 `GUOYUAN_OPENMETADATA_DB_PASSWORD` 设置密码，已有账号继续沿用建库时的密码。Elasticsearch 使用独立卷，OpenMetadata 的 HTTP 端口绑定到本机，由 `GUOYUAN_OPENMETADATA_PORT` 覆盖。初始化任务支持通过 `GUOYUAN_OPENMETADATA_ADMIN_EMAIL` 和 `GUOYUAN_OPENMETADATA_ADMIN_PASSWORD` 使用已配置的账号，或通过 `GUOYUAN_OPENMETADATA_TOKEN` 使用已有授权令牌。
 

@@ -127,11 +127,18 @@ def archive_object(s3, key, payload, checksum, size):
         raise ValueError(f'Could not verify archived object: {key}')
 
 
+def product_key(dataset, artifact):
+    return f"batches/{dataset['batch_id']}/products/{Path(artifact['path']).name}"
+
+
 def archive_dataset(s3, dataset):
     prefix = f"batches/{dataset['batch_id']}"
     for source in dataset['sources']:
         with (PACKAGE / source['path']).open('rb') as stream:
             archive_object(s3, source['object_key'], stream, source['sha256'], source['bytes'])
+    for artifact in (dataset['facts'], dataset['dictionary']):
+        with (PACKAGE / artifact['path']).open('rb') as stream:
+            archive_object(s3, product_key(dataset, artifact), stream, artifact['sha256'], artifact['bytes'])
     for artifact in dataset['audit']:
         path = PACKAGE / artifact['path']
         with path.open('rb') as stream:

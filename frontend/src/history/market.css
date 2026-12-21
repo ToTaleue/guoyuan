@@ -183,3 +183,6 @@
 .source-stages { display: grid; gap: 8px; margin-top: 10px; }
 .source-stages span { display: block; padding: 10px 14px; border-radius: 7px; border: 1px solid var(--border); background: var(--panel); }
 .source-stages span + span::before { content: '↓'; color: var(--muted); margin-right: 10px; }
+
+.lineage-branch { display: grid; gap: 8px; }
+.lineage-flow > .lineage-node { align-self: stretch; align-content: center; }
