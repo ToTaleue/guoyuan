@@ -112,7 +112,7 @@ services:
           create_host_path: false
 
   adminer:
-    image: adminer:5
+    image: adminer:5.5.1
     depends_on:
       import-history:
         condition: service_completed_successfully

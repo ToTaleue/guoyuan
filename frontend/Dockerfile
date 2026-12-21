@@ -1,4 +1,4 @@
-FROM node:24-alpine AS build
+FROM node:24.24.0-alpine AS build
 WORKDIR /app
 RUN npm install --global pnpm@11.2.2
 COPY package.json pnpm-lock.yaml ./
@@ -7,6 +7,6 @@ COPY . .
 ARG VITE_OPENMETADATA_URL
 RUN pnpm build
 
-FROM nginx:stable-alpine
+FROM nginx:1.30.9-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist/ /usr/share/nginx/html/
