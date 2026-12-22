@@ -121,14 +121,27 @@ def wechat(cells, date1904):
                   {'key': account, 'name': publisher, 'type': 'account'}, title=optional_text(title), url=url)
 
 
+def report_truncation(body):
+    ending = (body or '').rstrip()
+    if not ending:
+        return {}
+    # A dangling verb or quantity introducer is stronger evidence than punctuation alone.
+    if re.search(r'(?:录得|达到|增至|降至|上升至|下降至|分别为|约为|同比为|包括|例如)$', ending):
+        return {'source_truncated': True, 'possible_truncation': True}
+    if ending[-1] not in '。！？.!?」”】）)]：:':
+        return {'possible_truncation': True}
+    return {}
+
+
 def research_report(path, source_name):
     match = re.fullmatch(r'(\d{4}-\d{2}-\d{2})-([^-]+)-(.+)', path.stem)
     if match is None:
         raise ValueError('invalid_report_filename')
     day, publisher, title = match.groups()
+    body = optional_text(path.read_text(encoding='utf-8-sig'))
     return record('research_report', sha256(Path(source_name).relative_to(REPORTS).as_posix().encode()).hexdigest(),
                   date.fromisoformat(day), {'key': publisher, 'name': publisher, 'type': 'organization'},
-                  title=title, body=optional_text(path.read_text(encoding='utf-8-sig')), body_format='markdown')
+                  title=title, body=body, body_format='markdown', **report_truncation(body))
 
 
 def csv_input(root, path, adapter, has_header=False):
