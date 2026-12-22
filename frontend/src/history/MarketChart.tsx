@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import { AreaSeries, ColorType, CrosshairMode, LineStyle, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, MouseEventParams } from 'lightweight-charts'
 import type { Market, Point } from './market-data'
@@ -21,19 +21,17 @@ export function MarketChart(props: Props) {
   const latest = useRef(props)
   latest.current = props
   const displayed = useRef<Point[]>([])
-  const [ticks, setTicks] = useState<{ x: number; date: string }[]>([])
   const updating = useRef(false)
 
   useLayoutEffect(() => {
     const element = host.current!
     const styles = () => {
       const computed = getComputedStyle(element)
-      const accent = computed.getPropertyValue('--accent').trim()
       return {
         background: computed.getPropertyValue('--panel').trim(),
         text: computed.getPropertyValue('--muted').trim(),
         grid: computed.getPropertyValue('--border').trim(),
-        area: { lineColor: accent, topColor: `${accent}38`, bottomColor: `${accent}02` },
+        accent: computed.getPropertyValue('--accent').trim(),
       }
     }
     const colors = styles()
@@ -42,7 +40,7 @@ export function MarketChart(props: Props) {
       layout: { background: { type: ColorType.Solid, color: colors.background }, textColor: colors.text, fontFamily: 'Inter, sans-serif', attributionLogo: true },
       grid: { vertLines: { visible: false }, horzLines: { color: colors.grid, style: LineStyle.Dashed } },
       rightPriceScale: { borderColor: colors.grid, scaleMargins: { top: .1, bottom: .1 } },
-      timeScale: { borderColor: colors.grid, minBarSpacing: .1, rightOffset: 1, minimumHeight: 28, tickMarkFormatter: () => '' },
+      timeScale: { borderColor: colors.grid, minBarSpacing: .1, rightOffset: 1 },
       crosshair: { mode: CrosshairMode.Magnet },
       localization: { locale: 'zh-CN', dateFormat: 'yyyy-MM-dd' },
       handleScroll: { mouseWheel: true, pressedMouseMove: true, horzTouchDrag: true, vertTouchDrag: false },
@@ -50,7 +48,7 @@ export function MarketChart(props: Props) {
     })
     const precision = market.measure === 'yield' ? 4 : 2
     const series = chart.addSeries(AreaSeries, {
-      ...colors.area, lineWidth: 2,
+      lineColor: colors.accent, lineWidth: 2, topColor: `${colors.accent}30`, bottomColor: `${colors.accent}02`,
       priceFormat: { type: 'price', precision, minMove: 10 ** -precision },
     })
     chartRef.current = chart
@@ -66,26 +64,7 @@ export function MarketChart(props: Props) {
       const point = pointFor(event)
       if (point) latest.current.onSelect(point)
     })
-    // Label actual observations inside the plot edges. Keep the native time axis for dragging and zooming.
-    const scale = chart.timeScale()
-    function updateLabels() {
-      const width = scale.width()
-      const count = Math.max(2, Math.floor(width / 96))
-      const labels: typeof ticks = []
-      for (let i = 0; i < count; i++) {
-        const index = scale.coordinateToLogical(40 + i * (width - 80) / (count - 1))
-        const date = index === null ? undefined : displayed.current[Math.round(index)]?.date
-        if (!date) continue
-        const x = scale.timeToCoordinate(date)
-        if (x === null || x < 34 || x > width - 34) continue
-        if (labels.length && x - labels[labels.length - 1].x < 76) continue
-        labels.push({ x, date })
-      }
-      setTicks(labels)
-    }
-    scale.subscribeSizeChange(updateLabels)
-    scale.subscribeVisibleLogicalRangeChange(visible => {
-      updateLabels()
+    chart.timeScale().subscribeVisibleLogicalRangeChange(visible => {
       if (!updating.current && visible && visible.from < 24) latest.current.onNearStart()
     })
     const appearance = new MutationObserver(() => {
@@ -95,7 +74,7 @@ export function MarketChart(props: Props) {
         grid: { horzLines: { color: next.grid } },
         rightPriceScale: { borderColor: next.grid }, timeScale: { borderColor: next.grid },
       })
-      series.applyOptions(next.area)
+      series.applyOptions({ lineColor: next.accent, topColor: `${next.accent}30`, bottomColor: `${next.accent}02` })
     })
     appearance.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
     return () => {
@@ -138,8 +117,5 @@ export function MarketChart(props: Props) {
     chart.timeScale().setVisibleLogicalRange(visible)
   }, [range])
 
-  return <div className="market-chart" aria-label={`${market.name}历史日线，可拖动时间轴与价格轴缩放`}>
-    <div className="chart-canvas" ref={host}/>
-    {ticks.map(({ x, date }) => <time className="chart-tick" key={date} dateTime={date} style={{ left: x }}>{date}</time>)}
-  </div>
+  return <div className="market-chart" ref={host} aria-label={`${market.name}历史日线，可拖动时间轴与价格轴缩放`} />
 }

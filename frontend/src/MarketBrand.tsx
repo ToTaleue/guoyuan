@@ -1,13 +1,6 @@
 import { memo } from 'react'
 
-export function Wordmark() {
-  return <span className="workspace-brand">
-    <img width="38" height="38" alt="" src="/mark.svg"/>
-    <span>多资产监控<small>MULTI-ASSET MONITOR</small></span>
-  </span>
-}
-
-// The same curves sit behind the sign-in page and the workspace header.
+// Shared background for the sign-in page and sidebar.
 export const MarketBackdrop = memo(function MarketBackdrop() {
   return <div className="market-backdrop" aria-hidden="true">
     <svg viewBox="0 0 1440 180" preserveAspectRatio="none">
