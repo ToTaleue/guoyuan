@@ -1,19 +1,18 @@
 import { memo } from 'react'
 
-// Shared background for the sign-in page and sidebar.
 export const MarketBackdrop = memo(function MarketBackdrop() {
   return <div className="market-backdrop" aria-hidden="true">
     <svg viewBox="0 0 1440 180" preserveAspectRatio="none">
       <defs>
         <linearGradient id="silk">
-          <stop stopColor="#78bbff" stopOpacity="0"/>
-          <stop offset=".43" stopColor="#76bcfa" stopOpacity=".48"/>
-          <stop offset="1" stopColor="#5392e6" stopOpacity=".11"/>
+          <stop stopColor="var(--accent)" stopOpacity="0"/>
+          <stop offset=".43" stopColor="var(--accent)" stopOpacity=".34"/>
+          <stop offset="1" stopColor="var(--brand)" stopOpacity=".08"/>
         </linearGradient>
         <linearGradient id="gold">
-          <stop stopColor="#e9cd93" stopOpacity="0"/>
-          <stop offset=".49" stopColor="#e8cc96" stopOpacity=".65"/>
-          <stop offset="1" stopColor="#fbe3a6" stopOpacity=".13"/>
+          <stop stopColor="var(--market-gold)" stopOpacity="0"/>
+          <stop offset=".49" stopColor="var(--market-gold)" stopOpacity=".65"/>
+          <stop offset="1" stopColor="var(--market-gold)" stopOpacity=".13"/>
         </linearGradient>
       </defs>
       <g fill="none" strokeWidth=".7">

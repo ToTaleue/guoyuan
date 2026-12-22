@@ -90,10 +90,9 @@ export function App() {
     return () => window.clearTimeout(timeout)
   }, [session, logout])
 
-  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#8cb3ff' : '#235ed7', borderRadius: 8 } }}>
+  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
     {!session ? <LoginPage onLogin={onLogin}/> : <div className={`workspace-shell ${collapsed ? 'is-collapsed' : ''}`}>
       <aside className="workspace-sidebar">
-        <MarketBackdrop/>
         <div className="workspace-brand-row">
           <Link to="/" className="workspace-brand" aria-label="果园市场状态监控"><img src="/mark.svg" width="40" height="40" alt=""/><span className="workspace-brand-text">果园<small>市场状态监控</small></span></Link>
           <button className="workspace-icon-button" title={collapsed ? '展开导航' : '折叠导航'} aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed(value => !value)}><Icon name="panel"/></button>
