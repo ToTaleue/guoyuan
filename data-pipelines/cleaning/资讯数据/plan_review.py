@@ -14,6 +14,10 @@ FX_PAIR = re.compile(rf'(?<![A-Z]){FX_CURRENCY}\s*[/_-]?\s*{FX_CURRENCY}(?![A-Z]
 def review_reasons(article, result):
     reasons = {issue['reason'] for issue in result.get('quality_issues', [])
                if issue['reason'] in {'possible_compound_asset', 'summary_over_limit'}}
+    if result.get('dropped_impacts'):
+        reasons.add('dropped_impacts')
+    if any(image.get('content_role') == 'decorative_candidate' for image in article.get('images', [])):
+        reasons.add('decorative_candidate')
     if article['source_type'] == 'research_report':
         reasons.add('research_report')
     if article['source_type'] == 'wechat' and len(article.get('body') or '') > 4000:
@@ -46,11 +50,14 @@ def main():
                 ('source_type', 'source_record_key', 'source_file_id', 'source_locator'))).fetchall()
             if len(rows) > 1:
                 raise ValueError('Multiple extraction versions found; use an isolated evaluation state file')
-            if not rows:
-                continue
-            job, version, data = rows[0]
-            counts['evaluated'] += 1
-            reasons = review_reasons(article, json.loads(data))
+            if rows:
+                job, version, data = rows[0]
+                counts['evaluated'] += 1
+                reasons = review_reasons(article, json.loads(data))
+            else:
+                job = version = None
+                reasons = ['decorative_candidate'] if any(
+                    image.get('content_role') == 'decorative_candidate' for image in article.get('images', [])) else []
             if reasons:
                 counts['selected'] += 1
                 counts.update(reasons)
