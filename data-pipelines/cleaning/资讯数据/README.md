@@ -34,6 +34,6 @@ rtk proxy uv run --no-project --python 3.11 --env-file .env -- \
   --state cleaned-data/content-sample/extraction.sqlite
 ```
 
-`--limit` 控制本次最多尝试的资讯数。模型请求遇到限流、超时或服务端错误时会有限重试。脚本校验证据摘录能在对应文本片段中找到，并在 SQLite 记录成功结果和失败原因。使用同一个状态文件重跑会跳过同一输入和提取版本的成功结果。每个状态文件用一个进程处理。
+`--limit` 控制本次最多尝试的资讯数。模型请求遇到限流、超时或服务端错误时会有限重试。共享提示词与来源专项指令共同生成摘要、上下文状态及标的陈述。脚本校验证据摘录及枚举，并保存原文字符范围，在 SQLite 记录提取结果、`dropped_impacts`、API `usage` 和失败原因。输出 `partial` 计数为至少丢弃一条陈述且仍有有效陈述的文档数，发布前需检查这些产物。使用同一个状态文件重跑会跳过同一输入和提取版本的成功结果。每个状态文件用一个进程处理。
 
-首批可选研报抽样检查。只有标题或链接的记录交给基础索引处理。超出 `--max-chars` 的资讯计入 `too_long`，可按模型上下文预算调整阈值。图片须先完成归档和识别，提供 `object_key` 及 `ocr_text` 或 `image_description` 后可加入提取。后续入库时通过资产字典将 `asset_mention` 映射为 `asset_id`。
+首批可选研报抽样检查。只有标题或链接的记录交给基础索引处理。超出 `--max-chars` 的资讯计入 `too_long`，可按模型上下文预算调整阈值。图片须先完成归档和识别，提供 `object_key` 和带 `region_id`、`text` 的 `regions[]`，或旧版 `ocr_text` / `image_description` 后可加入提取。后续入库时通过资产字典将 `asset_mention` 映射为 `asset_id`。
