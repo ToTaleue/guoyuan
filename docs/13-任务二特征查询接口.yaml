@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 国元多资产市场特征查询
-  version: 1.0.0
+  version: 1.1.0
   description: |
     通过已有网关使用登录令牌。响应 JSON 属性名采用 camelCase。特征键、事件类型及版本号保留原标识。
     先调用 latest 读取 batchId、assetId、windCode 和 measure。资产 ID 始终使用字符串。
@@ -52,6 +52,27 @@ paths:
         '400': {$ref: '#/components/responses/Invalid'}
         '401': {$ref: '#/components/responses/Unauthorized'}
         '404': {$ref: '#/components/responses/UnknownAsset'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /importance:
+    get:
+      operationId: getGlobalFeatureImportance
+      summary: 按特征版本统计全局判别贡献
+      description: 每次模型判别按贡献绝对值归一化，先在每个资产内平均，再给每个资产相同权重。未参与某模型的字段按零贡献计。只统计有效的历史判别，空样本返回空数组。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - name: asOf
+          in: query
+          description: 包含本日在内的交易日上限，缺省为整个就绪批次。该日期不代表源数据可用时间。
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: 各版本按贡献降序排列，版本内总和为 1
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Importance'}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
         '409': {$ref: '#/components/responses/NewBatch'}
         '503': {$ref: '#/components/responses/Unavailable'}
   /groups:
@@ -404,6 +425,20 @@ components:
             switchStart: {type: [string, 'null'], format: date}
             cepStart: {type: [string, 'null'], format: date}
             previousStateName: {type: [string, 'null']}
+    Importance:
+      type: object
+      additionalProperties: false
+      required: [batchId, featureVersion, firstTradeDate, lastTradeDate, assetCount, modelCount, sampleCount, featureKey, importanceShare]
+      properties:
+        batchId: {$ref: '#/components/schemas/BatchId'}
+        featureVersion: {type: string}
+        firstTradeDate: {type: string, format: date}
+        lastTradeDate: {type: string, format: date}
+        assetCount: {type: integer, minimum: 1}
+        modelCount: {type: integer, minimum: 1}
+        sampleCount: {type: integer, minimum: 1}
+        featureKey: {type: string, description: 特征定义中的原始标识}
+        importanceShare: {type: number, minimum: 0, maximum: 1}
     Definition:
       type: object
       required: [versionId, apiField, definition, checksum, listed]
@@ -412,6 +447,8 @@ components:
         apiField: {type: [string, 'null']}
         checksum: {type: string}
         listed: {type: boolean}
+        listingRevision: {type: integer, minimum: 0, description: 当前定义的上下架修订号，重复操作不计数}
+        listingChangedAt: {type: [string, 'null'], format: date-time, description: 最近上下架时间，未发生变更时为空}
         definition:
           type: object
           required: [key, label, family, unit, scope, warmup, formula]

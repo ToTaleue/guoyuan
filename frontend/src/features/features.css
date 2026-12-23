@@ -105,3 +105,10 @@
   .feature-page { padding: 12px }
   .fh-tools { width: 100% }
 }
+.fh-explain-options { margin-bottom: 16px; justify-content: space-between }
+.fh-global ol { list-style: none; margin: 16px 0; padding: 0 }
+.fh-global li { display: grid; grid-template-columns: minmax(68px, 24%) 1fr 64px; align-items: center; gap: 10px; font-size: 13px; padding: 10px 0; overflow-wrap: anywhere }
+.fh-global li + li { border-top: 1px solid var(--fh-border) }
+.fh-global b { text-align: right; font-variant-numeric: tabular-nums }
+.fh-global .fh-bar { background: var(--fh-soft); border-radius: 3px; height: 12px }
+.fh-global i { display: block; background: var(--fh-accent); height: 100%; border-radius: 3px }

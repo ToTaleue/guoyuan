@@ -4,7 +4,9 @@ import { useQuery, type Reader } from './data'
 export interface Definition {
   key: string; label: string; family: string; scope: string; unit: string; warmup: number; formula: string
 }
-export type Entry = { definition: Definition; apiField?: string | null; versionId: string; listed: boolean; checksum: string }
+export type Entry = { definition: Definition; apiField?: string | null; versionId: string; listed: boolean; checksum: string
+  listingRevision?: number; listingChangedAt?: string | null
+}
 const id = (item: Entry) => item.versionId + ':' + item.definition.key
 const storage = 'guoyuan.feature-watch.v1'
 
@@ -28,7 +30,7 @@ export function Catalog({ read }: { read: Reader }) {
   const versions = Array.from(new Set(data.map(item => item.versionId)))
   const found = data.filter(item => {
     const d = item.definition
-    return (mode === 'all' || (mode === 'watch' ? saved.has(id(item)) : item.listed))
+    return (mode === 'all' || (mode === 'watch' ? saved.has(id(item)) : mode === 'retired' ? !item.listed : item.listed))
       && (!version || item.versionId === version)
       && [d.label, d.key, item.apiField, d.family, d.scope, d.formula].join(' ').toLowerCase().includes(term.trim().toLowerCase())
   })
@@ -60,6 +62,7 @@ export function Catalog({ read }: { read: Reader }) {
       <select aria-label="特征范围" value={mode} onChange={e => setMode(e.target.value)}>
         <option value="listed">已上架</option>
         <option value="watch">我的关注</option>
+        <option value="retired">已下架</option>
         <option value="all">全部含下架</option>
       </select>
     </div>
@@ -76,7 +79,12 @@ export function Catalog({ read }: { read: Reader }) {
             <b>{d.label}</b> <code>{d.key}</code> {!item.listed && <small>已下架</small>}
             <p>{d.formula}</p>
             <small>{d.family} · {d.scope} · {d.unit} · 最少 {d.warmup} 期</small>
-            <details><summary>版本与校验值</summary>{item.apiField && <>接口字段 {item.apiField}<br/></>}{item.versionId}<br/>{item.checksum}</details>
+            <details><summary>版本与校验值</summary>
+              {item.apiField && <>接口字段 {item.apiField}<br/></>}
+              {item.versionId}<br/>{item.checksum}<br/>
+              上下架记录 {item.listingRevision ?? 0} 次
+              {item.listingChangedAt && <> · 最近变更 {new Date(item.listingChangedAt).toLocaleString('zh-CN')}</>}
+            </details>
           </div>
         </div>
       })}

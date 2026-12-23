@@ -38,6 +38,12 @@ class MarketApi {
     @GetMapping("/latest")
     Projection.Snapshot latest() { return projection.latest(); }
 
+    @GetMapping("/importance")
+    List<JsonNode> importance(@RequestParam String batch,
+                              @RequestParam(defaultValue = "2299-12-31") LocalDate asOf) {
+        return db.importance(batch, asOf);
+    }
+
     @GetMapping("/groups")
     List<JsonNode> groups(@RequestParam String batch, @RequestParam(defaultValue = "120") int limit,
                           @RequestParam(defaultValue = "false") boolean votes,

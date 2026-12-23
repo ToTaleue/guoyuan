@@ -1,7 +1,9 @@
 package org.guoyuan.alerts;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -81,9 +83,24 @@ class FeatureCatalog implements ApplicationRunner {
     @GetMapping("/catalog")
     public List<Map<String, Object>> list() {
         return db.query("""
-                SELECT version_id, definition, listed, checksum FROM feature_definition
-                ORDER BY version_id, sort_index
-                """, (rs, n) -> Map.of("version_id", rs.getString(1), "definition", json.readTree(rs.getString(2)),
-                        "listed", rs.getBoolean(3), "checksum", rs.getString(4)));
+                SELECT f.version_id, f.definition, f.listed, f.checksum,
+                       COALESCE(c.revision, 0), UNIX_TIMESTAMP(c.changed_at) * 1000
+                FROM feature_definition f
+                LEFT JOIN (
+                    SELECT version_id, feature_key, MAX(revision) AS revision, MAX(changed_at) AS changed_at
+                    FROM feature_listing_change GROUP BY version_id, feature_key
+                ) c USING (version_id, feature_key)
+                ORDER BY f.version_id, f.sort_index
+                """, (rs, n) -> {
+            var item = new LinkedHashMap<String, Object>();
+            item.put("version_id", rs.getString(1));
+            item.put("definition", json.readTree(rs.getString(2)));
+            item.put("listed", rs.getBoolean(3));
+            item.put("checksum", rs.getString(4));
+            item.put("listing_revision", rs.getLong(5));
+            long timestamp = rs.getLong(6);
+            item.put("listing_changed_at", rs.wasNull() ? null : Instant.ofEpochMilli(timestamp).toString());
+            return item;
+        });
     }
 }

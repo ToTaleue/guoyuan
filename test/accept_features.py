@@ -122,6 +122,8 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     feature("health")
     catalog = feature("catalog")
     versions = {entry["versionId"] for entry in catalog}
+    check(all(e["listingRevision"] >= 0 and bool(e["listingChangedAt"]) == (e["listingRevision"] > 0)
+              for e in catalog), "Inconsistent listing history")
     field_names = {entry["definition"]["key"]: entry["apiField"] for entry in catalog}
     check(field_names["macd_dif"] == "macdDif", "Catalog does not describe HTTP fields")
     summary = query("/api/data/assets/summary")
@@ -146,7 +148,7 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     feature("history", {**both, "before": daily[0]["tradeDate"], "tradeDate": daily[1]["tradeDate"]}, status=400)
     feature("events", {"batchId": market, "asset": current["windCode"]}, status=400)
     stale = ("0" if market[0] != "0" else "1") + market[1:]
-    for path in ("latest", "groups", "events", "history", "alerts"):
+    for path in ("latest", "groups", "events", "history", "alerts", "importance"):
         feature(path, {**(both if path in ("history", "alerts") else {}), "batchId": stale}, status=409)
     days = [date.fromisoformat(r["tradeDate"]) for r in daily]
     friday = next(day for day in days[2:] if day.weekday() == 4)
@@ -167,6 +169,20 @@ def verify(port, username, password, require_research=False, *, internal=False, 
                 math.isclose(sum(row["featureContributions"]), row["distanceMarginSq"], abs_tol=1e-9),
                 "Contributions do not explain the margin",
             )
+    ranking = feature("importance", {"batchId": market})
+    check(ranking, "No global explanation for the historical run")
+    for version in {r["featureVersion"] for r in ranking}:
+        items = [r for r in ranking if r["featureVersion"] == version]
+        weights = [r["importanceShare"] for r in items]
+        check(version in versions and all(r["featureKey"] in field_names for r in items), "Unlisted key")
+        check(weights == sorted(weights, reverse=True) and math.isclose(sum(weights), 1), "Bad contribution shares")
+        check(all(r["batchId"] == market and r["sampleCount"] >= r["assetCount"] for r in items), "Bad scope")
+    cutoff = min(r["firstTradeDate"] for r in ranking)
+    first_day = feature("importance", {"batchId": market, "asOf": cutoff})
+    check(first_day and all(r["lastTradeDate"] == cutoff for r in first_day), "Look-ahead in importance")
+    prior = (date.fromisoformat(cutoff) - timedelta(days=1)).isoformat()
+    check(not feature("importance", {"batchId": market, "asOf": prior}), "Unexpected training contributions")
+    feature("importance", {"batchId": market, "asOf": "2300-01-01"}, status=400)
     groups = feature("groups", {"batchId": market, "limit": 20})
     check(groups and groups[0]["groupVersion"] in versions, "No registered market groups")
     check(
@@ -221,6 +237,7 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         "first_warmup_date": initial_date,
         "rows": sum(int(r["observations"]) for r in stream),
         "catalog": len(catalog),
+        "importance_fields": len(ranking),
         "versions": len(versions),
         "source": latest["source"],
         "unauthenticated": 401,

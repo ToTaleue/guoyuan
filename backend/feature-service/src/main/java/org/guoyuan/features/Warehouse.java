@@ -52,6 +52,41 @@ class Warehouse {
             throw new IllegalArgumentException("Invalid history range");
     }
 
+    // Normalize each prediction first. Sum missing dimensions as zero, then weight each asset equally.
+    List<JsonNode> importance(String batch, LocalDate asOf) {
+        range(batch, 1, asOf);
+        if (asOf.getYear() >= 2300) throw new IllegalArgumentException("Invalid cutoff");
+        return query("""
+            WITH per_asset AS (
+                SELECT batch_id, feature_version, wind_code, measure,
+                       min(trade_date) AS first_day, max(trade_date) AS last_day,
+                       count() AS n, uniqExact(model_version) AS models,
+                       sumMap(model_features, arrayMap(x -> abs(x) / norm, feature_contributions)) AS totals
+                FROM (
+                    SELECT batch_id, feature_version, wind_code, measure, model_version, trade_date,
+                           model_features, feature_contributions,
+                           arraySum(x -> abs(x), feature_contributions) AS norm
+                    FROM guoyuan.daily FINAL
+                    WHERE batch_id = {batch:String} AND trade_date <= {cutoff:Date32} AND NOT simulated
+                      AND window_status = 'ok' AND state IS NOT NULL AND model_version IS NOT NULL
+                      AND length(model_features) = length(feature_contributions)
+                )
+                WHERE isFinite(norm) AND norm > 0
+                GROUP BY batch_id, feature_version, wind_code, measure
+            ), combined AS (
+                SELECT batch_id, feature_version, min(first_day) AS first_trade_date,
+                       max(last_day) AS last_trade_date, toUInt32(count()) AS asset_count,
+                       toUInt32(sum(models)) AS model_count, toUInt32(sum(n)) AS sample_count,
+                       sumMap(totals.1, arrayMap(x -> x / n, totals.2)) AS scores
+                FROM per_asset GROUP BY batch_id, feature_version
+            )
+            SELECT batch_id, feature_version, first_trade_date, last_trade_date, asset_count, model_count,
+                   sample_count, feature_key, total / asset_count AS importance_share
+            FROM combined ARRAY JOIN scores.1 AS feature_key, scores.2 AS total
+            ORDER BY feature_version, importance_share DESC, feature_key
+            """, Map.of("batch", batch, "cutoff", asOf.toString()));
+    }
+
     List<JsonNode> groups(String batch, int limit, LocalDate before, boolean votes) {
         range(batch, limit, before);
         var days = query("""

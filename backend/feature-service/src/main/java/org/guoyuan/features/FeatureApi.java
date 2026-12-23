@@ -26,6 +26,7 @@ class FeatureApi {
     private static final LocalDate END = LocalDate.of(2300, 1, 1);
     private static final Map<String, Set<String>> PARAMETERS = Map.of(
             "health", Set.of(), "catalog", Set.of(), "latest", Set.of("batchId"), "research", Set.of("batchId"),
+            "importance", Set.of("batchId", "asOf"),
             "history", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before"),
             "groups", Set.of("batchId", "votes", "tradeDate", "limit", "before"),
             "events", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before"),
@@ -88,6 +89,13 @@ class FeatureApi {
         var asset = market.resolve(assetId, windCode, measure);
         var page = page(tradeDate, before, limit, 600);
         return rows(stream.history(batchId, asset.code(), asset.measure(), page.limit, page.before), market, tradeDate);
+    }
+
+    @GetMapping("/importance")
+    JsonNode importance(@RequestParam String batchId,
+                        @RequestParam(defaultValue = "2299-12-31") LocalDate asOf) {
+        var market = directory.current(batchId);
+        return rows(stream.importance(batchId, asOf), market, null);
     }
 
     @GetMapping("/groups")
