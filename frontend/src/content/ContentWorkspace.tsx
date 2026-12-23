@@ -5,6 +5,7 @@ import { ApiError, request } from '../api'
 import { Icon, type IconName } from '../WorkspaceIcon'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
+import { ContentBody, EvidenceText } from './ContentBody'
 import './content.css'
 
 const sources = {
@@ -71,13 +72,6 @@ function ResultTable({ items, open }: { items: Card[]; open: (item: Card) => voi
   </table></div>
 }
 
-function EvidenceText({ text, impact, id }: { text: string; impact: Impact | null; id: string }) {
-  if (impact?.evidenceRef.sectionId !== id || impact.evidenceRef.charSpan.length !== 2) return <>{text}</>
-  const [start, end] = impact.evidenceRef.charSpan
-  const points = Array.from(text)
-  return <>{points.slice(0, start).join('')}<mark data-evidence-target>{points.slice(start, end).join('')}</mark>{points.slice(end).join('')}</>
-}
-
 function ContentImage({ image, token, impact, onSessionExpired }: { image: Detail['images'][number]; token: string; impact: Impact | null; onSessionExpired: () => void }) {
   const [url, setUrl] = useState('')
   const [failed, setFailed] = useState(false)
@@ -115,7 +109,10 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
   const worksheet = item.sourceType === 'wechat' ? /^(.*)!(\d+)$/.exec(source.locator) : null
   const reader = useRef<HTMLDivElement>(null)
   useEffect(() => {
-    if (impact && tab === 'source') reader.current?.querySelector('[data-evidence-target]')?.scrollIntoView({ block: 'center' })
+    if (impact && tab === 'source') {
+      const target = reader.current?.querySelector('[data-evidence-target]') ?? reader.current?.querySelector('.cp-evidence')
+      target?.scrollIntoView({ block: 'center' })
+    }
   }, [impact, tab])
   const showSource = () => { setTab('source'); setImpact(null) }
   const showEvidence = (next: Impact) => { setImpact(next); setTab('source') }
@@ -140,7 +137,7 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
   return <article className="cp-reader" ref={reader} aria-label="资讯详情">
     <header className="cp-reader-head">
       <div className="cp-reader-meta"><SourceLabel type={item.sourceType}/><span>{item.publisher?.displayName}</span><time dateTime={item.publishedAt ?? item.contentDate}>{item.contentDate}</time></div>
-      <h2>{impact?.evidenceRef.sectionId === 'title' && item.title ? <EvidenceText text={item.title} impact={impact} id="title"/> : titleOf(item)}</h2>
+      <h2>{impact?.evidenceRef.sectionId === 'title' && item.title ? <EvidenceText text={item.title} span={impact.evidenceRef.charSpan}/> : titleOf(item)}</h2>
       <div className="cp-detail-tabs" role="group" aria-label="详情视图">
         {detail.summary && <button type="button" aria-pressed={tab === 'brief'} onClick={() => { setTab('brief'); setImpact(null) }}>{summaryLabel}</button>}
         <button type="button" aria-pressed={tab === 'source'} onClick={showSource}>源内容</button>
@@ -165,9 +162,13 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
         {coverageLabels[item.sourceCoverage] && <p className="cp-coverage">{coverageLabels[item.sourceCoverage]}</p>}
         {impact && <section className="cp-evidence" aria-label="证据定位"><strong>{impact.assetMention} · {impact.evidenceRef.sectionId.startsWith('image:') ? '图片证据' : sectionLabels[impact.evidenceRef.sectionId] ?? '来源证据'}</strong><p>{impact.evidence.replaceAll('**', '')}</p></section>}
         {item.sourceType === 'research_report' && <p className="cp-coverage">赛题研报摘要</p>}
-        {detail.sections.filter(section => section.sectionId === 'body' || section.sectionId === 'quoted_post').map(section => section.sectionId === 'quoted_post'
-          ? <section className="cp-quote" key={section.sectionId}><h3>引用帖</h3><div className="cp-source-text"><EvidenceText text={section.text} impact={impact} id={section.sectionId}/></div></section>
-          : <div className="cp-source-text" key={section.sectionId}><EvidenceText text={section.text} impact={impact} id={section.sectionId}/></div>)}
+        {detail.sections.filter(section => section.sectionId === 'body' || section.sectionId === 'quoted_post').map(section => {
+          const span = impact?.evidenceRef.sectionId === section.sectionId ? impact.evidenceRef.charSpan : undefined
+          const body = <ContentBody text={section.text} format={section.format} span={span}/>
+          return section.sectionId === 'quoted_post'
+            ? <section className="cp-quote" key={section.sectionId}><h3>引用帖</h3>{body}</section>
+            : <Fragment key={section.sectionId}>{body}</Fragment>
+        })}
         {detail.images.map(image => <ContentImage key={image.imageId} image={image} token={token} impact={impact} onSessionExpired={onSessionExpired}/>)}
       </>}
       <section className="cp-provenance">

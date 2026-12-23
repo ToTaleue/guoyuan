@@ -126,3 +126,28 @@
 .cp-provenance-actions { display: flex; flex-wrap: wrap; gap: 12px; }
 
 .cp-active-asset { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
+
+.cp-markdown { min-width: 0; overflow-wrap: anywhere; font-size: 14px; line-height: 1.75; }
+.cp-markdown > :first-child { margin-top: 0; }
+.cp-markdown > :last-child { margin-bottom: 0; }
+.cp-markdown :is(h1, h2, h3, h4, h5, h6) { margin: 1.2em 0 .5em; line-height: 1.45; font-weight: 650; }
+.cp-markdown h1 { font-size: 21px; }
+.cp-markdown h2 { font-size: 18px; }
+.cp-markdown :is(h3, h4, h5, h6) { font-size: 15px; }
+.cp-markdown :is(p, ul, ol, pre, blockquote, .cp-markdown-table) { margin: 0 0 12px; }
+.cp-markdown :is(ul, ol) { padding-inline-start: 1.5em; }
+.cp-markdown li > :is(p, ul, ol) { margin: 0; }
+.cp-markdown li + li { margin-top: 4px; }
+.cp-markdown blockquote { padding: 6px 12px; border-inline-start: 3px solid var(--border); color: var(--muted); }
+.cp-markdown blockquote > :last-child { margin-bottom: 0; }
+.cp-markdown a { color: var(--accent); text-decoration: underline; }
+.cp-markdown :is(pre, code) { background: var(--workspace); border-radius: 4px; }
+.cp-markdown code { padding: 1px 4px; }
+.cp-markdown pre { padding: 10px 12px; overflow: auto; }
+.cp-markdown pre code { padding: 0; }
+.cp-markdown hr { border: 0; border-top: 1px solid var(--border); margin: 16px 0; }
+.cp-markdown-table { overflow-x: auto; }
+.cp-markdown table { width: 100%; border-collapse: collapse; }
+.cp-markdown :is(th, td) { border: 1px solid var(--border); padding: 6px 9px; }
+.cp-markdown th { background: var(--workspace); }
+.cp-markdown [data-evidence-target]:not(mark) { background: color-mix(in srgb, var(--market-gold) 18%, var(--panel)); outline: 1px solid var(--market-gold); border-radius: 3px; }
