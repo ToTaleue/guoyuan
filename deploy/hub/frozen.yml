@@ -1,0 +1,10 @@
+# Optional override to share exact, package-scoped model versions between machines.
+services:
+  prepare:
+    command: ["start.py", "--warehouse", "/package", "--name", "current", "--prepare-only", "--frozen-daily", "/reference"]
+    volumes:
+      - type: bind
+        source: ${GUOYUAN_FROZEN_DAILY:?Set the directory of the frozen daily report and models}
+        target: /reference
+        read_only: true
+        bind: {create_host_path: false}

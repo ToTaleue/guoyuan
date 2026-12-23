@@ -4,6 +4,9 @@ import { Button, ConfigProvider, Drawer, Input, Segmented, Spin } from 'antd'
 
 import { change, type Daily, delta, key, regime, tone, useFeed, useHistory, value } from './feed'
 import { Alerts } from './Alerts'
+import { FeatureHub } from '../../frontend/src/features/FeatureHub'
+import { fromReplay, readReplay } from './feature-adapter'
+import { PanelRevision, useRefresh } from '../../frontend/src/features/data'
 import './style.css'
 
 const Chart = lazy(() => import('./Chart').then(m => ({ default: m.Chart })))
@@ -90,6 +93,7 @@ function Analysis({ row, feed, assets, choose }: {
 }) {
   const [period, setPeriod] = useState<number>(60)
   const { result, reload } = useHistory(row, period)
+  const { tick } = useRefresh()
   const bond = row.measure === 'yield'
   const percentage = delta(row)
   const history = result?.rows || []
@@ -124,6 +128,9 @@ function Analysis({ row, feed, assets, choose }: {
         <span>有效变化 {row.sample_count} / 20</span>
       </div>
     </article>
+    <PanelRevision.Provider value={tick + '/' + feed.alertId}>
+      <FeatureHub selected={fromReplay(row)} rows={history.map(fromReplay)} read={readReplay} />
+    </PanelRevision.Provider>
     <Alerts row={row} connected={feed.connected} alertId={feed.alertId} assets={assets} choose={choose}/>
     <article className="panel recent">
       <div className="row"><h3>近期观测</h3><span>最近 {Math.min(5, history.length)} 个交易日</span></div>

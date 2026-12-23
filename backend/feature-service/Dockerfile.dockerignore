@@ -15,3 +15,9 @@ stream-frontend/*
 !stream-frontend/index.html
 !stream-frontend/src/
 !stream-frontend/src/**
+!frontend/
+frontend/*
+!frontend/src/
+frontend/src/*
+!frontend/src/features/
+!frontend/src/features/**

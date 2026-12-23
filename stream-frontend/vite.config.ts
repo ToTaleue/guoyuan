@@ -3,6 +3,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { dedupe: ['react', 'react-dom'] },
   build: {
     rolldownOptions: {
       output: {
@@ -16,6 +17,7 @@ export default defineConfig({
     },
   },
   server: {
+    fs: { allow: ['.', '../frontend/src/features'] },
     proxy: {
       '/api': { target: 'http://127.0.0.1:18765' },
       '/ws': { target: 'ws://127.0.0.1:18765', ws: true },

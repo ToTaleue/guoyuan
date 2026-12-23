@@ -1,0 +1,78 @@
+# Prepare in an isolated volume. Each reader only receives its own read-only subdirectory.
+x-replay-mount: &replay-mount
+  type: volume
+  source: prepared
+  target: /replay
+  read_only: true
+  volume: {subpath: replay, nocopy: true}
+
+services:
+  prepare:
+    image: guoyuan-prepare:${COMPOSE_PROJECT_NAME}
+    build:
+      context: .
+      dockerfile: deploy/hub/prepare.Dockerfile
+    pull_policy: never
+    network_mode: none
+    volumes:
+      - type: bind
+        source: ${GUOYUAN_PACKAGE_DIR:-./cleaned-data/warehouse}
+        target: /package
+        read_only: true
+        bind: {create_host_path: false}
+      - prepared:/app/data/workbenches/current
+
+  jobmanager:
+    image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+    environment:
+      RESTORE_FROM: ""
+    volumes: !override
+      - write-keys:/run/guoyuan:ro
+      - *replay-mount
+  taskmanager:
+    image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
+    volumes: !override
+      - write-keys:/run/guoyuan:ro
+      - *replay-mount
+  replay:
+    image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
+    profiles: !reset []
+    environment:
+      REPLAY_MODE: file
+      FROM_DAY: "1900-01-01"
+      UNTIL_DAY: "2299-12-31"
+      DAY_PAUSE_MS: "0"
+      CHECK_LATE: "false"
+    volumes: !override
+      - *replay-mount
+
+  alert-service:
+    image: guoyuan-alerts:${COMPOSE_PROJECT_NAME}
+    depends_on:
+      prepare: {condition: service_completed_successfully}
+    environment:
+      REPLAY_MODE: file
+      ALERT_PROFILE: balanced
+      ALERT_PUBLISH: "true"
+    volumes: !override
+      - alert-keys:/run/guoyuan:ro
+      - type: volume
+        source: prepared
+        target: /rules
+        read_only: true
+        volume: {subpath: rule, nocopy: true}
+  dashboard:
+    image: guoyuan-dashboard:${COMPOSE_PROJECT_NAME}
+    volumes: !override
+      - read-keys:/run/guoyuan:ro
+      - type: volume
+        source: prepared
+        target: /research
+        read_only: true
+        volume: {subpath: research/summary, nocopy: true}
+  archive: !reset null
+
+volumes:
+  prepared:
