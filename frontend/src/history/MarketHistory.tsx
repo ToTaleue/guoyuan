@@ -1,15 +1,15 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router'
 import { cachedMarket, cachedMarkets, clearMarketCache, loadEarlierMarket, loadMarket, loadMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
 import type { Market, MarketSummary, Point } from './market-data'
 import { ApiError } from '../api'
-import { EconomicCalendar } from './EconomicCalendar'
-import { IndicatorHistory } from './IndicatorHistory'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { Icon } from '../WorkspaceIcon'
 import { AssetBadge } from './AssetBadge'
-import './market.css'
+
+const EconomicCalendar = lazy(() => import('./EconomicCalendar').then(module => ({ default: module.EconomicCalendar })))
+const IndicatorHistory = lazy(() => import('./IndicatorHistory').then(module => ({ default: module.IndicatorHistory })))
 
 const favoriteStorageKey = 'guoyuan.prototype.favorite-assets'
 const defaultFavorites = ['000300.SH', 'SPX.GI', 'NDX.GI', 'HSI.HI']
@@ -257,7 +257,9 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
       <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}><Icon name="heart" size={16}/>指标观测</button>
       <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}><Icon name="calendar" size={16}/>经济日历</button>
     </div>
-    {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
+    <Suspense fallback={<div className="market-panel event-empty" role="status">正在加载行情指标…</div>}>
+      {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
+    </Suspense>
   </div>
 }
 
@@ -352,7 +354,9 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
           <Watchlist markets={markets} selected={selected} select={select} favoriteCodes={favoriteCodes} toggleFavorite={toggleFavorite}/>
         </aside>
       </div>
-      <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
+      <Suspense fallback={<div className="market-panel event-empty" role="status">正在加载经济日历…</div>}>
+        <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
+      </Suspense>
     </>}
   </div>
 }

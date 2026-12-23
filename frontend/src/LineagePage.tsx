@@ -1,5 +1,4 @@
 import { Icon } from './WorkspaceIcon'
-import './history/market.css'
 
 const baseUrl = import.meta.env.VITE_OPENMETADATA_URL || 'http://127.0.0.1:8585'
 const datasets = [
