@@ -1,4 +1,5 @@
-import { Drawer } from 'antd'
+import { Drawer, Pagination } from 'antd'
+import zhCN from 'antd/locale/zh_CN'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError } from '../api'
@@ -24,6 +25,7 @@ const sectionLabels: Record<string, string> = { body: '源内容', quoted_post: 
 
 const topics = ['美元', '铜', '美联储', '存储芯片']
 const datePattern = /^\d{4}-\d\d-\d\d$/
+const formatCount = new Intl.NumberFormat('zh-CN')
 
 function isDate(value: string) {
   return datePattern.test(value) && !Number.isNaN(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value
@@ -126,6 +128,7 @@ function ContentImage({ image, token, impact, onSessionExpired }: { image: Detai
 
 function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; token: string; onSessionExpired: () => void }) {
   const { item, source } = detail
+  const visibleImpacts = detail.impacts.filter(entry => entry.direction !== 'unknown')
   const [tab, setTab] = useState<'brief' | 'source'>(detail.summary ? 'brief' : 'source')
   const [impact, setImpact] = useState<Impact | null>(null)
   const [downloadError, setDownloadError] = useState('')
@@ -171,9 +174,9 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
     <div className="cp-reader-body">
       {tab === 'brief' && detail.summary ? <>
         <section className="cp-brief"><div className="cp-section-title"><Icon name={detail.summaryKind === 'ai_summary' ? 'spark' : 'list'} size={16}/>{detail.summaryKind === 'ai_summary' ? '核心摘要' : summaryLabel}</div><p>{detail.summary}</p></section>
-        {detail.impacts.length > 0 && <section className="cp-impacts" aria-label="标的陈述">
-          <h3>{detail.summaryKind === 'source_excerpt' ? '规则匹配的标的' : '标的陈述'} <span>{detail.impacts.length}</span></h3>
-          {detail.impacts.map((entry, index) => <div className="cp-impact" key={`${entry.assetMention}-${index}`}>
+        {visibleImpacts.length > 0 && <section className="cp-impacts" aria-label="标的陈述">
+          <h3>{detail.summaryKind === 'source_excerpt' ? '规则匹配的标的' : '标的陈述'} <span>{visibleImpacts.length}</span></h3>
+          {visibleImpacts.map((entry, index) => <div className="cp-impact" key={`${entry.assetMention}-${index}`}>
             <div className="cp-impact-head">
               <strong>{entry.assetMention}</strong><span className="cp-direction" data-direction={entry.direction}>{directions[entry.direction]}</span><span className="cp-statement">{statements[entry.statementType]}</span>
               {entry.assetId && <span className="cp-statement" title={`资产 ID ${entry.assetId}`}>已关联行情</span>}
@@ -246,18 +249,19 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const hasDirection = params.get('hasDirection') === 'true'
   const hasOtherFilters = Boolean(query || source || publisher || assetId || hasDirection)
   const filtersKey = JSON.stringify([query, source, publisher, from, through, sort, assetId, hasDirection])
-  const [pageState, setPageState] = useState<{ key: string; cursors: string[] }>({ key: filtersKey, cursors: [] })
-  const cursors = pageState.key === filtersKey ? pageState.cursors : []
-  const cursor = cursors.at(-1) ?? ''
-  const [result, setResult] = useState<{ key: string; page?: ContentPage; error?: string }>({ key: '' })
+  const pageParam = Number(params.get('page'))
+  const pageNumber = Number.isInteger(pageParam) && pageParam >= 1 && pageParam <= 2147483647 ? pageParam : 1
+  const [result, setResult] = useState<{ key: string; filtersKey?: string; page?: ContentPage; error?: string }>({ key: '' })
   const [attempt, setAttempt] = useState(0)
   const [selectedId, setSelectedId] = useState('')
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [wide, setWide] = useState(() => window.matchMedia('(min-width: 1050px)').matches)
   const showInline = variant.key === 'A' && wide
-  const requestKey = JSON.stringify([filtersKey, cursor, attempt])
+  const requestKey = JSON.stringify([filtersKey, pageNumber, attempt])
   const page = result.key === requestKey ? result.page : undefined
   const error = result.key === requestKey ? result.error : undefined
+  const totalCount = result.filtersKey === filtersKey ? result.page?.totalCount ?? 0 : 0
+  const lastPage = Math.max(1, Math.ceil(totalCount / contentPageSize))
   const selected = page?.items.find(item => item.contentId === selectedId) ?? page?.items[0]
   const invalidDates = [from, through].some(date => date && !isDate(date)) || through === '9999-12-31' || Boolean(from && through && from > through)
 
@@ -282,24 +286,33 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   useEffect(() => {
     if (invalidDates) return
     const abort = new AbortController()
-    const filters = new URLSearchParams({ limit: contentPageSize })
-    for (const [name, value] of Object.entries({ q: query, sourceType: source, publisherId: publisher, from, assetId, cursor })) if (value) filters.set(name, value)
+    const filters = new URLSearchParams({ limit: String(contentPageSize), page: String(pageNumber) })
+    for (const [name, value] of Object.entries({ q: query, sourceType: source, publisherId: publisher, from, assetId })) if (value) filters.set(name, value)
     if (hasDirection) filters.set('hasDirection', 'true')
     if (through) filters.set('to', exclusiveEnd(through))
     if (query) filters.set('sort', sort)
     loadContent(filters, token, abort.signal).then(page => {
-      if (!abort.signal.aborted) setResult({ key: requestKey, page })
+      if (!abort.signal.aborted) setResult({ key: requestKey, filtersKey, page })
     }).catch(error => {
       if (abort.signal.aborted) return
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
-      else if (cursor && error instanceof ApiError && error.status === 410) setPageState({ key: filtersKey, cursors: [] })
       else setResult({ key: requestKey, error: query ? '搜索暂不可用，请重试' : '资讯列表暂不可用，请重试' })
     })
     return () => abort.abort()
-  }, [assetId, cursor, filtersKey, from, hasDirection, invalidDates, onSessionExpired, publisher, query, requestKey, sort, source, through, token])
+  }, [assetId, filtersKey, from, hasDirection, invalidDates, onSessionExpired, pageNumber, publisher, query, requestKey, sort, source, through, token])
+  useEffect(() => {
+    if (!page || pageNumber <= lastPage) return
+    setParams(current => {
+      const next = new URLSearchParams(current)
+      if (lastPage === 1) next.delete('page')
+      else next.set('page', String(lastPage))
+      return next
+    }, { replace: true })
+  }, [lastPage, page, pageNumber, setParams])
 
-  const update = (changes: Record<string, string>) => {
+  const update = (changes: Record<string, string>, preservePage = false) => {
     const next = new URLSearchParams(params)
+    if (!preservePage) next.delete('page')
     for (const [name, value] of Object.entries(changes)) {
       if (value) next.set(name, value)
       else next.delete(name)
@@ -309,7 +322,19 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   }
   const submit = (event: FormEvent) => { event.preventDefault(); update({ q: draft.trim() }) }
   const open = (item: Card) => { setSelectedId(item.contentId); if (!showInline) setDrawerOpen(true) }
-  const turnPage = (next: string[]) => { setDrawerOpen(false); setSelectedId(''); setPageState({ key: filtersKey, cursors: next }) }
+  const turnPage = (next: number) => {
+    if (next === pageNumber) return
+    setSelectedId('')
+    update({ page: next === 1 ? '' : String(next) })
+  }
+  const jumpToPage = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault()
+    const target = Number(new FormData(event.currentTarget).get('page'))
+    if (Number.isInteger(target) && target >= 1 && target <= lastPage) {
+      event.currentTarget.reset()
+      turnPage(target)
+    }
+  }
   const selectDateRange = (dateRange: string) => update({ dateRange, from: '', through: '' })
   const updateDates = (from: string, through: string) => update({ dateRange: from || through ? '' : 'all', from, through })
   const clear = () => { setDraft(''); update({ q: '', sourceType: '', publisherId: '', dateRange: '', from: '', through: '', assetId: '', assetName: '', sort: '', hasDirection: '' }) }
@@ -317,7 +342,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   return <section className="content-workspace">
     <header className="cp-heading"><h1>资讯</h1>
       <div className="cp-layouts" role="group" aria-label="资讯布局">
-        {layouts.map(layout => <button type="button" key={layout.key} title={layout.label} aria-label={layout.label} aria-pressed={variant.key === layout.key} onClick={() => update({ variant: layout.key })}><Icon name={layout.icon} size={16}/></button>)}
+        {layouts.map(layout => <button type="button" key={layout.key} title={layout.label} aria-label={layout.label} aria-pressed={variant.key === layout.key} onClick={() => update({ variant: layout.key }, true)}><Icon name={layout.icon} size={16}/></button>)}
       </div>
     </header>
     <div className="cp-toolbar">
@@ -357,7 +382,10 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
     </div>
     <div className={`cp-workspace${showInline ? ' cp-workspace-split' : ''}`}>
       <section className="cp-results" aria-label="资讯结果">
-        <div className="cp-list-top"><span aria-live="polite">{query ? '搜索结果' : '资讯列表'}</span>{query
+        <div className="cp-list-top"><div className="cp-list-label">
+          <span>{query ? '搜索结果' : '资讯列表'}</span>
+          <span className="cp-result-count" role="status">{page && `本页 ${page.items.length} 条 · 共 ${formatCount.format(page.totalCount)} 条`}</span>
+        </div>{query
           ? <select aria-label="结果排序" value={sort} onChange={event => update({ sort: event.target.value })}><option value="relevance">按相关度</option><option value="recent">按日期倒序</option></select>
           : <span>按日期倒序</span>}</div>
         {invalidDates ? <div className="cp-empty" role="alert">请选择有效的日期范围</div>
@@ -365,11 +393,18 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           : !page ? <div className="cp-empty"><LoadingText>正在读取资讯…</LoadingText></div>
           : page.items.length ? variant.key === 'B' ? <ResultTable items={page.items} open={open}/> : <div className={variant.key === 'C' ? 'cp-grid' : 'cp-list'}>
             {page.items.map(item => <ResultCard item={item} key={item.contentId} active={showInline && item.contentId === selected?.contentId} open={() => open(item)}/>)}
-          </div> : <div className="cp-empty"><Icon name="search" size={24}/><strong>{page.nextCursor ? '本页没有可见结果' : '没有符合条件的资讯'}</strong>
+          </div> : <div className="cp-empty"><Icon name="search" size={24}/><strong>{page.totalCount ? '本页没有可见结果' : '没有符合条件的资讯'}</strong>
             {(from || through) && <button type="button" className="cp-link" onClick={() => selectDateRange('all')}>查看全部时间</button>}
             {hasOtherFilters && <button type="button" className="cp-link" onClick={clear}>重置筛选</button>}
           </div>}
-        {page && (cursor || page.nextCursor) && <div className="cp-pagination"><button type="button" className="cp-icon" aria-label="上一页" disabled={!cursor} onClick={() => turnPage(cursors.slice(0, -1))}><Icon name="left" size={17}/></button><span>第 {cursors.length + 1} 页</span><button type="button" className="cp-icon" aria-label="下一页" disabled={!page.nextCursor} onClick={() => { if (page.nextCursor) turnPage([...cursors, page.nextCursor]) }}><Icon name="right" size={17}/></button></div>}
+        {lastPage > 1 && pageNumber <= lastPage && <nav className="cp-pagination" aria-label="资讯分页">
+          <Pagination current={pageNumber} total={totalCount} pageSize={contentPageSize} onChange={turnPage}
+            locale={zhCN.Pagination} showLessItems showSizeChanger={false} size="small"/>
+          <form className="cp-page-jump" onSubmit={jumpToPage}>
+            <input type="number" name="page" aria-label="跳转页码" placeholder="页码" min={1} max={lastPage} required/>
+            <button type="submit">跳转</button>
+          </form>
+        </nav>}
       </section>
       {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel item={selected} token={token} onSessionExpired={onSessionExpired}/></div>}
     </div>

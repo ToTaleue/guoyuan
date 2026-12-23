@@ -33,7 +33,9 @@
 .cp-workspace-split { grid-template-columns: minmax(270px, .75fr) minmax(0, 1fr); }
 .cp-results { overflow: hidden; }
 .cp-list-top { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); padding: 13px 16px; color: var(--muted); font-size: 12px; }
-.cp-list-top span:first-child { color: var(--text); font-weight: 600; }
+.cp-list-label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+.cp-list-label > span:first-child { color: var(--text); font-weight: 600; }
+.cp-result-count { font-variant-numeric: tabular-nums; }
 .cp-list { display: grid; }
 .cp-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; padding: 14px; }
 .content-workspace .cp-result { display: grid; gap: 8px; min-width: 0; width: 100%; padding: 13px 16px; border: 0; border-bottom: 1px solid var(--border); background: var(--panel); text-align: left; }
@@ -57,7 +59,11 @@
 .cp-source[data-source='wechat'] { --source-color: var(--success); }
 .cp-source[data-source='research_report'] { --source-color: #91601a; }
 :root[data-theme='dark'] .cp-source[data-source='research_report'] { --source-color: #efc06e; }
-.cp-pagination { display: flex; justify-content: flex-end; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.cp-pagination { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px 12px; padding: 12px 16px; border-top: 1px solid var(--border); color: var(--muted); font-size: 12px; }
+.cp-page-jump { display: flex; align-items: center; gap: 6px; }
+.cp-page-jump input, .cp-page-jump button { height: 26px; padding: 0 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--panel); color: var(--text); font: inherit; }
+.cp-page-jump input { width: 72px; }
+.cp-page-jump button { cursor: pointer; }
 .cp-empty { display: grid; justify-items: center; align-content: center; gap: 10px; min-height: 220px; color: var(--muted); }
 .cp-empty svg { color: var(--accent); }
 .cp-table-scroll { overflow-x: auto; }

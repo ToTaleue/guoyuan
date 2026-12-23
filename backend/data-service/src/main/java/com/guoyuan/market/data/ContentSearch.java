@@ -25,6 +25,7 @@ import tools.jackson.databind.JsonNode;
 class ContentSearch {
     private static final String ALIAS = "guoyuan-content";
     private static final String PERSISTENCE = "2m";
+    private static final int RESULT_WINDOW = 10_000;
     private static final char OPEN_MARK = '\uE000';
     private static final char CLOSE_MARK = '\uE001';
     private static final List<String> FIELDS = List.of("title", "summary", "body", "ocr_text");
@@ -47,43 +48,31 @@ class ContentSearch {
         String pit = null;
         boolean keep = false;
         try {
-            if (after == null) {
-                var snapshot = elastic.post().uri("/" + ALIAS + "/_pit?keep_alive=" + PERSISTENCE)
-                        .retrieve().body(JsonNode.class);
-                pit = snapshot == null ? "" : snapshot.path("id").asString();
-            } else {
-                pit = after.pit();
-            }
-            if (pit.isBlank()) throw new RestClientException("Search snapshot unavailable");
+            pit = after == null ? openSnapshot() : after.pit();
             var items = new ArrayList<ContentController.Card>();
             JsonNode values = after == null ? null : after.values();
             int batchSize = filters.limit() + 1;
+            long totalCount = 0;
             for (int batch = 0; batch < 3; batch++) {
-                var response = elastic.post().uri("/_search?allow_partial_search_results=false")
-                        .body(request(query, sort, filters, pit, values, batchSize)).retrieve().body(JsonNode.class);
-                if (response == null || response.path("timed_out").asBoolean() || response.path("_shards").path("failed").asInt() > 0) {
-                    throw new RestClientException("Search request did not complete");
-                }
+                var response = execute(request(query, sort, filters, pit, values, batchSize, batch == 0));
                 pit = response.path("pit_id").asString(pit);
-                var hits = response.path("hits").path("hits");
+                var matches = response.path("hits");
+                if (batch == 0) totalCount = matches.path("total").path("value").asLong();
+                var hits = matches.path("hits");
                 var cards = cards(hits);
                 for (JsonNode hit : hits) {
                     if (items.size() == filters.limit()) {
                         keep = true;
-                        return new SearchPage(items, new SearchCursor(query, sort, filters, pit, values));
+                        return new SearchPage(items, new SearchCursor(query, sort, filters, pit, values), totalCount);
                     }
                     values = hit.path("sort");
-                    var card = cards.get(hit.path("_id").asString());
-                    if (card != null && card.detailRevision().equals(hit.path("_source").path("detail_revision").asString())) {
-                        items.add(new ContentController.Card(card.contentId(), card.title(), card.sourceType(), card.contentDate(),
-                                card.publishedAt(), card.publisher(), card.sourceCoverage(), card.previewText(), card.detailRevision(),
-                                highlights(hit.path("highlight")), card.directionalImpacts()));
-                    }
+                    var card = matchedCard(hit, cards);
+                    if (card != null) items.add(card);
                 }
-                if (hits.size() < batchSize) return new SearchPage(items, null);
+                if (hits.size() < batchSize) return new SearchPage(items, null, totalCount);
             }
             keep = true;
-            return new SearchPage(items, new SearchCursor(query, sort, filters, pit, values));
+            return new SearchPage(items, new SearchCursor(query, sort, filters, pit, values), totalCount);
         } catch (RestClientResponseException error) {
             if (after != null && error.getStatusCode().value() == 404) {
                 throw new ResponseStatusException(HttpStatus.GONE, "Search cursor expired");
@@ -92,14 +81,103 @@ class ContentSearch {
         } catch (RestClientException error) {
             throw unavailable();
         } finally {
-            if (!keep && pit != null && !pit.isBlank()) {
-                try { elastic.method(org.springframework.http.HttpMethod.DELETE).uri("/_pit").body(Map.of("id", pit)).retrieve().toBodilessEntity(); }
-                catch (RestClientException ignored) { /* The snapshot expires automatically. */ }
-            }
+            if (!keep) closeSnapshot(pit);
         }
     }
 
-    private Map<String, Object> request(String query, String sort, ContentController.Filters fields, String pit, JsonNode values, int size) {
+    SearchPage numberedPage(String query, String sort, ContentController.Filters filters, long offset) {
+        String pit = null;
+        try {
+            pit = openSnapshot();
+            var body = request(query, sort, filters, pit, null, filters.limit(), true);
+            long totalCount;
+            JsonNode response;
+            if (offset + filters.limit() <= RESULT_WINDOW) {
+                body.put("from", offset);
+                response = execute(body);
+                totalCount = response.path("hits").path("total").path("value").asLong();
+            } else {
+                var seek = new HashMap<>(body);
+                seek.remove("highlight");
+                seek.put("_source", false);
+                // Use the final hit in the first window as the starting point for search_after.
+                int firstWindow = (int) Math.min(offset, RESULT_WINDOW);
+                seek.put("from", firstWindow - 1);
+                seek.put("size", 1);
+                response = execute(seek);
+                pit = response.path("pit_id").asString(pit);
+                totalCount = response.path("hits").path("total").path("value").asLong();
+                if (offset >= totalCount) return new SearchPage(List.of(), null, totalCount);
+
+                JsonNode values = response.path("hits").path("hits").path(0).path("sort");
+                seek.remove("from");
+                seek.put("track_total_hits", false);
+                for (long remaining = offset - firstWindow; remaining > 0;) {
+                    int size = (int) Math.min(remaining, RESULT_WINDOW);
+                    seek.put("size", size);
+                    seek.put("pit", snapshot(pit));
+                    seek.put("search_after", values);
+                    response = execute(seek);
+                    pit = response.path("pit_id").asString(pit);
+                    values = response.path("hits").path("hits").path(size - 1).path("sort");
+                    remaining -= size;
+                }
+                body.put("pit", snapshot(pit));
+                body.put("track_total_hits", false);
+                body.put("search_after", values);
+                response = execute(body);
+            }
+            pit = response.path("pit_id").asString(pit);
+            var hits = response.path("hits").path("hits");
+            var cards = cards(hits);
+            var items = new ArrayList<ContentController.Card>();
+            for (JsonNode hit : hits) {
+                var card = matchedCard(hit, cards);
+                if (card != null) items.add(card);
+            }
+            return new SearchPage(items, null, totalCount);
+        } catch (RestClientException error) {
+            throw unavailable();
+        } finally {
+            closeSnapshot(pit);
+        }
+    }
+
+    private String openSnapshot() {
+        var result = elastic.post().uri("/" + ALIAS + "/_pit?keep_alive=" + PERSISTENCE).retrieve().body(JsonNode.class);
+        String id = result == null ? "" : result.path("id").asString();
+        if (id.isBlank()) throw new RestClientException("Search snapshot unavailable");
+        return id;
+    }
+
+    private void closeSnapshot(String pit) {
+        if (pit == null) return;
+        try { elastic.method(org.springframework.http.HttpMethod.DELETE).uri("/_pit").body(Map.of("id", pit)).retrieve().toBodilessEntity(); }
+        catch (RestClientException ignored) { /* The snapshot expires automatically. */ }
+    }
+
+    private static Map<String, String> snapshot(String id) {
+        return Map.of("id", id, "keep_alive", PERSISTENCE);
+    }
+
+    private JsonNode execute(Map<String, Object> body) {
+        var response = elastic.post().uri("/_search?allow_partial_search_results=false").body(body).retrieve().body(JsonNode.class);
+        if (response == null || response.path("timed_out").asBoolean() || response.path("_shards").path("failed").asInt() > 0) {
+            throw new RestClientException("Search request did not complete");
+        }
+        return response;
+    }
+
+    private static ContentController.Card matchedCard(JsonNode hit, Map<String, ContentController.Card> cards) {
+        var card = cards.get(hit.path("_id").asString());
+        if (card == null || !card.detailRevision().equals(hit.path("_source").path("detail_revision").asString())) return null;
+        return new ContentController.Card(card.contentId(), card.title(), card.sourceType(), card.contentDate(),
+                card.publishedAt(), card.publisher(), card.sourceCoverage(), card.previewText(), card.detailRevision(),
+                highlights(hit.path("highlight")), card.directionalImpacts());
+    }
+
+    private Map<String, Object> request(String query, String sort, ContentController.Filters fields, String pit, JsonNode values,
+                                        int size, boolean trackTotal) {
         var filters = new ArrayList<Map<String, Object>>();
         var dates = new LinkedHashMap<String, String>();
         if (fields.from() != null) dates.put("gte", fields.from().toString());
@@ -127,11 +205,11 @@ class ContentSearch {
         request.put("query", Map.of("bool", Map.of("must", Map.of("multi_match", Map.of("query", query,
                 "fields", List.of("title^3", "summary^2", "body", "ocr_text"), "type", "phrase")), "filter", filters)));
         request.put("highlight", Map.of("fields", highlighted, "pre_tags", List.of(String.valueOf(OPEN_MARK)), "post_tags", List.of(String.valueOf(CLOSE_MARK))));
-        request.put("pit", Map.of("id", pit, "keep_alive", PERSISTENCE));
+        request.put("pit", snapshot(pit));
         request.put("sort", order);
         request.put("size", size);
         request.put("timeout", "900ms");
-        request.put("track_total_hits", false);
+        request.put("track_total_hits", trackTotal);
         request.put("_source", List.of("detail_revision"));
         if (values != null) request.put("search_after", values);
         return request;
@@ -182,5 +260,5 @@ class ContentSearch {
     }
 
     record SearchCursor(String query, String sort, ContentController.Filters filters, String pit, JsonNode values) {}
-    record SearchPage(List<ContentController.Card> items, SearchCursor next) {}
+    record SearchPage(List<ContentController.Card> items, SearchCursor next, long totalCount) {}
 }

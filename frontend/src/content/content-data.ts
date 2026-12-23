@@ -36,7 +36,7 @@ export type Detail = {
     evidenceRef: { sectionId: string; charSpan: number[] }
   }[]
 }
-export type ContentPage = { items: Card[]; nextCursor: string | null }
+export type ContentPage = { items: Card[]; nextCursor: string | null; totalCount: number }
 
 const defaultDateRange = { key: '90d', label: '近 90 天', days: 90 } as const
 
@@ -47,7 +47,7 @@ export const contentDateRanges = [
   defaultDateRange,
   { key: '1y', label: '近 1 年', days: 365 },
 ] as const
-export const contentPageSize = '8'
+export const contentPageSize = 8
 
 function dateString(date: Date) {
   return date.toISOString().slice(0, 10)
@@ -75,7 +75,7 @@ export function contentDates(params: URLSearchParams, now = new Date()) {
 
 function firstContentPath() {
   const { from, through } = contentDates(new URLSearchParams())
-  return `/api/data/content?${new URLSearchParams({ limit: contentPageSize, from, to: exclusiveEnd(through) })}`
+  return `/api/data/content?${new URLSearchParams({ limit: String(contentPageSize), page: '1', from, to: exclusiveEnd(through) })}`
 }
 
 export function loadFirstContent(token: string) {
