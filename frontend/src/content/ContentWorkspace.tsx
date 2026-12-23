@@ -6,7 +6,7 @@ import { loadPageData, publishersPath, readPageData } from '../page-data'
 import { Icon, type IconName } from '../WorkspaceIcon'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { contentPageSize, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
-import { ContentBody, EvidenceText } from './ContentBody'
+import { ContentBody, ContentPreview, EvidenceText } from './ContentBody'
 import './content.css'
 
 const sources = {
@@ -48,8 +48,11 @@ function CardTitle({ item }: { item: Card }) {
 
 function CardPreview({ item }: { item: Card }) {
   const hit = item.highlights.find(highlight => highlight.field !== 'title')
-  if (hit) return <>{hit.field === 'ocr_text' && <strong>图片文字 · </strong>}<Segments segments={hit.segments}/></>
-  return item.previewText ?? coverageLabels[item.sourceCoverage] ?? ''
+  if (hit) return <>
+    {hit.field === 'ocr_text' && <strong className="cp-preview-source">图片文字 · </strong>}
+    <ContentPreview text={hit.segments.map(part => part.text).join('')} segments={hit.segments}/>
+  </>
+  return item.previewText ? <ContentPreview text={item.previewText}/> : coverageLabels[item.sourceCoverage] ?? ''
 }
 
 function ResultCard({ item, active, open }: { item: Card; active: boolean; open: () => void }) {
