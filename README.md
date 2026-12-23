@@ -34,5 +34,6 @@ MySQL 和 ClickHouse 默认本机密码为 `guoyuan-local`。访问设置、重�
 - [前端](frontend/README.md) · 行情、特征和市场状态看板。
 - [Flink 作业](flink-jobs/README.md) · 实时特征计算。
 - [数据流水线](data-pipelines/README.md) · Python 接入、采集、回放和建模。
+- [本地 WebSocket 回放器](data-pipelines/replay/README.md) · 独立启动、录制包和控制协议。
 - [部署](deploy/README.md) · Compose 初始化、交付数据导入和血缘登记。
 - [架构设计](docs/01-架构设计.md) · 数据流与运行方式。
