@@ -277,7 +277,7 @@ def extract_one(article, parts, url, api_key, model, text, prompt, options):
         return None, str(exc)
 
 
-def run(connection, articles, url, api_key, model, limit, max_chars, workers=1):
+def run(connection, articles, url, api_key, model, limit, max_chars, workers=1, allow_paid_news=False):
     connection.execute('''CREATE TABLE IF NOT EXISTS extraction (
         job_key TEXT PRIMARY KEY,
         source_type TEXT NOT NULL,
@@ -288,11 +288,14 @@ def run(connection, articles, url, api_key, model, limit, max_chars, workers=1):
         result_json TEXT,
         error TEXT
     )''')
-    counts = Counter(extracted=0, partial=0, dropped_impacts=0, flagged=0, failed=0, cached=0, without_text=0, too_long=0)
+    counts = Counter(extracted=0, partial=0, dropped_impacts=0, flagged=0, failed=0, cached=0, without_text=0, too_long=0, news_local=0)
 
     def pending():
         attempts = 0
         for article in articles:
+            if article['source_type'] == 'news' and not allow_paid_news:
+                counts['news_local'] += 1
+                continue
             parts = article_parts(article)
             if not has_usable_text(article, parts):
                 counts['without_text'] += 1
@@ -343,6 +346,7 @@ def main():
     parser.add_argument('--limit', type=int, required=True, help='Maximum uncached documents to attempt in this run')
     parser.add_argument('--max-chars', type=int, default=24000)
     parser.add_argument('--workers', type=int, default=1, help='Bounded parallel requests; SQLite writes stay serial')
+    parser.add_argument('--allow-paid-news', action='store_true', help='Explicitly enable paid requests for selected news candidates')
     parser.add_argument('--source', choices=('news', 'x_post', 'wechat', 'research_report'))
     args = parser.parse_args()
     if args.limit <= 0 or args.max_chars <= 0 or args.workers <= 0:
@@ -360,7 +364,7 @@ def main():
     with args.input.open(encoding='utf-8') as stream, closing(sqlite3.connect(args.state)) as connection:
         articles = (json.loads(line) for line in stream)
         selected = (article for article in articles if not args.source or article['source_type'] == args.source)
-        counts = run(connection, selected, f'{base}/chat/completions', key, model, args.limit, args.max_chars, args.workers)
+        counts = run(connection, selected, f'{base}/chat/completions', key, model, args.limit, args.max_chars, args.workers, args.allow_paid_news)
     write_jsonl(sys.stdout, dict(counts))
     return int(counts['failed'] > 0)
 

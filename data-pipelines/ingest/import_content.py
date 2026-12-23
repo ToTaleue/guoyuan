@@ -1,4 +1,4 @@
-"""Publish locally validated content results, then synchronize the search index."""
+"""Publish source content or validated extraction results and synchronize the search index."""
 import argparse
 import gzip
 import json
@@ -7,9 +7,9 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from contextlib import closing
+from contextlib import closing, nullcontext
 from hashlib import sha256
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import boto3
 import pymysql
@@ -21,7 +21,7 @@ from history_manifest import digest, identifier, json_bytes, source_object_key
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'data-pipelines/cleaning/资讯数据'))
-from extract_content import article_parts, article_payload
+from extract_content import article_parts, article_payload, source_coverage
 from plan_review import review_reasons
 
 BUCKET = 'guoyuan-ods'
@@ -82,14 +82,21 @@ def load_json(s3, key):
 def verify_source(cursor, s3, article, checked):
     source_id = article['source_file_id']
     if source_id in checked:
-        return
+        return checked[source_id]
+    expected_key = source_object_key(article['source_name'], source_id)
+    if expected_key != article['object_key']:
+        raise ValueError('Original source identity mismatch')
+    archive_path = PurePosixPath(expected_key)
+    # SeaweedFS limits the length of individual path components in bytes.
+    archive_key = (archive_path.with_name(f'{source_id}{archive_path.suffix}').as_posix()
+                   if len(archive_path.name.encode('utf-8')) > 255 else expected_key)
     cursor.execute('SELECT object_key,size_bytes FROM source_file WHERE source_file_id=%s', (source_id,))
     row = cursor.fetchone()
     if not row:
         root = (ROOT / 'data').resolve()
         path = (root / article['source_name']).resolve()
-        key = source_object_key(article['source_name'], source_id)
-        if not path.is_relative_to(root) or not path.is_file() or digest(path) != source_id or key != article['object_key']:
+        key = archive_key
+        if not path.is_relative_to(root) or not path.is_file() or digest(path) != source_id:
             raise ValueError('Original source identity mismatch')
         size = path.stat().st_size
         try:
@@ -105,8 +112,9 @@ def verify_source(cursor, s3, article, checked):
     else:
         key, size = row
     head = s3.head_object(Bucket=BUCKET, Key=key)
-    if key != article['object_key'] or head['ContentLength'] != size or head['Metadata'].get('sha256') != source_id:
+    if key not in (expected_key, archive_key) or head['ContentLength'] != size or head['Metadata'].get('sha256') != source_id:
         raise ValueError('Original source archive mismatch')
+    return key
 
 
 def publisher_id(cursor, source, subject):
@@ -131,42 +139,49 @@ def asset_lookup(cursor):
 def publish(connection, s3, article, job, version, result, assets, checked):
     parts = article_parts(article)
     source_identity = tuple(article[key] for key in SOURCE_KEYS)
-    text = json.dumps(article_payload(article, parts), ensure_ascii=False)
-    expected_job = identifier([version, source_identity, text, [image.get('object_key') for image in article.get('images', [])]])
-    if expected_job != job:
-        raise ValueError('Extraction input revision mismatch')
-    for impact in result['impacts']:
-        start, end = impact['evidence_ref']['char_span']
-        if parts[impact['evidence_part']][start:end] != impact['evidence']:
-            raise ValueError('Evidence no longer matches input')
-    reasons = review_reasons(article, result)
+    if result is None:
+        result = {'summary': None, 'context_status': None, 'impacts': [],
+                  'source_coverage': source_coverage(article, parts)}
+    else:
+        text = json.dumps(article_payload(article, parts), ensure_ascii=False)
+        expected_job = identifier([version, source_identity, text, [image.get('object_key') for image in article.get('images', [])]])
+        if expected_job != job:
+            raise ValueError('Extraction input revision mismatch')
+        for impact in result['impacts']:
+            start, end = impact['evidence_ref']['char_span']
+            if parts[impact['evidence_part']][start:end] != impact['evidence']:
+                raise ValueError('Evidence no longer matches input')
     mapped = [{**impact, 'asset_id': assets.get(impact['asset_mention'].strip().casefold())}
               for impact in result['impacts']]
-    source = {key: article.get(key) for key in (*SOURCE_KEYS, 'source_name', 'object_key', 'source_url',
-                                                'publisher', 'author', 'content_date', 'published_at')}
-    sections = [{'section_id': key, 'text': text} for key, text in parts.items()]
-    images = article.get('images', [])
-    input_revision = identifier({'source': source, 'sections': sections, 'images': images})
-    detail = {'schema_version': 1, 'source': source, 'sections': sections, 'images': images,
-              'reconstructed_sections': [], 'source_coverage': result['source_coverage'],
-              'extraction_version': version, 'summary': result['summary'], 'context_status': result['context_status'],
-              'impacts': mapped}
-    revision = identifier(detail)
-    prefix = f"content/{article['source_type']}/{identifier(article['source_record_key'])}"
-    detail_key = f'{prefix}/details/{revision}.json.gz'
-    result_key = f'{prefix}/extractions/{input_revision}/{version}/{identifier(result)}.json.gz'
     with connection.cursor() as cursor:
-        verify_source(cursor, s3, article, checked)
-        archive_json(s3, detail_key, detail)
-        archive_json(s3, result_key, result)
         cursor.execute('SELECT detail_revision FROM dwd_content_item WHERE source_type=%s AND source_record_key=%s',
                        (article['source_type'], article['source_record_key']))
         old = cursor.fetchone()
+        if job is None and old is not None:
+            return None
+        source_key = verify_source(cursor, s3, article, checked)
+        source = {key: article.get(key) for key in (*SOURCE_KEYS, 'source_name', 'object_key', 'source_url',
+                                                    'publisher', 'author', 'content_date', 'published_at')}
+        source['object_key'] = source_key
+        sections = [{'section_id': key, 'text': text} for key, text in parts.items()]
+        images = article.get('images', [])
+        detail = {'schema_version': 1, 'source': source, 'sections': sections, 'images': images,
+                  'reconstructed_sections': [], 'source_coverage': result['source_coverage'],
+                  'extraction_version': version, 'summary': result['summary'], 'context_status': result['context_status'],
+                  'impacts': mapped}
+        for field in ('extraction_method', 'summary_kind'):
+            if field in result:
+                detail[field] = result[field]
+        revision = identifier(detail)
+        prefix = f"content/{article['source_type']}/{identifier(article['source_record_key'])}"
+        detail_key = f'{prefix}/details/{revision}.json.gz'
+        archive_json(s3, detail_key, detail)
         publisher = publisher_id(cursor, article['source_type'], article.get('publisher'))
         author = publisher_id(cursor, article['source_type'], article.get('author'))
         has_image = any(key.startswith('image:') for key in parts)
         has_body = bool(parts.get('body') or parts.get('quoted_post'))
-        coverage = 'text_and_image' if has_body and has_image else 'image_only' if has_image else 'text'
+        coverage = ('text_and_image' if has_body and has_image else 'image_only' if has_image else
+                    'text' if has_body else 'link_only' if article.get('source_url') else 'metadata_only')
         cursor.execute('''INSERT INTO dwd_content_item (source_type,source_record_key,source_file_id,source_locator,
             publisher_id,author_id,source_url,title,source_coverage,detail_object_key,detail_revision,content_date,
             published_at,summary,context_status,extraction_version) VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
@@ -188,14 +203,19 @@ def publish(connection, s3, article, job, version, result, assets, checked):
                 cursor.executemany(f'INSERT INTO dwd_content_asset_impact ({columns}) VALUES ({placeholders})',
                     [(content_id, impact['asset_id'], article['content_date'], *(impact.get(k) for k in IMPACT_FIELDS),
                       json.dumps(impact['evidence_ref'], ensure_ascii=False)) for impact in mapped])
-        cursor.execute('''INSERT INTO content_extraction_run (job_key,content_id,input_revision,extraction_version,result_object_key,status,review_reasons)
-            VALUES (%s,%s,%s,%s,%s,%s,%s) AS incoming ON DUPLICATE KEY UPDATE
-            status=incoming.status,review_reasons=incoming.review_reasons''',
-            (job, content_id, input_revision, version, result_key, 'needs_review' if reasons else 'validated', json.dumps(reasons)))
+        if job is not None:
+            input_revision = identifier({'source': source, 'sections': sections, 'images': images})
+            result_key = f'{prefix}/extractions/{input_revision}/{version}/{identifier(result)}.json.gz'
+            archive_json(s3, result_key, result)
+            reasons = review_reasons(article, result)
+            cursor.execute('''INSERT INTO content_extraction_run (job_key,content_id,input_revision,extraction_version,result_object_key,status,review_reasons)
+                VALUES (%s,%s,%s,%s,%s,%s,%s) AS incoming ON DUPLICATE KEY UPDATE
+                status=incoming.status,review_reasons=incoming.review_reasons''',
+                (job, content_id, input_revision, version, result_key, 'needs_review' if reasons else 'validated', json.dumps(reasons)))
         cursor.execute('''INSERT INTO content_index_pending (content_id,detail_revision) VALUES (%s,%s)
             AS incoming ON DUPLICATE KEY UPDATE detail_revision=incoming.detail_revision''', (content_id, revision))
     connection.commit()
-    checked.add(article['source_file_id'])
+    checked[article['source_file_id']] = source_key
     return len(mapped)
 
 
@@ -271,13 +291,16 @@ def index_pending(connection, s3):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', type=Path)
-    parser.add_argument('--state', type=Path, required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument('--state', type=Path, help='SQLite database of validated extraction results')
+    mode.add_argument('--base-only', action='store_true', help='Import missing records from source fields without extraction')
     args = parser.parse_args()
-    if not args.state.is_file():
+    if args.state and not args.state.is_file():
         parser.error('--state must exist')
     s3 = object_store()
     counts = Counter()
-    with mysql_connection() as connection, closing(sqlite3.connect(args.state)) as state:
+    state_context = closing(sqlite3.connect(args.state)) if args.state else nullcontext()
+    with mysql_connection() as connection, state_context as state:
         with connection.cursor() as cursor:
             cursor.execute("SELECT GET_LOCK('guoyuan-content-import',0)")
             if cursor.fetchone()[0] != 1:
@@ -286,12 +309,17 @@ def main():
                 if statement.strip():
                     cursor.execute(statement)
             assets = asset_lookup(cursor)
-        state.execute('CREATE INDEX IF NOT EXISTS extraction_source_lookup ON extraction (source_type,source_record_key,source_file_id,source_locator)')
-        state.commit()
-        checked = set()
+        if state is not None:
+            state.execute('CREATE INDEX IF NOT EXISTS extraction_source_lookup ON extraction (source_type,source_record_key,source_file_id,source_locator)')
+            state.commit()
+        checked = {}
         with args.input.open(encoding='utf-8') as stream:
             for line in stream:
                 article = json.loads(line)
+                if args.base_only:
+                    published = publish(connection, s3, article, None, None, None, assets, checked)
+                    counts['existing' if published is None else 'published'] += 1
+                    continue
                 rows = state.execute('''SELECT job_key,extraction_version,result_json FROM extraction
                     WHERE source_type=? AND source_record_key=? AND source_file_id=? AND source_locator=?
                     AND result_json IS NOT NULL''', tuple(article[key] for key in SOURCE_KEYS)).fetchall()
