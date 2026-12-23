@@ -79,6 +79,22 @@ ENGINE = ReplacingMergeTree(revision)
 PARTITION BY toYYYYMM(trade_date)
 ORDER BY (batch_id, wind_code, measure, trade_date);
 
+-- A native Flink CEP match is evidence for an existing event, never a second alert.
+CREATE TABLE IF NOT EXISTS guoyuan.cep_match
+(
+    batch_id FixedString(64),
+    wind_code LowCardinality(String),
+    measure LowCardinality(String),
+    trade_date Date32,
+    event_id String,
+    event_rule_id LowCardinality(String),
+    shock_date Date32,
+    shock_z Float64,
+    gap UInt8
+)
+ENGINE = ReplacingMergeTree
+ORDER BY (batch_id, wind_code, measure, trade_date, event_rule_id, event_id);
+
 CREATE TABLE IF NOT EXISTS guoyuan.late
 (
     batch_id FixedString(64),

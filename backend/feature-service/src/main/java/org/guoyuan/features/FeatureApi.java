@@ -29,7 +29,7 @@ class FeatureApi {
             "importance", Set.of("batchId", "asOf"),
             "history", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before"),
             "groups", Set.of("batchId", "votes", "tradeDate", "limit", "before"),
-            "events", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before"),
+            "events", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before", "eventType"),
             "alerts", Set.of("batchId", "assetId", "windCode", "measure", "limit", "before"));
 
     private final int port;
@@ -113,12 +113,13 @@ class FeatureApi {
                     @RequestParam(required = false) String windCode, @RequestParam(required = false) String measure,
                     @RequestParam(required = false) LocalDate tradeDate,
                     @RequestParam(required = false) LocalDate before,
+                    @RequestParam(defaultValue = "") String eventType,
                     @RequestParam(defaultValue = "20") int limit) {
         var market = directory.current(batchId);
         String code = assetId == null && windCode == null && measure == null ? ""
                 : market.resolve(assetId, windCode, measure).code();
         var page = page(tradeDate, before, limit, 100);
-        return rows(stream.events(batchId, code, page.limit, page.before), market, tradeDate);
+        return rows(stream.events(batchId, code, eventType, page.limit, page.before), market, tradeDate);
     }
 
     @GetMapping("/catalog")

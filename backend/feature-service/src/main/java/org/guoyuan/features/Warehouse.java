@@ -113,22 +113,37 @@ class Warehouse {
 
     // LIMIT counts dates. All assets with events on a returned date travel together,
     // so a date-only cursor cannot lose other events on the last page boundary.
-    List<JsonNode> events(String batch, String asset, int limit, LocalDate before) {
+    List<JsonNode> events(String batch, String asset, int limit, LocalDate before, String eventType) {
         range(batch, limit, before);
-        if (!asset.matches("[A-Za-z0-9._-]{0,48}") || limit > 100)
+        if (!asset.matches("[A-Za-z0-9._-]{0,48}") || limit > 100
+                || !List.of("", "macd_bullish", "macd_bearish", "shock_up", "shock_down",
+                            "regime_switch", "shock_then_switch").contains(eventType))
             throw new IllegalArgumentException("Invalid event request");
         return query("""
-            SELECT batch_id, trade_date, wind_code, display_name, measure, state_name, model_version,
-                   feature_version, indicator_version, event_version, event_rule_id, event_id, event_types,
-                   anomaly_z_20, previous_state_name, switch_start, cep_start, cep_start_z,
-                   event_z, event_confirm, event_horizon, macd_dif, macd_dea, source_file_id, source_line,
-                   simulated, source_available_at, available_at, sample_count, window_status
-            FROM guoyuan.daily FINAL
-            WHERE batch_id = {batch:String} AND trade_date < {before:Date32}
-              AND ({asset:String} = '' OR wind_code = {asset:String}) AND notEmpty(event_types)
-            QUALIFY dense_rank() OVER (ORDER BY trade_date DESC) <= {size:UInt32}
-            ORDER BY trade_date DESC, wind_code, measure
-            """, Map.of("batch", batch, "asset", asset, "size", Integer.toString(limit), "before", before.toString()));
+            SELECT d.*,
+                   if(has(d.event_types, 'shock_then_switch'),
+                      toBool(m.gap > 0 AND m.gap <= d.event_horizon AND m.shock_date = d.cep_start
+                             AND abs(m.shock_z - d.cep_start_z) < 1e-9), NULL) AS cep_verified,
+                   nullIf(m.gap, 0) AS cep_gap
+            FROM (
+                SELECT batch_id, trade_date, wind_code, display_name, measure, state_name, model_version,
+                       feature_version, indicator_version, event_version, event_rule_id, event_id, event_types,
+                       anomaly_z_20, previous_state_name, switch_start, cep_start, cep_start_z,
+                       event_z, event_confirm, event_horizon, macd_dif, macd_dea, source_file_id, source_line,
+                       simulated, source_available_at, available_at, sample_count, window_status
+                FROM guoyuan.daily FINAL
+                WHERE batch_id = {batch:String} AND trade_date < {before:Date32}
+                  AND ({asset:String} = '' OR wind_code = {asset:String}) AND notEmpty(event_types)
+                  AND ({kind:String} = '' OR has(event_types, {kind:String}))
+                QUALIFY dense_rank() OVER (ORDER BY trade_date DESC) <= {size:UInt32}
+            ) d
+            LEFT ANY JOIN (
+                SELECT event_id AS match_id, event_rule_id AS match_rule, shock_date, shock_z, gap
+                FROM guoyuan.cep_match FINAL WHERE batch_id = {batch:String}
+            ) m ON d.event_id = m.match_id AND d.event_rule_id = m.match_rule
+            ORDER BY d.trade_date DESC, d.wind_code, d.measure
+            """, Map.of("batch", batch, "asset", asset, "kind", eventType,
+                       "size", Integer.toString(limit), "before", before.toString()));
     }
 
     List<JsonNode> history(String batch, String asset, String measure, int limit, LocalDate before) {

@@ -10,6 +10,7 @@ type Signal = {
   eventVersion: string; eventRuleId: string; eventZ: number; eventHorizon: number; eventConfirm: number
   anomalyZ20: number | null; previousStateName: string | null; stateName: string | null
   switchStart: string | null; cepStart: string | null; cepStartZ: number | null
+  cepVerified: boolean | null; cepGap: number | null
   sourceLine: number; sourceFileId: string; macdDif: number | null; macdDea: number | null
 }
 type RiskHistory = {
@@ -30,6 +31,9 @@ function SignalDetail({ item }: { item: Signal }) {
       <p>当日变化相对于前 20 期的标准分数为 {fmt(item.anomalyZ20)}，阈值 ±{item.eventZ}。</p>}
     {item.switchStart && <p>{item.previousStateName} → {item.stateName} · 从 {item.switchStart} 起连续 {item.eventConfirm} 期确认。</p>}
     {item.cepStart && <p>{item.cepStart} 出现异常（{fmt(item.cepStartZ)}σ），随后 {item.eventHorizon} 期内确认状态切换。</p>}
+    {item.cepStart && <p className="fh-evidence">{item.cepVerified
+      ? 'Flink CEP 已核对 · 间隔 ' + item.cepGap + ' 个有效观测'
+      : 'Flink CEP 尚未核对，请检查回放进度或匹配记录。'}</p>}
     <p>{item.windCode} · 源行 {item.sourceLine} · {item.eventVersion}</p>
     <p>规则 {item.eventRuleId}</p><p>事件 {item.eventId}</p>
   </details>
@@ -43,21 +47,22 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
   const params = { batchId: selected.batchId, windCode: selected.windCode, measure: selected.measure }
   const query = new URLSearchParams({ batchId: params.batchId, before, limit: '20' })
   if (scope === 'asset') query.set('windCode', params.windCode)
+  if (filter) query.set('eventType', filter)
   const signals = useQuery<Signal[]>(read, 'events?' + query, selected.writtenAt)
   const risks = useQuery<RiskHistory>(read, 'alerts?' + new URLSearchParams({ ...params,
     before: dateAfter(selected.tradeDate), limit: '5' }), selected.writtenAt)
-  const list = signals.data?.filter(item => !filter || item.eventTypes.includes(filter)) ?? []
+  const list = signals.data ?? []
   const days = new Set(signals.data?.map(item => item.tradeDate)).size
   return <>
     <div className="fh-line">
       <div className="fh-pick">{[['asset', '本资产'], ['batch', '全市场']].map(([key, label]) =>
         <button key={key} aria-pressed={scope === key} onClick={() => { setScope(key); setPages([]) }}>{label}</button>)}</div>
-      <select aria-label="按本页事件筛选" value={filter} onChange={e => setFilter(e.target.value)}>
-        <option value="">本页全部事件</option>
+      <select aria-label="按事件类型筛选" value={filter} onChange={e => { setFilter(e.target.value); setPages([]) }}>
+        <option value="">全部事件</option>
         {Object.entries(names).map(([key, title]) => <option key={key} value={key}>{title}</option>)}
       </select>
     </div>
-    <p className="fh-note">截至 {selected.tradeDate} · 每页最多 20 个事件日。展开查看触发依据与版本。</p>
+    <p className="fh-note">截至 {selected.tradeDate} · 先筛选全期事件，再按每页最多 20 个事件日展示。展开查看触发依据与版本。</p>
     {signals.error ? <p className="fh-placeholder">事件查询失败 <button onClick={signals.reload}>重试</button></p> :
       !signals.data ? <p className="fh-placeholder">正在查询事件…</p> :
       <div className="fh-signals">

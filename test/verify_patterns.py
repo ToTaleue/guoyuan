@@ -99,6 +99,13 @@ def verify(project, directory):
     for col in ("event_rule_id", "event_z", "event_confirm", "event_horizon"):
         require(len(source[col].unique()) == 1, f"Inconsistent {col}")
     params = [source[col][0].as_py() for col in ("event_z", "event_confirm", "event_horizon")]
+    evidence = query(project, """
+        SELECT event_id, event_rule_id, wind_code, trade_date, shock_date, shock_z, gap
+        FROM guoyuan.cep_match FINAL
+    """).to_pylist()
+    native = {row["event_id"]: row for row in evidence}
+    require(len(native) == len(evidence), "Duplicate CEP evidence")
+    rule = source["event_rule_id"][0].as_py()
     ids, counts = set(), Counter()
     start = 0
     for code, size in sorted(Counter(market["wind_code"].to_pylist()).items()):
@@ -135,13 +142,20 @@ def verify(project, directory):
                     flags.append("shock_then_switch")
                     require(row["cep_start"] == dates[shock], "Wrong CEP start")
                     same("CEP score", row["cep_start_z"], z[shock], absolute=1e-8)
+                    match = native.pop(row["event_id"], None)
+                    require(match and match["event_rule_id"] == rule and match["wind_code"] == code,
+                            f"Missing CEP evidence {code} {dates[i]}")
+                    require(match["trade_date"] == dates[i] and match["shock_date"] == dates[shock]
+                            and match["gap"] == i - shock, "Wrong native CEP interval")
+                    same("Native CEP shock", match["shock_z"], z[shock], absolute=1e-8)
             require(row["event_types"] == flags, f"Incorrect flags {code} {dates[i]} {flags}")
             require(bool(row["event_id"]) == bool(flags), "Missing or extra event identity")
             if flags:
                 require(row["event_id"] not in ids, "Duplicate event identity")
                 ids.add(row["event_id"])
             counts.update(flags)
-    return dict(rows=len(market), event_rows=len(ids), **counts, mismatches=0)
+    require(not native, "Extra native CEP evidence")
+    return dict(rows=len(market), event_rows=len(ids), native_cep=len(evidence), **counts, mismatches=0)
 
 
 if __name__ == "__main__":

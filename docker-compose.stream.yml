@@ -143,6 +143,7 @@ services:
       test:
         - CMD-SHELL
         - >-
+          clickhouse-client -q 'SELECT gap FROM guoyuan.cep_match LIMIT 0' &&
           clickhouse-client -q 'SELECT indicator_version, event_types, feature_contributions FROM guoyuan.daily LIMIT 0'
           && clickhouse-client -q 'SELECT group_version, liquidity_20 FROM guoyuan.market_group LIMIT 0'
           && clickhouse-client -q 'SHOW CREATE USER stream_reader' >/dev/null

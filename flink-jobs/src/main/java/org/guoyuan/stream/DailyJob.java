@@ -23,6 +23,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 public final class DailyJob {
     static final String TOPIC = "guoyuan.market.replay.v1";
     static final OutputTag<String> RISK = new OutputTag<>("risk-factors", TypeInformation.of(String.class));
+    static final OutputTag<RegimeCep.Signal> SIGNALS =
+            new OutputTag<>("regime-primitives", TypeInformation.of(RegimeCep.Signal.class));
     static final OutputTag<Observation> LATE = new OutputTag<>("after-close", TypeInformation.of(Observation.class));
 
     static class Decoder implements KafkaRecordDeserializationSchema<Observation> {
@@ -77,6 +79,9 @@ public final class DailyJob {
         var features = closed.keyBy(Observation::key).process(new Rolling())
                 .name("20 changes + frozen model").uid("features-v1");
         features.sinkTo(new ClickHouseSink("daily")).name("DWS daily").uid("write-daily-v1");
+        var rules = PatternState.Rules.from(System.getenv());
+        RegimeCep.matches(features.getSideOutput(SIGNALS), rules.horizon())
+                .sinkTo(new ClickHouseSink("cep_match")).name("CEP evidence").uid("write-cep-v1");
         closed.filter(MarketGroups::accepts).uid("market-group-input-v1")
                 .keyBy(o -> o.batch_id)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))

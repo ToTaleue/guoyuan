@@ -7,6 +7,8 @@
   clickhouse-client --multiquery <<SQL
 CREATE USER IF NOT EXISTS stream_writer IDENTIFIED WITH sha256_hash BY '$writer';
 CREATE USER IF NOT EXISTS stream_reader IDENTIFIED WITH sha256_hash BY '$reader';
+GRANT INSERT ON guoyuan.cep_match TO stream_writer;
+GRANT SELECT ON guoyuan.cep_match TO stream_reader;
 GRANT INSERT ON guoyuan.daily TO stream_writer;
 GRANT INSERT ON guoyuan.late TO stream_writer;
 GRANT INSERT ON guoyuan.market_group TO stream_writer;

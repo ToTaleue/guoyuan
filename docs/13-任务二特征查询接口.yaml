@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 国元多资产市场特征查询
-  version: 1.1.0
+  version: 1.2.0
   description: |
     通过已有网关使用登录令牌。响应 JSON 属性名采用 camelCase。特征键、事件类型及版本号保留原标识。
     先调用 latest 读取 batchId、assetId、windCode 和 measure。资产 ID 始终使用字符串。
@@ -109,6 +109,10 @@ paths:
         - {$ref: '#/components/parameters/Date'}
         - {$ref: '#/components/parameters/Before'}
         - {$ref: '#/components/parameters/EventLimit'}
+        - name: eventType
+          in: query
+          description: 指定单个事件类型，在按日期分页前筛选
+          schema: {type: string, enum: [macd_bullish, macd_bearish, shock_up, shock_down, regime_switch, shock_then_switch]}
       responses:
         '200':
           description: 技术交叉、异常、状态切换和复合事件
@@ -424,6 +428,8 @@ components:
             macdDea: {$ref: '#/components/schemas/Scalar'}
             switchStart: {type: [string, 'null'], format: date}
             cepStart: {type: [string, 'null'], format: date}
+            cepVerified: {type: [boolean, 'null'], description: 复合事件与原生 Flink CEP 证据是否一致，其他事件为空}
+            cepGap: {type: [integer, 'null'], minimum: 1, maximum: 60, description: 原生匹配间隔的有效观测数}
             previousStateName: {type: [string, 'null']}
     Importance:
       type: object

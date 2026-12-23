@@ -93,6 +93,10 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
         if (pattern == null) pattern = new PatternState();
         pattern.update(row, changes, rules);
         patterns.update(pattern);
+        // Include invalid post-training observations so no CEP match can span a gap in quality.
+        if (value.simulated || (trainingEnd != null && value.trade_date.compareTo(trainingEnd) > 0)) {
+            ctx.output(DailyJob.SIGNALS, RegimeCep.Signal.from(row, rules));
+        }
         out.collect(Observation.JSON.writeValueAsString(row));
         if (window.size() == 21) window.remove(0);
         history.update(window);

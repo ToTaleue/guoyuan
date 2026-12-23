@@ -8,6 +8,9 @@ x-replay-mount: &replay-mount
 
 services:
   prepare:
+    # Avoid hashing and loading the same large read-only package twice at peak startup.
+    depends_on:
+      import-history: {condition: service_completed_successfully}
     image: guoyuan-prepare:${COMPOSE_PROJECT_NAME}
     build:
       context: .

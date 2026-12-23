@@ -18,7 +18,7 @@ final class ClickHouseSink implements Sink<String> {
     private final String table;
 
     ClickHouseSink(String table) {
-        Observation.require(java.util.Set.of("daily", "late", "market_group").contains(table), "Unexpected table");
+        Observation.require(java.util.Set.of("daily", "late", "market_group", "cep_match").contains(table), "Unexpected table");
         this.table = table;
     }
 

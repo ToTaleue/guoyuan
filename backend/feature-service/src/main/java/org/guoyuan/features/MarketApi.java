@@ -60,9 +60,10 @@ class MarketApi {
 
     @GetMapping("/events")
     List<JsonNode> events(@RequestParam String batch, @RequestParam(defaultValue = "") String asset,
+                          @RequestParam(defaultValue = "") String eventType,
                           @RequestParam(defaultValue = "20") int limit,
                           @RequestParam(defaultValue = "2299-12-31") LocalDate before) {
-        return db.events(batch, asset, limit, before);
+        return db.events(batch, asset, limit, before, eventType);
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

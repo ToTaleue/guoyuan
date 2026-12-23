@@ -58,7 +58,8 @@ class WarehouseTest {
         assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "yield", 601, before));
         assertThrows(IllegalArgumentException.class, () -> db.groups("not-batch", 20, before, false));
         assertThrows(IllegalArgumentException.class, () -> db.groups(batch, 0, before, true));
-        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "X' OR 1", 1, before));
-        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 101, before));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "X' OR 1", 1, before, ""));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 10, before, "unknown"));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 101, before, ""));
     }
 }

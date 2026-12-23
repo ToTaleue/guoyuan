@@ -214,6 +214,15 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         check(feature("events", {**scope, "tradeDate": days[0]}) == first, "Event date mismatch")
         check(all(r["assetId"] == assets[r["windCode"]]["assetId"] for r in events), "Event ID mismatch")
     feature("events", {"batchId": market, "limit": 101}, status=400)
+    feature("events", {"batchId": market, "eventType": "unknown"}, status=400)
+    compound = feature("events", {"batchId": market, "eventType": "shock_then_switch", "limit": 10})
+    for row in compound:
+        check("shock_then_switch" in row["eventTypes"] and row["cepVerified"] is True, "Unverified CEP")
+        check(0 < row["cepGap"] <= row["eventHorizon"] and row["cepStart"] < row["tradeDate"], "Bad gap")
+    if len({row["tradeDate"] for row in compound}) == 10:
+        earlier = feature("events", {"batchId": market, "eventType": "shock_then_switch",
+                                     "limit": 1, "before": compound[-1]["tradeDate"]})
+        check(all(row["tradeDate"] < compound[-1]["tradeDate"] for row in earlier), "CEP page overlap")
     feature("groups", {"batchId": "invalid"}, status=400)
     risk = feature("alerts", params)
     check(risk["status"]["consuming"], "Alert consumer offline")
@@ -238,6 +247,7 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         "rows": sum(int(r["observations"]) for r in stream),
         "catalog": len(catalog),
         "importance_fields": len(ranking),
+        "cep_page_verified": len(compound),
         "versions": len(versions),
         "source": latest["source"],
         "unauthenticated": 401,
