@@ -2,17 +2,15 @@
 
 import math
 from collections import deque
-from datetime import date
-from decimal import Decimal
 
 import numpy as np
 
-from .inputs import check, csv_rows, is_digest
+from . import inputs
 
 VERSION = "guoyuan-daily-v1"
+TURNOVER = inputs.TURNOVER
 EQUITIES = ("000300.SH", "000905.SH", "000852.SH", "399006.SZ")
 BONDS = ("S0059744", "S0059747", "S0059749", "S0059752")
-TURNOVER = "commodity_futures_turnover"
 
 
 def sample_std(values):
@@ -194,36 +192,8 @@ def equity_group(series):
         }
 
 
-def liquidity(indicators):
-    """The one identified turnover series is descriptive only, never a predictor."""
-    catalog = [r for r in csv_rows(indicators / "indicator_catalog.csv") if r["indicator_code"] == TURNOVER]
-    check(
-        len(catalog) == 1 and catalog[0]["unit"] == "万亿元" and catalog[0]["frequency"] == "daily",
-        "Expected daily commodity turnover in trillions of yuan",
-    )
-    observations = {}
-    for row in csv_rows(indicators / "indicator_observations.csv"):
-        if row["indicator_code"] != TURNOVER:
-            continue
-        day, amount = date.fromisoformat(row["observation_date"]), Decimal(row["value"])
-        check(
-            day not in observations
-            and amount.is_finite()
-            and amount >= 0
-            and is_digest(row["source_file_id"]),
-            f"Invalid or duplicate turnover {day}",
-        )
-        observations[day] = (amount, row)
-    audit = [r for r in csv_rows(indicators / "indicator_quality.csv") if r["indicator_code"] == TURNOVER]
-    check(
-        len(audit) == 1
-        and observations
-        and len(observations) == int(audit[0]["accepted"])
-        and not int(audit[0]["conflict"])
-        and not int(audit[0]["rejected"])
-        and all(r["source_file_id"] == audit[0]["source_file_id"] for _, r in observations.values()),
-        "Missing or inconsistent commodity turnover series",
-    )
+def liquidity(indicators, *, warehouse=None):
+    observations = inputs.turnover_observations(indicators, warehouse=warehouse)
     prior = deque(maxlen=20)
     for day, (amount, row) in sorted(observations.items()):
         base = math.fsum(prior) / 20 if len(prior) == 20 else None

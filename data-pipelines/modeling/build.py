@@ -8,17 +8,22 @@
 import argparse
 import csv
 import json
+import sys
 from datetime import date
 from pathlib import Path
 
 from regime.batch import build, dws_groups
 from regime.features import daily
-from regime.inputs import audited_csv, dwd_export, staged_batch
+from regime.inputs import audited_csv, dwd_export, packaged_market, staged_batch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ingest.warehouse import Warehouse
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     choice = parser.add_mutually_exclusive_group(required=True)
+    choice.add_argument("--warehouse", type=Path, help="History package directory containing manifest.json")
     choice.add_argument("--batch-dir", type=Path, help="market_daily v1 directory with manifest.json")
     choice.add_argument(
         "--cleaned-dir", type=Path, help="Directory containing dim_asset.csv and market/market_quality.csv"
@@ -40,21 +45,27 @@ def main():
     parser.add_argument("--rules", type=Path, help="JSON overrides for historical alert candidates")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.warehouse and args.indicators:
+        parser.error("--warehouse already includes indicator observations")
     if bool(args.cleaned_dir) != bool(args.market_dir):
         parser.error("--cleaned-dir and --market-dir must be provided together")
     if bool(args.dwd_file) != bool(args.asset_dictionary):
         parser.error("--dwd-file and --asset-dictionary must be provided together")
-    if args.dws_file:
-        groups, source = dws_groups(args.dws_file), "dws_asset_daily"
-    else:
-        if args.batch_dir:
-            inputs, source = staged_batch(args.batch_dir), "market_daily_v1"
-        elif args.cleaned_dir:
-            inputs, source = audited_csv(args.cleaned_dir, args.market_dir), "audited_csv"
-        else:
-            inputs, source = dwd_export(args.dwd_file, args.asset_dictionary), "dwd_asset_daily"
-        groups = (list(daily(series)) for series in inputs)
+    warehouse = None
     try:
+        if args.dws_file:
+            groups, source = dws_groups(args.dws_file), "dws_asset_daily"
+        else:
+            if args.warehouse:
+                warehouse = Warehouse(args.warehouse)
+                inputs, source = packaged_market(warehouse), "warehouse"
+            elif args.batch_dir:
+                inputs, source = staged_batch(args.batch_dir), "market_daily_v1"
+            elif args.cleaned_dir:
+                inputs, source = audited_csv(args.cleaned_dir, args.market_dir), "audited_csv"
+            else:
+                inputs, source = dwd_export(args.dwd_file, args.asset_dictionary), "dwd_asset_daily"
+            groups = (list(daily(series)) for series in inputs)
         settings = {}
         for key, path in (("options", args.rules), ("frozen", args.models)):
             if path is not None:
@@ -65,6 +76,7 @@ def main():
             groups,
             args.output,
             source=source,
+            warehouse=warehouse,
             indicators=args.indicators,
             train_end=args.train_end,
             validation_end=args.validation_end,

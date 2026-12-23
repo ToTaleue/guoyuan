@@ -350,6 +350,14 @@ class InputTest(unittest.TestCase):
         self.assertEqual(report["cn_equity"]["rule_comparison"]["test"]["compared"], 35)
         self.assertEqual(pq.read_metadata(first / "dws_asset_daily.parquet").num_rows, 1000)
         self.assertEqual(pq.read_metadata(first / "ads_market_regime.parquet").num_rows, 350)
+        for name in ("ads_market_regime.parquet", "ads_alert_candidate.parquet"):
+            output = pq.read_table(first / name)
+            self.assertTrue({"measure", "source_available_at", "available_at", "sample_count", "window_status"}
+                            <= set(output.column_names))
+            self.assertEqual(output["available_at"].null_count, len(output))
+            self.assertEqual(output["source_available_at"].null_count, len(output))
+            self.assertTrue(all(v == "ok" for v in output["window_status"].to_pylist()))
+            self.assertTrue(all(n == 20 for n in output["sample_count"].to_pylist()))
         self.assertEqual(pq.read_metadata(first / "ads_cn_equity_regime.parquet").num_rows, 70)
         frozen = json.loads((first / "models.json").read_text(encoding="utf-8"))
         self.assertEqual(

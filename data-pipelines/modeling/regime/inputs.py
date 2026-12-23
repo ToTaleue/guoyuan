@@ -3,6 +3,7 @@
 import csv
 import hashlib
 import json
+import os
 import re
 from collections import defaultdict
 from dataclasses import dataclass
@@ -11,6 +12,18 @@ from decimal import Decimal
 from pathlib import Path
 
 import pyarrow.parquet as pq
+
+
+def artifact_path(path):
+    """Normalize Windows I/O paths before appending staging names and 64-digit model IDs."""
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith(("\\\\?\\", "\\\\.\\")):
+        return Path(absolute)
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
 
 
 def sha256(path):
@@ -123,6 +136,32 @@ def staged_batch(directory):
     check(not grouped, "Unlisted asset in batch")
 
 
+def packaged_market(warehouse):
+    """Preserve the package batch and audit notes without re-cleaning the ODS."""
+    table, catalog = warehouse.market()
+    marks = defaultdict(list)
+    for flag in csv_rows(warehouse.audit("dwd_asset_daily", "market_quality.csv")):
+        if flag["action"] != "exclude":
+            marks[flag["wind_code"], int(flag["source_line"])].append(flag)
+    grouped = defaultdict(list)
+    for batch in table.to_batches(max_chunksize=8192):
+        for row in batch.to_pylist():
+            code = row["wind_code"]
+            flags = marks.pop((code, row["source_line"]), [])
+            for flag in flags:
+                check(
+                    flag["action"] in {"keep", "review"}
+                    and flag["date"] == row["trade_date"].isoformat()
+                    and Decimal(flag["value"]) == row["value"],
+                    f"{code}: inconsistent market audit",
+                )
+            row["audit"] = "|".join(f"{f['action']}:{f['reason']}" for f in flags)
+            grouped[code].append(row)
+    check(not marks, "Unmatched market audit entries")
+    for code, item in catalog.items():
+        yield Series(code, None, item["measure"], item["unit"], grouped.pop(code))
+
+
 def dwd_export(parquet, dictionary):
     """Resolved dwd_asset_daily snapshot, joined by dim_asset.asset_id."""
     catalog, codes = {}, set()
@@ -225,3 +264,54 @@ def audited_csv(cleaned, market):
         )
         yield Series(code, None, measure, item["unit"], rows)
     check(not flags, "Audit contains an unknown asset")
+
+
+TURNOVER = "commodity_futures_turnover"
+
+
+def turnover_observations(indicators, *, warehouse=None):
+    """The one identified turnover series is descriptive only, never a predictor."""
+    if warehouse is None:
+        dictionary = indicators / "indicator_catalog.csv"
+        quality = indicators / "indicator_quality.csv"
+        rows = csv_rows(indicators / "indicator_observations.csv")
+    else:
+        dataset = "dwd_indicator_value"
+        dictionary = warehouse.path(dataset, "dictionary")
+        quality = warehouse.audit(dataset, "indicator_quality.csv")
+        rows = pq.read_table(
+            warehouse.path(dataset, "facts"), filters=[("indicator_code", "=", TURNOVER)]
+        ).to_pylist()
+    catalog = [r for r in csv_rows(dictionary) if r["indicator_code"] == TURNOVER]
+    check(
+        len(catalog) == 1 and catalog[0]["unit"] == "万亿元" and catalog[0]["frequency"] == "daily",
+        "Expected daily commodity turnover in trillions of yuan",
+    )
+    observations = {}
+    for row in rows:
+        if row["indicator_code"] != TURNOVER:
+            continue
+        day, amount = row["observation_date"], Decimal(row["value"])
+        if isinstance(day, str):
+            day = date.fromisoformat(day)
+        check(
+            day not in observations
+            and amount.is_finite()
+            and amount >= 0
+            and amount < 10**18
+            and amount.as_tuple().exponent >= -20
+            and is_digest(row["source_file_id"]),
+            f"Invalid or duplicate turnover {day}",
+        )
+        observations[day] = (amount, row)
+    audit = [r for r in csv_rows(quality) if r["indicator_code"] == TURNOVER]
+    check(
+        len(audit) == 1
+        and observations
+        and len(observations) == int(audit[0]["accepted"])
+        and not int(audit[0]["conflict"])
+        and not int(audit[0]["rejected"])
+        and all(r["source_file_id"] == audit[0]["source_file_id"] for _, r in observations.values()),
+        "Missing or inconsistent commodity turnover series",
+    )
+    return observations

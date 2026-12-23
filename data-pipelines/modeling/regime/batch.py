@@ -2,20 +2,20 @@
 
 import json
 import math
+import shutil
+import uuid
 from collections import Counter
 from contextlib import ExitStack
 from datetime import date
 from itertools import groupby
 from operator import itemgetter
-from pathlib import Path
-from tempfile import TemporaryDirectory
 
 import pyarrow as pa
 import pyarrow.parquet as pq
 
 from . import features
 from .alerts import metrics, replay, rules, totals
-from .inputs import check, sha256, validate_observation
+from .inputs import artifact_path, check, sha256, validate_observation
 from .model import PRICE, TRAIN_START, YIELD, fit
 
 TEXT, NUMBER, DAY = pa.string(), pa.float64(), pa.date32()
@@ -54,7 +54,15 @@ DAILY = pa.schema(
         "breakout": pa.int8(),
     }
 )
-PREDICTION = {**KEY, "model_version": TEXT, "split": TEXT}
+PREDICTION = {
+    **KEY,
+    "measure": TEXT,
+    "source_available_at": UTC,
+    "sample_count": pa.uint8(),
+    "window_status": TEXT,
+    "model_version": TEXT,
+    "split": TEXT,
+}
 STATES = pa.schema(
     {
         **PREDICTION,
@@ -229,6 +237,7 @@ def build(
     output,
     *,
     source,
+    warehouse=None,
     indicators=None,
     train_end=date(2023, 12, 31),
     validation_end=date(2024, 12, 31),
@@ -236,6 +245,7 @@ def build(
     frozen=None,
 ):
     check(TRAIN_START <= train_end < validation_end, "Invalid train/validation dates")
+    output = artifact_path(output)
     check(not output.exists(), f"Choose a new output directory: {output}")
     config = rules(options)
     models, reports, group_rows, group_states = {}, {}, {}, {}
@@ -250,9 +260,11 @@ def build(
         "assets": reports,
     }
     output.parent.mkdir(parents=True, exist_ok=True)
-    with TemporaryDirectory(dir=output.parent) as scratch:
-        directory = Path(scratch) / "results"
-        directory.mkdir()
+    # Windows keeps a TemporaryDirectory's private ACL after rename. Inherit the
+    # output parent's permissions so a later Docker bind mount can read the files.
+    directory = output.with_name(".building-" + uuid.uuid4().hex)
+    directory.mkdir()
+    try:
         with ExitStack() as stack:
 
             def writer(name, schema):
@@ -318,10 +330,19 @@ def build(
             comparisons, report["cn_equity"] = compare_equities(group, group_states, validation_end)
             write_group(directory, "dws_cn_equity.parquet", EQUITY, group)
             write_group(directory, "ads_cn_equity_regime.parquet", COMPARISON, comparisons)
-        if indicators is not None:
+        if warehouse is not None:
+            report["package_id"] = warehouse.package_id
+            report["indicator_observations_sha256"] = warehouse.datasets["dwd_indicator_value"]["facts"][
+                "sha256"
+            ]
+        elif indicators is not None:
             report["indicator_observations_sha256"] = sha256(indicators / "indicator_observations.csv")
+        if indicators is not None or warehouse is not None:
             write_group(
-                directory, "dws_commodity_liquidity.parquet", LIQUIDITY, features.liquidity(indicators)
+                directory,
+                "dws_commodity_liquidity.parquet",
+                LIQUIDITY,
+                features.liquidity(indicators, warehouse=warehouse),
             )
         report["totals"] = {s: totals([r[s] for r in reports.values() if s in r]) for s in SPLITS}
         report["model_count"] = len(models)
@@ -337,4 +358,7 @@ def build(
             {"schema_version": 1, "feature_version": features.VERSION, "files": files},
         )
         directory.rename(output)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
     return report

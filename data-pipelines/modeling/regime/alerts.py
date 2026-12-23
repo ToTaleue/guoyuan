@@ -69,7 +69,10 @@ def replay(rows, model, config, train_end, validation_end):
         state, day = prediction["state"], row["trade_date"]
         run = run + 1 if previous and previous["state"] == state else 1
         if day > train_end:
-            keys = ("wind_code", "asset_id", "trade_date", "batch_id", "feature_version", "available_at")
+            keys = (
+                "wind_code", "asset_id", "measure", "trade_date", "batch_id", "feature_version",
+                "source_available_at", "available_at", "sample_count", "window_status",
+            )
             identity = {k: row[k] for k in keys}
             identity.update(
                 model_version=model["model_version"], split="validation" if day <= validation_end else "test"
