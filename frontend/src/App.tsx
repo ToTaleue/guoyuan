@@ -13,10 +13,13 @@ const DatasetCatalog = lazy(() => import('./DatasetCatalog').then(module => ({ d
 const MarketHistory = lazy(() => import('./history/MarketHistory').then(module => ({ default: module.MarketHistory })))
 const LineagePage = lazy(() => import('./LineagePage').then(module => ({ default: module.LineagePage })))
 
+const ContentWorkspace = lazy(() => import('./content/ContentWorkspace'))
+
 const sessionKey = 'guoyuan.auth.session'
 const pages: { path: string; name: string; icon: IconName }[] = [
   { path: '/', name: '主页', icon: 'home' },
   { path: '/history', name: '行情指标', icon: 'chart' },
+  { path: '/content', name: '资讯', icon: 'inbox' },
   { path: '/catalog', name: '数据目录', icon: 'compass' },
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
 ]
@@ -92,6 +95,7 @@ export function App() {
             <Routes>
               <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/content" element={<ContentWorkspace token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/lineage" element={<LineagePage/>}/>
               <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>

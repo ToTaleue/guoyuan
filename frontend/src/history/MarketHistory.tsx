@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
-import { useSearchParams } from 'react-router'
+import { Link, useSearchParams } from 'react-router'
 import { cachedMarket, cachedMarkets, clearMarketCache, loadEarlierMarket, loadMarket, loadMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
 import type { Market, MarketSummary, Point } from './market-data'
@@ -356,6 +356,9 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
       </div>
       <Suspense fallback={<div className="market-panel event-empty" role="status">正在加载经济日历…</div>}>
         <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
+        <div className="market-content-link">
+          <Link to={`/content?${new URLSearchParams({ assetId: selected.assetId, assetName: selected.name, from: calendarDate || last(selected).date, through: calendarDate || last(selected).date })}`} className="source-link">查看{selected.name}当日资讯 <Icon name="arrow" size={14}/></Link>
+        </div>
       </Suspense>
     </>}
   </div>

@@ -136,6 +136,16 @@ def asset_lookup(cursor):
     return {key: next(iter(ids)) for key, ids in names.items() if len(ids) == 1}
 
 
+def save_excerpt(cursor, content_id, revision, sections):
+    excerpt = next((section['text'] for section in sections if section['section_id'] == 'body'), '')
+    excerpt = ' '.join(excerpt.split())
+    if excerpt:
+        excerpt = excerpt[:159] + '…' if len(excerpt) > 160 else excerpt
+        cursor.execute('''INSERT INTO content_source_excerpt (content_id,detail_revision,excerpt)
+            VALUES (%s,%s,%s) AS incoming ON DUPLICATE KEY UPDATE detail_revision=incoming.detail_revision,
+            excerpt=incoming.excerpt''', (content_id, revision, excerpt))
+
+
 def publish(connection, s3, article, job, version, result, assets, checked):
     parts = article_parts(article)
     source_identity = tuple(article[key] for key in SOURCE_KEYS)
@@ -195,6 +205,7 @@ def publish(connection, s3, article, job, version, result, assets, checked):
              coverage, detail_key, revision, article['content_date'], article.get('published_at'), result['summary'],
              result['context_status'], version))
         content_id = cursor.lastrowid
+        save_excerpt(cursor, content_id, revision, sections)
         if old != (revision,):
             cursor.execute('DELETE FROM dwd_content_asset_impact WHERE content_id=%s', (content_id,))
             columns = ','.join(('content_id', 'asset_id', 'content_date', *IMPACT_FIELDS, 'evidence_ref'))
@@ -305,9 +316,10 @@ def main():
             cursor.execute("SELECT GET_LOCK('guoyuan-content-import',0)")
             if cursor.fetchone()[0] != 1:
                 raise RuntimeError('Another content import is running')
-            for statement in (ROOT / 'deploy/init/mysql/002_content.sql').read_text().split(';'):
-                if statement.strip():
-                    cursor.execute(statement)
+            for file in ('002_content.sql', '003_content_preview.sql'):
+                for statement in (ROOT / 'deploy/init/mysql' / file).read_text().split(';'):
+                    if statement.strip():
+                        cursor.execute(statement)
             assets = asset_lookup(cursor)
         if state is not None:
             state.execute('CREATE INDEX IF NOT EXISTS extraction_source_lookup ON extraction (source_type,source_record_key,source_file_id,source_locator)')

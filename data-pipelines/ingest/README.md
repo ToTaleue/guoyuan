@@ -65,3 +65,12 @@ rtk proxy uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQ
 ```
 
 对同一批次重跑复用已成功模型结果和已归档对象，业务主键保持稳定。索引失败保留待同步记录，下一次运行继续同步。按 `content_extraction_run.status` 及 `review_reasons` 查待复核记录。
+
+### 回填资讯列表摘录
+
+新导入资讯会保存列表摘录。已有记录可从版本化详情补齐，回填可重复运行。摘要和详情版本沿用已发布数据。
+
+```sh
+rtk proxy uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --env-file .env -- \
+  python data-pipelines/ingest/backfill_content_excerpts.py
+```

@@ -4,23 +4,19 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
-import java.net.URI;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.TreeMap;
 
-import jakarta.annotation.PreDestroy;
 import org.apache.poi.openxml4j.opc.OPCPackage;
 import org.apache.poi.ss.usermodel.DataFormatter;
 import org.apache.poi.util.XMLHelper;
 import org.apache.poi.xssf.eventusermodel.XSSFReader;
 import org.apache.poi.xssf.eventusermodel.XSSFSheetXMLHandler;
 import org.apache.poi.xssf.usermodel.XSSFComment;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.ContentDisposition;
@@ -39,10 +35,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
 import software.amazon.awssdk.core.exception.SdkException;
-import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 
@@ -54,20 +47,9 @@ class SourceController {
     private final JdbcClient mysql;
     private final S3Client archive;
 
-    SourceController(JdbcClient mysql, @Value("${guoyuan.archive.endpoint}") String endpoint,
-                     @Value("${guoyuan.archive.access-key}") String accessKey,
-                     @Value("${guoyuan.archive.secret-key}") String secretKey) {
+    SourceController(JdbcClient mysql, S3Client archive) {
         this.mysql = mysql;
-        this.archive = S3Client.builder().endpointOverride(URI.create(endpoint)).region(Region.US_EAST_1)
-                .forcePathStyle(true).credentialsProvider(StaticCredentialsProvider.create(
-                        AwsBasicCredentials.create(accessKey, secretKey)))
-                .overrideConfiguration(config -> config.apiCallTimeout(Duration.ofSeconds(30)))
-                .build();
-    }
-
-    @PreDestroy
-    void close() {
-        archive.close();
+        this.archive = archive;
     }
 
     private ArchivedFile find(String sourceId) {
@@ -81,7 +63,7 @@ class SourceController {
     }
 
     private InputStream open(ArchivedFile file) {
-        return archive.getObject(GetObjectRequest.builder().bucket("guoyuan-ods").key(file.objectKey()).build());
+        return archive.getObject(GetObjectRequest.builder().bucket(ArchiveStorage.BUCKET).key(file.objectKey()).build());
     }
 
     @GetMapping("/{sourceId}")

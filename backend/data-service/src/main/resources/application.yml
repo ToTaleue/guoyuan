@@ -23,6 +23,8 @@ spring:
       read-only: true
 
 guoyuan:
+  content-search:
+    url: ${GUOYUAN_CONTENT_SEARCH_URL:http://127.0.0.1:${GUOYUAN_CONTENT_SEARCH_PORT:19200}}
   clickhouse:
     url: ${GUOYUAN_CLICKHOUSE_URL:http://127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:18123}}
     database: ${GUOYUAN_CLICKHOUSE_DB:guoyuan_data}
