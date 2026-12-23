@@ -8,6 +8,7 @@ import { clearMarketCache } from './history/market-data'
 import { LineagePage } from './LineagePage'
 import { DatasetCatalog, HomePage } from './DatasetCatalog'
 import { Icon, type IconName } from './WorkspaceIcon'
+import { MarketBackdrop } from './MarketBrand'
 import './workspace.css'
 
 const sessionKey = 'guoyuan.auth.session'
@@ -45,7 +46,8 @@ function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
   }
 
   return <main className="login-page">
-    <Card className="login-card" bordered>
+    <MarketBackdrop/>
+    <Card className="login-card" variant="outlined">
       <h1>市场状态监控</h1>
       <Form layout="vertical" onFinish={submit} requiredMark={false}>
         {error && <Alert type="error" message={error} showIcon className="login-error"/>}
@@ -88,11 +90,11 @@ export function App() {
     return () => window.clearTimeout(timeout)
   }, [session, logout])
 
-  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#8cb3ff' : '#2e57a7', borderRadius: 8 } }}>
+  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
     {!session ? <LoginPage onLogin={onLogin}/> : <div className={`workspace-shell ${collapsed ? 'is-collapsed' : ''}`}>
       <aside className="workspace-sidebar">
         <div className="workspace-brand-row">
-          <Link to="/" className="workspace-brand"><span className="workspace-mark"><Icon name="layers" size={25}/></span><span className="workspace-brand-text">果园<small>市场状态监控</small></span></Link>
+          <Link to="/" className="workspace-brand" aria-label="果园市场状态监控"><img src="/mark.svg" width="40" height="40" alt=""/><span className="workspace-brand-text">果园<small>市场状态监控</small></span></Link>
           <button className="workspace-icon-button" title={collapsed ? '展开导航' : '折叠导航'} aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed(value => !value)}><Icon name="panel"/></button>
         </div>
         <nav className="workspace-nav" aria-label="主导航">

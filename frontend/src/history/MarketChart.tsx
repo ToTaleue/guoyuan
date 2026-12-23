@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef } from 'react'
-import { AreaSeries, ColorType, CrosshairMode, createChart } from 'lightweight-charts'
+import { AreaSeries, ColorType, CrosshairMode, LineStyle, createChart } from 'lightweight-charts'
 import type { IChartApi, ISeriesApi, MouseEventParams } from 'lightweight-charts'
 import type { Market, Point } from './market-data'
 
@@ -38,7 +38,7 @@ export function MarketChart(props: Props) {
     const chart = createChart(element, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: colors.background }, textColor: colors.text, fontFamily: 'Inter, sans-serif', attributionLogo: true },
-      grid: { vertLines: { color: colors.grid }, horzLines: { color: colors.grid } },
+      grid: { vertLines: { visible: false }, horzLines: { color: colors.grid, style: LineStyle.Dashed } },
       rightPriceScale: { borderColor: colors.grid, scaleMargins: { top: .1, bottom: .1 } },
       timeScale: { borderColor: colors.grid, minBarSpacing: .1, rightOffset: 1 },
       crosshair: { mode: CrosshairMode.Magnet },
@@ -71,7 +71,7 @@ export function MarketChart(props: Props) {
       const next = styles()
       chart.applyOptions({
         layout: { background: { type: ColorType.Solid, color: next.background }, textColor: next.text },
-        grid: { vertLines: { color: next.grid }, horzLines: { color: next.grid } },
+        grid: { horzLines: { color: next.grid } },
         rightPriceScale: { borderColor: next.grid }, timeScale: { borderColor: next.grid },
       })
       series.applyOptions({ lineColor: next.accent, topColor: `${next.accent}30`, bottomColor: `${next.accent}02` })
