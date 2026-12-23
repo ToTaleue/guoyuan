@@ -7,6 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
+from compare_models import paired_test, select_candidate
 from evaluation import digest, episode_stats, read_rule
 from risk import (
     FEATURES,
@@ -34,6 +35,40 @@ def series():
 
 
 class RiskTest(unittest.TestCase):
+    def test_default_fit_is_unchanged_and_candidates_do_not_use_later_labels(self):
+        original = series()
+        target = logistic([original], TRAIN)
+        np.testing.assert_array_equal(target, logistic([original], TRAIN, l2=10.0, lookback_years=None))
+        recent = logistic([original], TRAIN, l2=1.0, lookback_years=1)
+        changed = original.future.copy()
+        changed[original.days < np.datetime64("2023-01-01")] = 0
+        changed[original.days > TRAIN] = 100
+        last_train = np.flatnonzero(original.days <= TRAIN)[-5:]
+        changed[last_train] = 100
+        np.testing.assert_array_equal(
+            recent, logistic([replace(original, future=changed)], TRAIN, l2=1.0, lookback_years=1)
+        )
+        for l2, period in [(0, 5), (np.nan, 5), (1, 0), (1, -1)]:
+            with self.assertRaises(ValueError):
+                logistic([original], TRAIN, l2=l2, lookback_years=period)
+        with self.assertRaisesRegex(ValueError, "Exclude test"):
+            select_candidate([original], {})
+
+    def test_model_comparison_requires_identical_observations(self):
+        record = {
+            "batch_id": "b", "wind_code": "X", "measure": "close", "trade_date": "2025-01-02",
+            "model_version": "v1", "outcome": True, "split": "test", "ordinal": 20,
+            "balanced": False, "watch": True, "sensitive": False, "precise": False,
+        }
+        other = {**record, "balanced": True}
+        comparison = paired_test([record], [other])
+        self.assertEqual(comparison["current"]["hits"], 0)
+        self.assertEqual(comparison["alternative"]["hits"], 1)
+        with self.assertRaisesRegex(ValueError, "Unpaired"):
+            paired_test([record], [{**other, "wind_code": "Y"}])
+        with self.assertRaises(ValueError):
+            paired_test([record], [])
+
     def test_factor_order_matches_java_fixture(self):
         changes = np.r_[np.zeros(19), -2.0]
         vol = np.full(20, changes.std(ddof=1))
