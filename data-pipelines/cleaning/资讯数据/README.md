@@ -22,9 +22,13 @@ rtk proxy python3.11 data-pipelines/cleaning/资讯数据/clean_content.py \
 
 `content.jsonl` 包含清洗记录及原件定位。`rejected.jsonl` 记录拒收和重复键。`quality.json` 按来源统计接受、拒收、重复、缺正文和有配图的条数。精确发布时间缺少已确认口径时留空。清洗阶段生成归档定位字段供后续入库使用。
 
+## 新闻默认本地处理
+
+`route_news.py` 使用原文摘录、现有资产字典及证据定位生成可入库结果，模型费用为零。短讯、行情模板和一般新闻均使用该链路。关联资产记录为 `mention + unknown`，保留原文供检索。超过 500 字且符合目标资产或宏观主题条件的非模板新闻单独输出增强候选。付费新闻提取需要显式传入 `--allow-paid-news`，使用前先检查候选数量及费用。 [试批命令](../../ingest/README.md#资讯提取与入库试批)
+
 ## 模型提取
 
-首版使用已固定的 V3.1 提取规则及结构版本 4。批次内沿用同一模型和提示词版本，使用状态库续跑。详细的首版验收、异常处置及放量顺序见 [08 设计文档](../../../docs/08-资讯入库与LLM提取设计.md#首版定稿v31)。
+首版使用已固定的 V3.1 提取规则及结构版本 4。批次内沿用同一模型和提示词版本，使用状态库续跑。当前首版只使用已有模型样本，普通资讯沿用基础入库。历史模型实验与异常处置见 [08 设计文档](../../../docs/08-资讯入库与LLM提取设计.md#首版定稿v31)。
 
 在仓库根目录的 `.env` 中设置 `GUOYUAN_LLM_BASE_URL`、`GUOYUAN_LLM_MODEL` 和 `GUOYUAN_LLM_API_KEY`。DeepSeek 官方接口可用 `https://api.deepseek.com` 作为 Base URL，脚本会追加 `/chat/completions` 并请求 JSON 模式。下面的命令用 `uv` 将 `.env` 加载到脚本进程。已在 shell 导出变量时，也可以直接用 `python3.11` 运行脚本。
 
