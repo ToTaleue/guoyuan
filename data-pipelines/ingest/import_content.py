@@ -108,7 +108,7 @@ def load_json(s3, key):
         return json.loads(gzip.decompress(body.read()))
 
 
-def verify_source(cursor, s3, article, checked):
+def verify_source(cursor, s3, article, checked, *, raw_source=None):
     source_id = article['source_file_id']
     if source_id in checked:
         return checked[source_id]
@@ -122,20 +122,29 @@ def verify_source(cursor, s3, article, checked):
     cursor.execute('SELECT object_key,size_bytes FROM source_file WHERE source_file_id=%s', (source_id,))
     row = cursor.fetchone()
     if not row:
-        root = (ROOT / 'data').resolve()
-        path = (root / article['source_name']).resolve()
         key = archive_key
-        if not path.is_relative_to(root) or not path.is_file() or digest(path) != source_id:
-            raise ValueError('Original source identity mismatch')
-        size = path.stat().st_size
+        if raw_source is None:
+            root = (ROOT / 'data').resolve()
+            path = (root / article['source_name']).resolve()
+            if not path.is_relative_to(root) or not path.is_file() or digest(path) != source_id:
+                raise ValueError('Original source identity mismatch')
+            size = path.stat().st_size
+        else:
+            if sha256(raw_source).hexdigest() != source_id:
+                raise ValueError('Original source identity mismatch')
+            size = len(raw_source)
         try:
             head = s3.head_object(Bucket=BUCKET, Key=key)
         except ClientError as error:
             if error.response['ResponseMetadata']['HTTPStatusCode'] != 404:
                 raise
-            s3.upload_file(str(path), BUCKET, key, ExtraArgs={'Metadata': {'sha256': source_id}},
-                           Config=TransferConfig(multipart_threshold=64 * 1024 * 1024,
-                                                 multipart_chunksize=64 * 1024 * 1024, max_concurrency=3))
+            if raw_source is not None:
+                s3.put_object(Bucket=BUCKET, Key=key, Body=raw_source, ContentType='application/json',
+                              Metadata={'sha256': source_id})
+            else:
+                s3.upload_file(str(path), BUCKET, key, ExtraArgs={'Metadata': {'sha256': source_id}},
+                               Config=TransferConfig(multipart_threshold=64 * 1024 * 1024,
+                                                     multipart_chunksize=64 * 1024 * 1024, max_concurrency=3))
         cursor.execute('''INSERT INTO source_file (source_file_id,source_name,object_key,size_bytes)
             VALUES (%s,%s,%s,%s)''', (source_id, article['source_name'], key, size))
     else:
@@ -175,7 +184,7 @@ def save_excerpt(cursor, content_id, revision, sections):
             excerpt=incoming.excerpt''', (content_id, revision, excerpt))
 
 
-def publish(connection, s3, article, job, version, result, assets, checked, progress=None):
+def publish(connection, s3, article, job, version, result, assets, checked, progress=None, *, raw_source=None):
     parts = article_parts(article)
     source_identity = tuple(article[key] for key in SOURCE_KEYS)
     if result is None:
@@ -199,10 +208,12 @@ def publish(connection, s3, article, job, version, result, assets, checked, prog
         if job is None and old is not None:
             return None
         with progress.measure('source_archive') if progress else nullcontext():
-            source_key = verify_source(cursor, s3, article, checked)
+            source_key = verify_source(cursor, s3, article, checked, raw_source=raw_source)
         source = {key: article.get(key) for key in (*SOURCE_KEYS, 'source_name', 'object_key', 'source_url',
                                                     'publisher', 'author', 'content_date', 'published_at')}
         source['object_key'] = source_key
+        if 'received_at' in article:
+            source['received_at'] = article['received_at']
         sections = [{'section_id': key, 'text': text} for key, text in parts.items()]
         images = article.get('images', [])
         detail = {'schema_version': 1, 'source': source, 'sections': sections, 'images': images,
