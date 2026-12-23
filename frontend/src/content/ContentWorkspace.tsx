@@ -6,7 +6,7 @@ import { loadPageData, publishersPath, readPageData } from '../page-data'
 import { Icon, type IconName } from '../WorkspaceIcon'
 import { LoadingText } from '../Loading'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
-import { contentPageSize, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
+import { contentDateRanges, contentDates, contentPageSize, exclusiveEnd, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
 import { ContentBody, ContentPreview, EvidenceText } from './ContentBody'
 import './content.css'
 
@@ -55,6 +55,7 @@ function CardPreview({ item }: { item: Card }) {
   </>
   return item.previewText ? <ContentPreview text={item.previewText}/> : coverageLabels[item.sourceCoverage] ?? ''
 }
+
 
 function ResultCard({ item, active, open }: { item: Card; active: boolean; open: () => void }) {
   return <button type="button" className="cp-result" aria-pressed={active} onClick={open}>
@@ -210,12 +211,6 @@ function DetailPanel({ item, token, onSessionExpired }: { item: Card; token: str
   return <DetailReader detail={state} token={token} onSessionExpired={onSessionExpired}/>
 }
 
-function exclusiveEnd(date: string) {
-  const end = new Date(`${date}T00:00:00Z`)
-  end.setUTCDate(end.getUTCDate() + 1)
-  return end.toISOString().slice(0, 10)
-}
-
 export default function ContentWorkspace({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams()
   const variant = layouts.find(layout => layout.key === params.get('variant')) ?? layouts[0]
@@ -225,11 +220,11 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const [publisherFailed, setPublisherFailed] = useState(false)
   const source = params.get('sourceType') ?? ''
   const publisher = params.get('publisherId') ?? ''
-  const from = params.get('from') ?? ''
-  const through = params.get('through') ?? ''
+  const { preset, from, through } = contentDates(params)
   const sort = params.get('sort') === 'recent' ? 'recent' : 'relevance'
   const assetId = params.get('assetId') ?? ''
   const assetName = params.get('assetName') ?? assetId
+  const hasOtherFilters = Boolean(query || source || publisher || assetId)
   const filtersKey = JSON.stringify([query, source, publisher, from, through, sort, assetId])
   const [pageState, setPageState] = useState<{ key: string; cursors: string[] }>({ key: filtersKey, cursors: [] })
   const cursors = pageState.key === filtersKey ? pageState.cursors : []
@@ -294,7 +289,9 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const submit = (event: FormEvent) => { event.preventDefault(); update({ q: draft.trim() }) }
   const open = (item: Card) => { setSelectedId(item.contentId); if (!showInline) setDrawerOpen(true) }
   const turnPage = (next: string[]) => { setDrawerOpen(false); setSelectedId(''); setPageState({ key: filtersKey, cursors: next }) }
-  const clear = () => { setDraft(''); update({ q: '', sourceType: '', publisherId: '', from: '', through: '', assetId: '', assetName: '', sort: '' }) }
+  const selectDateRange = (dateRange: string) => update({ dateRange, from: '', through: '' })
+  const updateDates = (from: string, through: string) => update({ dateRange: from || through ? '' : 'all', from, through })
+  const clear = () => { setDraft(''); update({ q: '', sourceType: '', publisherId: '', dateRange: '', from: '', through: '', assetId: '', assetName: '', sort: '': '' }) }
 
   return <section className="content-workspace">
     <header className="cp-heading"><h1>资讯</h1>
@@ -316,7 +313,18 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
             <option value="">{publisherFailed ? '发布方暂不可用' : '全部发布方'}</option>
             {publishers.map(value => <option key={value.publisherId} value={value.publisherId}>{value.displayName}</option>)}
           </select>
-          <div className="cp-dates"><input type="date" aria-label="起始日期" value={from} max={through || undefined} onChange={event => update({ from: event.target.value })}/><span>至</span><input type="date" aria-label="结束日期" value={through} min={from || undefined} onChange={event => update({ through: event.target.value })}/></div>
+        </div>
+      </div>
+      <div className="cp-date-filter" role="group" aria-label="时间筛选">
+        <div className="cp-date-presets">
+          <span>时间</span>
+          {contentDateRanges.map(range => <button type="button" key={range.key} aria-pressed={preset === range.key} onClick={() => selectDateRange(range.key)}>{range.label}</button>)}
+          <button type="button" aria-pressed={preset === 'all'} onClick={() => selectDateRange('all')}>全部时间</button>
+        </div>
+        <div className="cp-dates">
+          <input type="date" aria-label="起始日期" value={from} max={through || undefined} onChange={event => updateDates(event.target.value, through)}/>
+          <span>至</span>
+          <input type="date" aria-label="结束日期" value={through} min={from || undefined} onChange={event => updateDates(from, event.target.value)}/>
         </div>
       </div>
     </div>
@@ -335,7 +343,10 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           : !page ? <div className="cp-empty"><LoadingText>正在读取资讯…</LoadingText></div>
           : page.items.length ? variant.key === 'B' ? <ResultTable items={page.items} open={open}/> : <div className={variant.key === 'C' ? 'cp-grid' : 'cp-list'}>
             {page.items.map(item => <ResultCard item={item} key={item.contentId} active={showInline && item.contentId === selected?.contentId} open={() => open(item)}/>)}
-          </div> : <div className="cp-empty"><Icon name="search" size={24}/><strong>{page.nextCursor ? '本页没有可见结果' : '没有符合条件的资讯'}</strong><button type="button" className="cp-link" onClick={clear}>清除筛选</button></div>}
+          </div> : <div className="cp-empty"><Icon name="search" size={24}/><strong>{page.nextCursor ? '本页没有可见结果' : '没有符合条件的资讯'}</strong>
+            {(from || through) && <button type="button" className="cp-link" onClick={() => selectDateRange('all')}>查看全部时间</button>}
+            {hasOtherFilters && <button type="button" className="cp-link" onClick={clear}>重置筛选</button>}
+          </div>}
         {page && (cursor || page.nextCursor) && <div className="cp-pagination"><button type="button" className="cp-icon" aria-label="上一页" disabled={!cursor} onClick={() => turnPage(cursors.slice(0, -1))}><Icon name="left" size={17}/></button><span>第 {cursors.length + 1} 页</span><button type="button" className="cp-icon" aria-label="下一页" disabled={!page.nextCursor} onClick={() => { if (page.nextCursor) turnPage([...cursors, page.nextCursor]) }}><Icon name="right" size={17}/></button></div>}
       </section>
       {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel item={selected} token={token} onSessionExpired={onSessionExpired}/></div>}

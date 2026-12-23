@@ -16,14 +16,15 @@
 .content-workspace .cp-icon { display: inline-grid; place-items: center; width: 29px; height: 29px; flex: 0 0 29px; padding: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--muted); }
 .content-workspace .cp-icon:hover:not(:disabled) { color: var(--accent); border-color: var(--accent); }
 .content-workspace .cp-icon:disabled { opacity: .42; cursor: default; }
-.cp-filters, .cp-topics, .cp-controls, .cp-dates { display: flex; align-items: center; gap: 8px; }
+.cp-filters, .cp-topics, .cp-controls, .cp-date-filter, .cp-date-presets, .cp-dates { display: flex; align-items: center; gap: 8px; }
 .cp-filters { justify-content: space-between; flex-wrap: wrap; margin-top: 12px; }
-.cp-topics, .cp-controls { flex-wrap: wrap; }
-.cp-filters button, .cp-controls input, .cp-controls select { border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--muted); padding: 5px 8px; min-height: 31px; font: inherit; font-size: 12px; }
-.cp-topics button:hover, .cp-topics button[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--brand); }
+.cp-topics, .cp-controls, .cp-date-filter, .cp-date-presets { flex-wrap: wrap; }
+.cp-date-filter { justify-content: space-between; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.cp-filters button, .cp-date-presets button, .cp-dates input, .cp-controls select { border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--muted); padding: 5px 8px; min-height: 31px; font: inherit; font-size: 12px; }
+.cp-topics button:hover, .cp-topics button[aria-pressed='true'], .cp-date-presets button:hover, .cp-date-presets button[aria-pressed='true'] { background: var(--selected); border-color: var(--accent); color: var(--brand); }
 .cp-controls select { max-width: 170px; }
-.cp-controls input { min-width: 0; }
-.cp-dates { color: var(--muted); font-size: 12px; }
+.cp-dates input { min-width: 0; }
+.cp-date-presets, .cp-dates { color: var(--muted); font-size: 12px; }
 .cp-categories { display: flex; align-items: center; gap: 4px; margin: 14px 0; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .cp-categories button { display: flex; align-items: center; gap: 6px; padding: 12px 15px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
 .cp-categories button[aria-pressed='true'], .cp-categories button:hover { color: var(--brand); }
