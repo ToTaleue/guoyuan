@@ -291,7 +291,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   return <section className="content-workspace">
     <header className="cp-heading"><h1>资讯</h1>
       <div className="cp-layouts" role="group" aria-label="资讯布局">
-        {layouts.map(layout => <button type="button" key={layout.key} title={layout.label} aria-label={layout.label} aria-pressed={variant.key === layout.key} onClick={() => update({ variant: layout.key })}><Icon name={layout.icon} size={16}/><span>{layout.label}</span></button>)}
+        {layouts.map(layout => <button type="button" key={layout.key} title={layout.label} aria-label={layout.label} aria-pressed={variant.key === layout.key} onClick={() => update({ variant: layout.key })}><Icon name={layout.icon} size={16}/></button>)}
       </div>
     </header>
     <div className="cp-toolbar">

@@ -118,15 +118,11 @@
   .cp-heading h1 { font-size: 23px; }
 }
 .cp-layouts { display: flex; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 8px; background: var(--panel); }
-.content-workspace .cp-layouts button { display: flex; align-items: center; gap: 6px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); padding: 7px 10px; font-size: 12px; }
+.content-workspace .cp-layouts button { display: grid; place-items: center; width: 34px; height: 32px; border: 0; border-radius: 5px; background: transparent; color: var(--muted); padding: 0; }
 .content-workspace .cp-layouts button[aria-pressed='true'], .content-workspace .cp-layouts button:hover { background: var(--selected); color: var(--brand); }
 .content-workspace .cp-submit { border: 0; border-radius: 6px; background: var(--accent); color: var(--panel); padding: 6px 12px; flex-shrink: 0; }
 .cp-list-top select { min-width: 0; border: 1px solid var(--border); border-radius: 6px; background: var(--panel); color: var(--text); padding: 3px 5px; }
 .cp-image-status { padding: 14px; color: var(--muted); text-align: center; font-size: 12px; }
 .cp-provenance-actions { display: flex; flex-wrap: wrap; gap: 12px; }
-@media (max-width: 620px) {
-  .cp-layouts button span { display: none; }
-  .content-workspace .cp-layouts button { padding-inline: 7px; }
-}
 
 .cp-active-asset { display: flex; align-items: center; gap: 8px; margin-top: 10px; color: var(--muted); font-size: 12px; }
