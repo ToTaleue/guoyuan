@@ -46,10 +46,60 @@ class Warehouse {
             """, Map.of());
     }
 
+    private static void range(String batch, int limit, LocalDate before) {
+        if (!batch.matches("[0-9a-f]{64}") || limit < 1 || limit > 600 ||
+            before.getYear() < 1900 || before.isAfter(LocalDate.of(2300, 1, 1)))
+            throw new IllegalArgumentException("Invalid history range");
+    }
+
+    List<JsonNode> groups(String batch, int limit, LocalDate before, boolean votes) {
+        range(batch, limit, before);
+        var days = query("""
+            SELECT * FROM guoyuan.market_group FINAL
+            WHERE batch_id = {batch:String} AND trade_date < {before:Date32}
+              AND group_version = 'guoyuan-groups-v1'
+            ORDER BY trade_date DESC LIMIT {size:UInt32}
+            """, Map.of("batch", batch, "size", Integer.toString(limit), "before", before.toString()));
+        if (votes && !days.isEmpty()) {
+            // Two bounded reads per page. Never substitute an earlier day's vote for a missing index.
+            var quotes = query("""
+                SELECT trade_date, wind_code, simulated, value, ema_50, macd_dif, feature_version,
+                       indicator_version, state, state_name, model_version, source_available_at,
+                       available_at, sample_count, window_status
+                FROM guoyuan.daily FINAL
+                WHERE batch_id = {batch:String} AND trade_date BETWEEN {oldest:Date32} AND {newest:Date32}
+                  AND measure = 'close' AND wind_code IN ('000300.SH','000905.SH','000852.SH','399006.SZ')
+                """, Map.of("batch", batch, "oldest", days.getLast().required("trade_date").asString(),
+                        "newest", days.getFirst().required("trade_date").asString()));
+            EquityVotes.attach(days, quotes);
+        }
+        return days;
+    }
+
+    // LIMIT counts dates. All assets with events on a returned date travel together,
+    // so a date-only cursor cannot lose other events on the last page boundary.
+    List<JsonNode> events(String batch, String asset, int limit, LocalDate before) {
+        range(batch, limit, before);
+        if (!asset.matches("[A-Za-z0-9._-]{0,48}") || limit > 100)
+            throw new IllegalArgumentException("Invalid event request");
+        return query("""
+            SELECT batch_id, trade_date, wind_code, display_name, measure, state_name, model_version,
+                   feature_version, indicator_version, event_version, event_rule_id, event_id, event_types,
+                   anomaly_z_20, previous_state_name, switch_start, cep_start, cep_start_z,
+                   event_z, event_confirm, event_horizon, macd_dif, macd_dea, source_file_id, source_line,
+                   simulated, source_available_at, available_at, sample_count, window_status
+            FROM guoyuan.daily FINAL
+            WHERE batch_id = {batch:String} AND trade_date < {before:Date32}
+              AND ({asset:String} = '' OR wind_code = {asset:String}) AND notEmpty(event_types)
+            QUALIFY dense_rank() OVER (ORDER BY trade_date DESC) <= {size:UInt32}
+            ORDER BY trade_date DESC, wind_code, measure
+            """, Map.of("batch", batch, "asset", asset, "size", Integer.toString(limit), "before", before.toString()));
+    }
+
     List<JsonNode> history(String batch, String asset, String measure, int limit, LocalDate before) {
-        if (!batch.matches("[0-9a-f]{64}") || !asset.matches("[A-Za-z0-9._-]{1,48}") ||
-            !List.of("yield", "close").contains(measure) || limit < 1 || limit > 600 ||
-            before.getYear() < 1900 || before.getYear() > 2299) throw new IllegalArgumentException("Invalid history range");
+        range(batch, limit, before);
+        if (!asset.matches("[A-Za-z0-9._-]{1,48}") || !List.of("yield", "close").contains(measure))
+            throw new IllegalArgumentException("Invalid asset");
         return query("""
             SELECT * FROM guoyuan.daily FINAL
             WHERE batch_id = {batch:String} AND wind_code = {asset:String}

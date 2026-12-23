@@ -1,0 +1,62 @@
+{
+  "guoyuan-daily-v1": [
+    {"key":"return_1d","label":"日收益率","family":"分布","scope":"价格","unit":"比例","warmup":2,"formula":"收盘价比前值减一，两期价格均须为正。"},
+    {"key":"yield_change_1d_bp","label":"利率变动","family":"分布","scope":"利率","unit":"bp","warmup":2,"formula":"当日收益率减前值，再乘 100。"},
+    {"key":"volatility_20","label":"波动率","family":"分布","scope":"单资产","unit":"比例 / bp","warmup":21,"formula":"连续 20 个有效日变动的样本标准差，未年化。"},
+    {"key":"momentum_20","label":"动量","family":"趋势","scope":"单资产","unit":"比例 / bp","warmup":21,"formula":"20 期价格收益率或收益率差。价格窗口须全为正。"},
+    {"key":"drawdown_20","label":"距高点回撤","family":"风险","scope":"单资产","unit":"比例 / bp","warmup":20,"formula":"价格相对近 20 期最高价的变化，利率取当期与最高值之差。"},
+    {"key":"reversal_5","label":"短期反转","family":"趋势","scope":"价格","unit":"比例","warmup":6,"formula":"近 5 期收益率取负，窗口价格须为正。"},
+    {"key":"ma_20","label":"简单均线","family":"趋势","scope":"价格","unit":"价格","warmup":20,"formula":"含当日的近 20 期价格均值。"},
+    {"key":"trend_20","label":"均线偏离","family":"趋势","scope":"价格","unit":"比例","warmup":20,"formula":"正价格除以 MA20 再减一。"},
+    {"key":"upper_20","label":"前期上界","family":"趋势","scope":"价格","unit":"价格","warmup":21,"formula":"前 20 期最高价，不含当日。"},
+    {"key":"lower_20","label":"前期下界","family":"趋势","scope":"价格","unit":"价格","warmup":21,"formula":"前 20 期最低价，不含当日。"},
+    {"key":"breakout","label":"区间突破","family":"趋势","scope":"价格","unit":"方向","warmup":21,"formula":"超过上界记 1，低于下界记 −1，其余为 0。"}
+  ],
+  "guoyuan-indicators-v1": [
+    {"key":"ema_12","label":"指数均线 EMA12","family":"技术","scope":"价格","unit":"价格","warmup":12,"formula":"前 12 期算术均值初始化，递推权重 2/13。"},
+    {"key":"ema_26","label":"指数均线 EMA26","family":"技术","scope":"价格","unit":"价格","warmup":26,"formula":"前 26 期算术均值初始化，递推权重 2/27。"},
+    {"key":"ema_50","label":"指数均线 EMA50","family":"技术","scope":"价格","unit":"价格","warmup":50,"formula":"前 50 期算术均值初始化，递推权重 2/51。"},
+    {"key":"macd_dif","label":"MACD 快线 DIF","family":"技术","scope":"价格","unit":"价格","warmup":26,"formula":"EMA12 减 EMA26。"},
+    {"key":"macd_dea","label":"信号线 DEA","family":"技术","scope":"价格","unit":"价格","warmup":34,"formula":"对有效 DIF 做 9 期 EMA，前 9 项均值初始化。"},
+    {"key":"macd_hist_2x","label":"MACD 双倍柱","family":"技术","scope":"价格","unit":"价格","warmup":34,"formula":"2 × (DIF − DEA)。"},
+    {"key":"macd_cross","label":"MACD 交叉","family":"技术","scope":"价格","unit":"方向","warmup":35,"formula":"DIF 上穿 DEA 为 1，下穿为 −1，无交叉为 0。"},
+    {"key":"rsi_14","label":"相对强弱 RSI14","family":"技术","scope":"价格","unit":"0–100","warmup":15,"formula":"正、负价差绝对值分别做 Wilder 平滑，涨幅占比乘 100，完全持平取 50。"},
+    {"key":"bollinger_mid_20","label":"布林中轨","family":"技术","scope":"价格","unit":"价格","warmup":20,"formula":"MA20，包含当前观测。"},
+    {"key":"bollinger_upper_20","label":"布林上轨","family":"技术","scope":"价格","unit":"价格","warmup":20,"formula":"中轨加两倍 20 期价格总体标准差。"},
+    {"key":"bollinger_lower_20","label":"布林下轨","family":"技术","scope":"价格","unit":"价格","warmup":20,"formula":"中轨减两倍 20 期价格总体标准差。"},
+    {"key":"downside_volatility_20","label":"下行波动率","family":"风险","scope":"单资产","unit":"比例 / bp","warmup":21,"formula":"变动与 0 取较小者，近 20 期平方均值开根。利率下降不等同于债券亏损。"},
+    {"key":"volatility_percentile_252","label":"波动率分位","family":"风险","scope":"单资产","unit":"比例","warmup":272,"formula":"最近 252 个连续有效的 20 期波动率，含当期。低于当期的个数加并列数的一半，再除以 252。相对差不超过 10⁻¹² 视为并列。"}
+  ],
+  "guoyuan-groups-v1": [
+    {"key":"correlation_60","label":"宽基相关矩阵","family":"相关性","scope":"四指数","unit":"系数","warmup":61,"formula":"60 组起止日均相同的四指数日收益。Pearson 相关，零方差对留空。"},
+    {"key":"covariance_60","label":"宽基协方差矩阵","family":"相关性","scope":"四指数","unit":"比例²","warmup":61,"formula":"同一窗口的样本协方差，分母 59。按 equity_codes 行优先展开。"},
+    {"key":"mean_correlation_60","label":"平均相关性","family":"相关性","scope":"四指数","unit":"系数","warmup":61,"formula":"相关矩阵严格上三角 6 对的平均值，缺一留空。"},
+    {"key":"risk_appetite_20","label":"风险偏好代理","family":"风险","scope":"双指数","unit":"比例","warmup":21,"formula":"20 个共同观测期的中证1000收益减沪深300收益。"},
+    {"key":"spread_10y_1y_bp","label":"10 年与 1 年利差","family":"期限结构","scope":"中国国债","unit":"bp","warmup":1,"formula":"同日 10 年利率减 1 年利率，再乘 100。缺腿留空。"},
+    {"key":"spread_5y_1y_bp","label":"5 年与 1 年利差","family":"期限结构","scope":"中国国债","unit":"bp","warmup":1,"formula":"同日 5 年利率减 1 年利率，再乘 100。缺腿留空。"},
+    {"key":"spread_30y_10y_bp","label":"30 年与 10 年利差","family":"期限结构","scope":"中国国债","unit":"bp","warmup":1,"formula":"同日 30 年利率减 10 年利率，再乘 100。缺腿留空。"},
+    {"key":"turnover_trillion","label":"商品期货成交额","family":"流动性","scope":"商品市场","unit":"万亿元","warmup":1,"formula":"取已核验的商品期货日成交额，同一批次和日期仅接收一条。"},
+    {"key":"liquidity_20","label":"成交额相对强度","family":"流动性","scope":"商品市场","unit":"比例","warmup":21,"formula":"当日成交额除以前 20 期均值再减一，基准为零时留空。"}
+  ],
+  "guoyuan-daily-v1/volatility-risk-v1": [
+    {"key":"vol20","label":"20 期波动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"20 期样本标准差，再除以训练期波动率 P95。"},
+    {"key":"vol10","label":"10 期波动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"10 期样本标准差，再除以训练期波动率 P95。"},
+    {"key":"vol5","label":"5 期波动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"5 期样本标准差，再除以训练期波动率 P95。"},
+    {"key":"rms3","label":"3 期均方根","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"3 期变化的均方根，再除以训练期波动率 P95。"},
+    {"key":"abs1","label":"单日绝对变动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"当日变化绝对值，再除以训练期波动率 P95。"},
+    {"key":"mad5","label":"5 期绝对均值","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"5 期变化绝对值均值，再除以训练期波动率 P95。"},
+    {"key":"mad20","label":"20 期绝对均值","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"20 期变化绝对值均值，再除以训练期波动率 P95。"},
+    {"key":"down1","label":"单日下跌","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"取单日收益负值与零的较大者，利率取 0，再除以训练期波动率 P95。"},
+    {"key":"down5","label":"5 期下跌","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"取 5 期收益均值的负值与零的较大者，利率取 0，再除以训练期波动率 P95。"},
+    {"key":"yield","label":"利率标识","family":"预警因子","scope":"风控向量","unit":"标记","warmup":21,"formula":"利率为 1，价格为 0。"}
+  ],
+  "guoyuan-events-v1": [
+    {"key":"anomaly_z_20","label":"单日异常分数","family":"事件","scope":"单资产","unit":"σ","warmup":22,"formula":"当日变动与前 20 个有效变动均值之差，除以前 20 期样本标准差。零方差和断档留空。"},
+    {"key":"regime_switch","label":"状态切换确认","family":"事件","scope":"模型状态","unit":"事件","warmup":2,"formula":"观察到新状态连续满足确认期时发出一次。首个状态和无推断窗口不报警。"},
+    {"key":"shock_then_switch","label":"异常后状态切换","family":"事件","scope":"模型状态","unit":"事件","warmup":2,"formula":"单日变动异常后，在限定的后续观测期内出现已确认的状态切换。匹配后消费起点。"},
+    {"key":"shock_up","label":"向上异常","family":"事件","scope":"单资产","unit":"事件","warmup":22,"formula":"单日变动的标准分数达到正向阈值，默认 3。"},
+    {"key":"shock_down","label":"向下异常","family":"事件","scope":"单资产","unit":"事件","warmup":22,"formula":"单日变动的标准分数达到负向阈值，默认 −3。"},
+    {"key":"macd_bullish","label":"MACD 金叉","family":"事件","scope":"价格","unit":"事件","warmup":35,"formula":"前一日 DIF 不高于 DEA，当日严格高于。"},
+    {"key":"macd_bearish","label":"MACD 死叉","family":"事件","scope":"价格","unit":"事件","warmup":35,"formula":"前一日 DIF 不低于 DEA，当日严格低于。"}
+  ]
+}

@@ -38,6 +38,13 @@ class MarketApi {
     @GetMapping("/latest")
     Projection.Snapshot latest() { return projection.latest(); }
 
+    @GetMapping("/groups")
+    List<JsonNode> groups(@RequestParam String batch, @RequestParam(defaultValue = "120") int limit,
+                          @RequestParam(defaultValue = "false") boolean votes,
+                          @RequestParam(defaultValue = "2299-12-31") LocalDate before) {
+        return db.groups(batch, limit, before, votes);
+    }
+
     @GetMapping("/history")
     List<JsonNode> history(@RequestParam String batch, @RequestParam String asset, @RequestParam String measure,
                            @RequestParam(defaultValue = "120") int limit,
@@ -45,9 +52,16 @@ class MarketApi {
         return db.history(batch, asset, measure, limit, before);
     }
 
+    @GetMapping("/events")
+    List<JsonNode> events(@RequestParam String batch, @RequestParam(defaultValue = "") String asset,
+                          @RequestParam(defaultValue = "20") int limit,
+                          @RequestParam(defaultValue = "2299-12-31") LocalDate before) {
+        return db.events(batch, asset, limit, before);
+    }
+
     @ExceptionHandler(IllegalArgumentException.class)
     ResponseEntity<?> invalid() {
-        return ResponseEntity.badRequest().body(Map.of("error", "invalid history request"));
+        return ResponseEntity.badRequest().body(Map.of("error", "invalid feature request"));
     }
 
     @ExceptionHandler(IllegalStateException.class)

@@ -1,0 +1,248 @@
+"""Check the local, authenticated workbench, not just the standalone stream port."""
+
+import argparse
+import json
+import math
+import os
+from datetime import date, datetime, timedelta
+from decimal import Decimal
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.parse import urlencode
+from urllib.request import ProxyHandler, Request, build_opener
+
+
+def check(value, message):
+    if not value:
+        raise AssertionError(message)
+
+
+def validate_fields(value):
+    if isinstance(value, list):
+        for item in value:
+            validate_fields(item)
+    elif isinstance(value, dict):
+        for key, item in value.items():
+            check("_" not in key, "Non-camelCase HTTP field " + key)
+            validate_fields(item)
+
+
+def compare_history(feature, summary, by_code, field_names):
+    checked = 0
+    unknown = 0
+    for entry in summary["assets"]:
+        asset, points = entry["asset"], entry["points"]
+        code = asset["windCode"]
+        params = {"batchId": summary["batchId"], "assetId": asset["assetId"], "measure": asset["measure"]}
+        check(by_code[code]["assetId"] == asset["assetId"], "Wrong dim_asset mapping")
+        rows = feature("history", {**params, "limit": len(points)})
+        for source, row in zip(reversed(points), rows, strict=True):
+            check(all(row[k] == v for k, v in params.items()), "History identity mismatch")
+            check(row["windCode"] == code and row["unit"] == asset["unit"], "History unit mismatch")
+            check(row["tradeDate"] == source["tradeDate"], "History date mismatch")
+            check(Decimal(str(source["value"])) == Decimal(str(row["value"])), "History value mismatch")
+            check(row["windowStatus"] == row["qualityStatus"], "Incorrect quality status")
+            check(datetime.fromisoformat(row["writtenAt"]).tzinfo, "Missing storage timezone")
+            check(0 <= row["sampleCount"] <= 20, "Invalid changes sample count")
+            if row["sourceAvailableAt"] is None:
+                check(row["availableAt"] is None, "An unavailable input cannot have a known availability")
+            if row["availableAt"] is None:
+                unknown += 1
+            else:
+                check(datetime.fromisoformat(row["availableAt"]).tzinfo, "Missing availability timezone")
+            if row["state"] is not None:
+                check(row["qualityStatus"] == "ok" and row["sampleCount"] == 20, "Invalid model window")
+                check(row["modelFields"] == [field_names[k] for k in row["modelFeatures"]], "Model field mismatch")
+                check(all(row[k] is not None for k in row["modelFields"]), "Missing model input")
+            checked += 1
+    return checked, unknown
+
+
+def response_schemas():
+    """Optional local check. No validation dependencies are needed by the startup container."""
+    import yaml
+    from jsonschema import Draft202012Validator, FormatChecker
+
+    contract = Path(__file__).resolve().parents[1] / "docs" / "13-任务二特征查询接口.yaml"
+    spec = yaml.safe_load(contract.read_text(encoding="utf8"))
+    schemas = {}
+    for name, entry in spec["paths"].items():
+        schema = entry["get"]["responses"]["200"]["content"]["application/json"]["schema"]
+        schema = {**schema, "components": spec["components"]}
+        Draft202012Validator.check_schema(schema)
+        schemas[name[1:]] = Draft202012Validator(schema, format_checker=FormatChecker())
+    return schemas
+
+
+def verify(port, username, password, require_research=False, *, internal=False, check_schema=False):
+    endpoint = "http://api-gateway:18080" if internal else f"http://127.0.0.1:{port}"
+    client = build_opener(ProxyHandler({}))
+    token = None
+    schemas = response_schemas() if check_schema else {}
+    validated = set()
+
+    def query(path, params=None, *, status=200, payload=None):
+        url = endpoint + path + ("?" + urlencode(params) if params else "")
+        headers = {"Accept": "application/json", "Content-Type": "application/json"}
+        if token:
+            headers["Authorization"] = "Bearer " + token
+        request = Request(url, data=json.dumps(payload).encode() if payload else None, headers=headers)
+        try:
+            response = client.open(request, timeout=15)
+        except HTTPError as error:
+            if error.code == status:
+                return None
+            raise
+        with response:
+            check(response.status == status, f"Unexpected HTTP {response.status} for {path}")
+            return json.load(response)
+
+    def feature(name, *args, **kwargs):
+        data = query("/api/features/v1/" + name, *args, **kwargs)
+        validate_fields(data)
+        if check_schema and data is not None:
+            schemas[name].validate(data)
+            validated.add(name)
+        return data
+
+    feature("latest", status=401)
+    token = query("/api/auth/login", payload={"username": username, "password": password})["accessToken"]
+    datasets = {d["name"]: d["batchId"] for d in query("/api/data/datasets")}
+    market = datasets["dwd_asset_daily"]
+    assets = {r["windCode"]: r for r in query("/api/data/assets")}
+    latest = feature("latest")
+    stream = latest["assets"]
+    by_code = {r["windCode"]: r for r in stream}
+    check(assets and assets.keys() == by_code.keys() and len(stream) == len(assets), "Unexpected assets")
+    check(latest["batchId"] == market and {r["batchId"] for r in stream} == {market}, "Market batch mismatch")
+    for row in stream:
+        asset = assets[row["windCode"]]
+        check(isinstance(row["assetId"], str) and int(row["assetId"]) > 0, "String assetId required")
+        check(all(row[k] == asset[k] for k in ("measure", "assetId", "unit")), "Wrong asset or measure")
+    feature("health")
+    catalog = feature("catalog")
+    versions = {entry["versionId"] for entry in catalog}
+    field_names = {entry["definition"]["key"]: entry["apiField"] for entry in catalog}
+    check(field_names["macd_dif"] == "macdDif", "Catalog does not describe HTTP fields")
+    summary = query("/api/data/assets/summary")
+    check(summary["batchId"] == market and len(summary["assets"]) == len(stream), "Inconsistent summary")
+    checked, unknown = compare_history(feature, summary, by_code, field_names)
+    current = next(row for row in stream if row["windCode"] == "000300.SH")
+    params = {"batchId": market, "windCode": current["windCode"], "measure": current["measure"]}
+    for field in ("indicatorVersion", "featureVersion", "eventVersion"):
+        check(current[field] in versions, "Unknown " + field)
+    daily = feature("history", {**params, "limit": 120})
+    check(daily[0]["tradeDate"] == current["tradeDate"] and len(daily) == 120, "Latest / history mismatch")
+    both = {**params, "assetId": current["assetId"]}
+    exact = feature("history", {**both, "tradeDate": daily[1]["tradeDate"]})
+    check(exact == daily[1:2], "Dual identifier or tradeDate mismatch")
+    older = feature("history", {**both, "before": daily[0]["tradeDate"], "limit": 1})
+    check(older == exact, "History cursor must exclude the boundary")
+    other = next(r for r in stream if r["assetId"] != current["assetId"])
+    feature("history", {**both, "assetId": other["assetId"]}, status=400)
+    feature("history", {**both, "measure": "yield"}, status=400)
+    feature("history", {**both, "assetId": str(2**64)}, status=400)
+    feature("history", {**both, "assetId": "0"}, status=400)
+    feature("history", {**both, "before": daily[0]["tradeDate"], "tradeDate": daily[1]["tradeDate"]}, status=400)
+    feature("events", {"batchId": market, "asset": current["windCode"]}, status=400)
+    stale = ("0" if market[0] != "0" else "1") + market[1:]
+    for path in ("latest", "groups", "events", "history", "alerts"):
+        feature(path, {**(both if path in ("history", "alerts") else {}), "batchId": stale}, status=409)
+    days = [date.fromisoformat(r["tradeDate"]) for r in daily]
+    friday = next(day for day in days[2:] if day.weekday() == 4)
+    sunday = (friday + timedelta(days=2)).isoformat()
+    check(not feature("history", {**params, "tradeDate": sunday}), "Unexpected prior close on Sunday")
+    initial_date = assets[current["windCode"]]["startDate"]
+    first_quote = feature("history", {**both, "tradeDate": initial_date})
+    check(len(first_quote) == 1 and first_quote[0]["sampleCount"] == 0, "Bad first observation")
+    check(first_quote[0]["qualityStatus"] == "warmup" and first_quote[0]["state"] is None, "Missing warmup")
+    check(first_quote[0]["macdDif"] is None, "Unexpected MACD on first observation")
+    for row in daily:
+        check(
+            math.isclose(row["macdHist2x"], 2 * (row["macdDif"] - row["macdDea"]), abs_tol=1e-10),
+            "Wrong MACD multiplier",
+        )
+        if row["state"] is not None:
+            check(
+                math.isclose(sum(row["featureContributions"]), row["distanceMarginSq"], abs_tol=1e-9),
+                "Contributions do not explain the margin",
+            )
+    groups = feature("groups", {"batchId": market, "limit": 20})
+    check(groups and groups[0]["groupVersion"] in versions, "No registered market groups")
+    check(
+        any(r["turnoverBatchId"] == datasets["dwd_indicator_value"] for r in groups), "Indicator mismatch"
+    )
+    check(any(r["meanCorrelation60"] is not None for r in groups), "No correlation matrix")
+    older = feature("groups", {"batchId": market, "before": groups[0]["tradeDate"], "limit": 1})
+    check(older[0] == groups[1], "Group cursor mismatch")
+    exact_group = feature("groups", {"batchId": market, "tradeDate": groups[1]["tradeDate"]})
+    check(exact_group == groups[1:2], "Group date mismatch")
+    expanded = feature("groups", {"batchId": market, "limit": 20, "votes": "true"})
+    check(len(expanded) == len(groups), "Equity comparison page mismatch")
+    comparable = 0
+    for row, original in zip(expanded, groups, strict=True):
+        votes = row.pop("equityVotes")
+        check(original == row, "Group projection changed unrelated fields")
+        check([m["windCode"] for m in votes["members"]] == row["equityCodes"], "Unexpected vote order")
+        ids = [assets[c]["assetId"] for c in row["equityCodes"]]
+        check(row["equityAssetIds"] == ids == [m["assetId"] for m in votes["members"]], "Vote ID mismatch")
+        if votes["modelLabel"] and votes["referenceLabel"]:
+            comparable += 1
+    check(comparable, "No comparable equity votes")
+    for scope in ({"batchId": market}, {"batchId": market, "windCode": current["windCode"]}):
+        events = feature("events", {**scope, "limit": 2})
+        days = sorted({r["tradeDate"] for r in events})
+        check(len(days) == 2 and len({r["eventId"] for r in events}) == len(events), "Event page mismatch")
+        first = feature("events", {**scope, "limit": 1, "before": days[-1]})
+        check([r for r in events if r["tradeDate"] == days[0]] == first, "Partial event date")
+        check(feature("events", {**scope, "tradeDate": days[0]}) == first, "Event date mismatch")
+        check(all(r["assetId"] == assets[r["windCode"]]["assetId"] for r in events), "Event ID mismatch")
+    feature("events", {"batchId": market, "limit": 101}, status=400)
+    feature("groups", {"batchId": "invalid"}, status=400)
+    risk = feature("alerts", params)
+    check(risk["status"]["consuming"], "Alert consumer offline")
+    for rows in risk["history"].values():
+        for row in rows:
+            check(assets[row["windCode"]]["assetId"] == row["assetId"], "Alert ID mismatch")
+    report = feature("research", {"batchId": market})
+    if require_research:
+        check(report["available"] and report["batchId"] == market, "Research unavailable")
+        feature("research", {"batchId": stale}, status=409)
+    if check_schema:
+        check(validated == schemas.keys(), "Incomplete OpenAPI response validation")
+    return {
+        **({"validated_schemas": sorted(validated)} if check_schema else {}),
+        "assets": len(assets),
+        "history_points_matched": checked,
+        "availability_unknown_in_sample": unknown,
+        "batch_id": market,
+        "batch_conflict": 409,
+        "exact_nontrading_day_empty": sunday,
+        "first_warmup_date": initial_date,
+        "rows": sum(int(r["observations"]) for r in stream),
+        "catalog": len(catalog),
+        "versions": len(versions),
+        "source": latest["source"],
+        "unauthenticated": 401,
+        "matching_packages": True,
+        "alerts": risk["status"]["totals"],
+        "research": report["available"],
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--port", type=int, default=18000)
+    parser.add_argument("--check-schema", action="store_true", help="Validate live responses with PyYAML and jsonschema")
+    args = parser.parse_args()
+    print(
+        json.dumps(
+            verify(
+                args.port,
+                os.environ["GUOYUAN_AUTH_ADMIN_USERNAME"],
+                os.environ["GUOYUAN_AUTH_ADMIN_PASSWORD"],
+                check_schema=args.check_schema,
+            ),
+            indent=2,
+        )
+    )

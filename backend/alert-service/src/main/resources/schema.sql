@@ -1,6 +1,13 @@
 CREATE TABLE IF NOT EXISTS feature_version (
     version_id VARCHAR(128) PRIMARY KEY, factors JSON NOT NULL
 );
+CREATE TABLE IF NOT EXISTS feature_definition (
+    version_id VARCHAR(128) NOT NULL, feature_key VARCHAR(64) NOT NULL, sort_index SMALLINT NOT NULL,
+    definition JSON NOT NULL, checksum CHAR(64) NOT NULL, listed BOOLEAN NOT NULL DEFAULT TRUE,
+    updated_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    PRIMARY KEY (version_id, feature_key),
+    FOREIGN KEY (version_id) REFERENCES feature_version(version_id)
+);
 CREATE TABLE IF NOT EXISTS alert_rule (
     rule_version CHAR(64) PRIMARY KEY, checksum CHAR(64) NOT NULL,
     profile VARCHAR(16) NOT NULL, definition JSON NOT NULL, registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP

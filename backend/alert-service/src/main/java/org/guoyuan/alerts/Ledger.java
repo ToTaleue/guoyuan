@@ -31,10 +31,6 @@ class Ledger {
     void register() {
         transaction.executeWithoutResult(status -> {
             db.update("""
-                    INSERT INTO feature_version (version_id, factors) VALUES (?, ?)
-                    ON DUPLICATE KEY UPDATE version_id = version_id
-                    """, "guoyuan-daily-v1/" + Policy.VERSION, json.writeValueAsString(Policy.FIELDS));
-            db.update("""
                     INSERT INTO alert_rule (rule_version, checksum, profile, definition) VALUES (?, ?, ?, ?)
                     ON DUPLICATE KEY UPDATE rule_version = rule_version
                     """, rule.version(), rule.checksum(), rule.profile(), rule.source());
