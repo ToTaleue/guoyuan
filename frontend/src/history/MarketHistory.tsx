@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { cachedMarket, cachedMarkets, clearMarketCache, loadEarlierMarket, loadMarket, loadMarkets } from './market-data'
+import { cachedMarket, cachedMarkets, clearMarketCache, defaultMarketCode, loadEarlierMarket, loadMarket, loadMarkets, sortMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
 import type { Market, MarketSummary, Point } from './market-data'
 import { ApiError } from '../api'
@@ -16,7 +16,6 @@ const defaultFavorites = ['000300.SH', 'SPX.GI', 'NDX.GI', 'HSI.HI']
 const largeScreen = '(min-width: 1600px) and (min-height: 950px)'
 
 const ranges = [ ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365] ] as const
-const preferred = ['沪深300', '标普500', '纳斯达克100', '恒生指数', 'COMEX黄金期货', 'Brent原油', '美元指数DXY', '中国10年国债收益率', '美国10年期国债收益率', '比特币BTC']
 const number = (value: number, decimals = 2) => value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
 const signed = (value: number, digits = 2) => `${value >= 0 ? '+' : ''}${number(value, digits)}`
 const isYield = (market: MarketSummary) => market.measure === 'yield'
@@ -107,7 +106,7 @@ function SelectedPriceChart({ summary, ...props }: PriceChartProps & { summary: 
   useEffect(() => {
     const controller = new AbortController()
     setError('')
-    loadMarket(summary, token, controller.signal).then(next => {
+    loadMarket(summary, token).then(next => {
       if (controller.signal.aborted) return
       if (next.points.length === 0) setError('当前批次没有可用的行情观测')
       else setMarket(next)
@@ -268,14 +267,9 @@ function CalendarHistory({ token, onSessionExpired }: { token: string; onSession
   return <EconomicCalendar date={date} setDate={setDate} token={token} onSessionExpired={onSessionExpired}/>
 }
 
-function sortMarkets(markets: MarketSummary[]) {
-  const rank = (market: MarketSummary) => preferred.includes(market.name) ? preferred.indexOf(market.name) : 999
-  return [...markets].sort((a, b) => rank(a) - rank(b))
-}
-
 function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
   const [markets, setMarkets] = useState(() => sortMarkets(cachedMarkets(token) ?? []))
-  const [selectedCode, setSelectedCode] = useState('000300.SH')
+  const [selectedCode, setSelectedCode] = useState(defaultMarketCode)
   const [range, setRange] = useState<ChartRange>({ days: 180 })
   const [calendarDate, setCalendarDate] = useState('')
   const [error, setError] = useState('')
@@ -306,7 +300,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
   useEffect(() => {
     const controller = new AbortController()
     setError('')
-    loadMarkets(token, controller.signal).then(items => {
+    loadMarkets(token).then(items => {
       if (controller.signal.aborted) return
       setMarkets(sortMarkets(items))
       if (items.length === 0) setError('当前批次没有可用的行情观测')

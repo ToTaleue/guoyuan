@@ -2,18 +2,44 @@ import { ConfigProvider, Result, theme } from 'antd'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { Session } from './api'
-import { clearMarketCache } from './history/market-data'
+import { clearMarketCache, prefetchMarkets } from './history/market-data'
+import { calendarQualityPath, clearPageData, datasetPath, loadPageData, publishersPath } from './page-data'
+import { loadFirstContent } from './content/content-data'
 import { Icon, type IconName } from './WorkspaceIcon'
 import './history/market.css'
 import './workspace.css'
 
-const LoginPage = lazy(() => import('./LoginPage'))
-const HomePage = lazy(() => import('./DatasetCatalog').then(module => ({ default: module.HomePage })))
-const DatasetCatalog = lazy(() => import('./DatasetCatalog').then(module => ({ default: module.DatasetCatalog })))
-const MarketHistory = lazy(() => import('./history/MarketHistory').then(module => ({ default: module.MarketHistory })))
-const LineagePage = lazy(() => import('./LineagePage').then(module => ({ default: module.LineagePage })))
+const loadCatalog = () => import('./DatasetCatalog')
+const loadHistory = () => import('./history/MarketHistory')
+const loadContent = () => import('./content/ContentWorkspace')
+const loadLineage = () => import('./LineagePage')
 
-const ContentWorkspace = lazy(() => import('./content/ContentWorkspace'))
+const LoginPage = lazy(() => import('./LoginPage'))
+const HomePage = lazy(() => loadCatalog().then(module => ({ default: module.HomePage })))
+const DatasetCatalog = lazy(() => loadCatalog().then(module => ({ default: module.DatasetCatalog })))
+const MarketHistory = lazy(() => loadHistory().then(module => ({ default: module.MarketHistory })))
+const LineagePage = lazy(() => loadLineage().then(module => ({ default: module.LineagePage })))
+const ContentWorkspace = lazy(loadContent)
+
+async function prefetchPage(path: string, token: string) {
+  switch (path) {
+    case '/':
+      await Promise.allSettled([loadCatalog(), loadPageData(datasetPath, token)])
+      break
+    case '/history':
+      await Promise.allSettled([loadHistory(), import('./history/EconomicCalendar'), prefetchMarkets(token)])
+      break
+    case '/content':
+      await Promise.allSettled([loadContent(), loadPageData(publishersPath, token), loadFirstContent(token)])
+      break
+    case '/catalog':
+      await Promise.allSettled([loadCatalog(), loadPageData(datasetPath, token), loadPageData(calendarQualityPath, token)])
+      break
+    case '/lineage':
+      await Promise.allSettled([loadLineage()])
+      break
+  }
+}
 
 const sessionKey = 'guoyuan.auth.session'
 const pages: { path: string; name: string; icon: IconName }[] = [
@@ -48,6 +74,7 @@ export function App() {
   const logout = useCallback(() => {
     sessionStorage.removeItem(sessionKey)
     clearMarketCache()
+    clearPageData()
     setSession(null)
     setAccountOpen(false)
   }, [])
@@ -61,6 +88,36 @@ export function App() {
     return () => window.clearTimeout(timeout)
   }, [session, logout])
 
+  useEffect(() => {
+    if (!session) return
+    const pending = ['/history', '/content', '/catalog', '/lineage']
+    let cancelled = false
+    let timer: number | undefined
+    let idle: number | undefined
+    async function preloadNext() {
+      const path = pending.shift()
+      if (cancelled || !path || !session) return
+      await prefetchPage(path, session.accessToken)
+      if (!cancelled) schedule()
+    }
+    function schedule() {
+      if (!pending.length) return
+      timer = window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+          idle = window.requestIdleCallback(() => void preloadNext(), { timeout: 1500 })
+        } else {
+          void preloadNext()
+        }
+      }, 300)
+    }
+    schedule()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      if (idle !== undefined) window.cancelIdleCallback(idle)
+    }
+  }, [session])
+
   return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
     {!session ? <Suspense fallback={<div className="event-empty" role="status">正在加载登录页…</div>}>
       <LoginPage onLogin={onLogin}/>
@@ -71,7 +128,7 @@ export function App() {
           <button className="workspace-icon-button" title={collapsed ? '展开导航' : '折叠导航'} aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed(value => !value)}><Icon name="panel"/></button>
         </div>
         <nav className="workspace-nav" aria-label="主导航">
-          {pages.map(page => <NavLink end={page.path === '/'} to={page.path} key={page.path} title={page.name}><Icon name={page.icon}/><span>{page.name}</span></NavLink>)}
+          {pages.map(page => <NavLink end={page.path === '/'} to={page.path} key={page.path} title={page.name} onPointerEnter={() => void prefetchPage(page.path, session.accessToken)} onFocus={() => void prefetchPage(page.path, session.accessToken)}><Icon name={page.icon}/><span>{page.name}</span></NavLink>)}
         </nav>
         <section className="workspace-account-card">
           <button className="workspace-account" aria-expanded={accountOpen} aria-label="账户菜单" onClick={() => setAccountOpen(value => !value)}>

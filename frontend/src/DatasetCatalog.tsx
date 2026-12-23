@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
-import { ApiError, request } from './api'
+import { ApiError } from './api'
+import { calendarQualityPath, datasetPath, loadPageData, readPageData } from './page-data'
 import { Icon } from './WorkspaceIcon'
 import { SourceDetails } from './SourceDetails'
 
@@ -13,17 +14,18 @@ const dimensionNames: Record<string, string> = { dim_asset: '资产', dim_indica
 const labels: Record<string, string> = { number: '单值', range: '区间', votes: '票数', blank: '空白', unpublished: '未公布', placeholder: '占位值', not_applicable: '不适用', review: '待核查' }
 const count = (value: number) => value.toLocaleString('zh-CN')
 function useData<T>(path: string, { token, onSessionExpired }: Props) {
-  const [data, setData] = useState<T>()
+  const [data, setData] = useState(() => readPageData<T>(path, token))
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
+  const [loading, setLoading] = useState(data === undefined)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    if (!path) return
-    const controller = new AbortController()
-    setData(undefined)
+    const cached = readPageData<T>(path, token)
     setError('')
-    setLoading(true)
-    request<T>(path, { signal: controller.signal }, token).then(result => { if (!controller.signal.aborted) setData(result) }).catch(error => {
+    setData(cached)
+    setLoading(cached === undefined)
+    if (cached !== undefined) return
+    const controller = new AbortController()
+    loadPageData<T>(path, token).then(result => { if (!controller.signal.aborted) setData(result) }).catch(error => {
       if (controller.signal.aborted) return
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
       else setError(error instanceof Error ? error.message : '查询失败')
@@ -37,7 +39,7 @@ function ResultsState({ loading, error, retry }: { loading: boolean; error: stri
   return loading ? <div className="event-empty">正在读取数据…</div> : null
 }
 export function HomePage(props: Props) {
-  const result = useData<Dataset[]>('/api/data/datasets', props)
+  const result = useData<Dataset[]>(datasetPath, props)
   return <div className="market-page">
     <header className="market-page-heading"><h1>主页</h1></header>
     <div className="home-topics">
@@ -52,7 +54,7 @@ export function HomePage(props: Props) {
   </div>
 }
 function CalendarQuality(props: Props) {
-  const result = useData<Quality>('/api/data/calendar/quality', props)
+  const result = useData<Quality>(calendarQualityPath, props)
   const data = result.data
   return <section className="market-panel quality-panel"><div className="panel-heading"><strong>经济日历数据质量</strong><span>当前已导入批次</span></div>
     {data && <><div className="quality-stats"><div><small>已匹配指标</small><strong>{count(data.matched)}</strong></div><div><small>未匹配指标</small><strong>{count(data.unmatched)}</strong></div><div><small>发布记录</small><strong>{count(data.rows)}</strong></div></div>
@@ -68,7 +70,7 @@ function SourceLookup({ sourceId, ...props }: Props & { sourceId: string }) {
   </section>
 }
 export function DatasetCatalog(props: Props) {
-  const result = useData<Dataset[]>('/api/data/datasets', props)
+  const result = useData<Dataset[]>(datasetPath, props)
   const [params] = useSearchParams()
   const [query, setQuery] = useState('')
   const source = params.get('source')

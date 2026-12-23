@@ -1,6 +1,7 @@
 import { Icon } from '../WorkspaceIcon'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
+import { calendarPath, loadPageData, readPageData } from '../page-data'
 import { Table } from 'antd'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 
@@ -27,9 +28,9 @@ function clockText(seconds: number) {
 export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
   date: string; setDate: (date: string) => void; token: string; onSessionExpired: () => void
 }) {
-  const [data, setData] = useState<Day>()
+  const [data, setData] = useState(() => readPageData<Day>(calendarPath(date), token))
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(data === undefined)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState<SourceLocation>()
   const [sourceLoading, setSourceLoading] = useState('')
@@ -37,12 +38,15 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
   const [region, setRegion] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
+    const path = calendarPath(date)
+    const cached = readPageData<Day>(path, token)
+    setLoading(cached === undefined)
     setError('')
-    setData(undefined)
+    setData(cached)
     setRegion('')
-    request<Day>(date ? `/api/data/calendar?date=${encodeURIComponent(date)}` : '/api/data/calendar', { signal: controller.signal }, token)
+    if (cached !== undefined) return
+    const controller = new AbortController()
+    loadPageData<Day>(path, token)
       .then(result => { if (!controller.signal.aborted) setData(result) })
       .catch(error => {
         if (controller.signal.aborted) return

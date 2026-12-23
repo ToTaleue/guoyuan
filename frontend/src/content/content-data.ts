@@ -1,4 +1,5 @@
 import { request } from '../api'
+import { loadPageData } from '../page-data'
 
 export type SourceType = 'news' | 'x_post' | 'wechat' | 'research_report'
 export type Direction = 'bullish' | 'bearish' | 'neutral' | 'unknown'
@@ -35,9 +36,17 @@ export type Detail = {
 }
 export type ContentPage = { items: Card[]; nextCursor: string | null }
 
+export const contentPageSize = '8'
+const firstContentPath = `/api/data/content?limit=${contentPageSize}`
+
+export function loadFirstContent(token: string) {
+  return loadPageData<ContentPage>(firstContentPath, token)
+}
+
 export function loadContent(params: URLSearchParams, token: string, signal: AbortSignal) {
   const path = params.has('q') ? '/api/data/content/search' : '/api/data/content'
-  return request<ContentPage>(`${path}?${params}`, { signal }, token)
+  const url = `${path}?${params}`
+  return url === firstContentPath ? loadFirstContent(token) : request<ContentPage>(url, { signal }, token)
 }
 
 export function loadContentDetail(id: string, token: string, signal: AbortSignal) {

@@ -1,10 +1,11 @@
 import { Drawer } from 'antd'
 import { Fragment, useEffect, useRef, useState, type FormEvent } from 'react'
 import { useSearchParams } from 'react-router'
-import { ApiError, request } from '../api'
+import { ApiError } from '../api'
+import { loadPageData, publishersPath, readPageData } from '../page-data'
 import { Icon, type IconName } from '../WorkspaceIcon'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
-import { loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
+import { contentPageSize, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
 import { ContentBody, EvidenceText } from './ContentBody'
 import './content.css'
 
@@ -216,7 +217,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const variant = layouts.find(layout => layout.key === params.get('variant')) ?? layouts[0]
   const query = params.get('q') ?? ''
   const [draft, setDraft] = useState(query)
-  const [publishers, setPublishers] = useState<Publisher[]>([])
+  const [publishers, setPublishers] = useState(() => readPageData<Publisher[]>(publishersPath, token) ?? [])
   const [publisherFailed, setPublisherFailed] = useState(false)
   const source = params.get('sourceType') ?? ''
   const publisher = params.get('publisherId') ?? ''
@@ -250,7 +251,9 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   }, [])
   useEffect(() => {
     const abort = new AbortController()
-    request<Publisher[]>('/api/data/content/publishers', { signal: abort.signal }, token).then(setPublishers).catch(error => {
+    loadPageData<Publisher[]>(publishersPath, token).then(items => {
+      if (!abort.signal.aborted) setPublishers(items)
+    }).catch(error => {
       if (abort.signal.aborted) return
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
       else setPublisherFailed(true)
@@ -260,7 +263,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   useEffect(() => {
     if (invalidDates) return
     const abort = new AbortController()
-    const filters = new URLSearchParams({ limit: '8' })
+    const filters = new URLSearchParams({ limit: contentPageSize })
     for (const [name, value] of Object.entries({ q: query, sourceType: source, publisherId: publisher, from, assetId, cursor })) if (value) filters.set(name, value)
     if (through) filters.set('to', exclusiveEnd(through))
     if (query) filters.set('sort', sort)
