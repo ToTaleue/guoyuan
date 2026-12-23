@@ -1,0 +1,40 @@
+server:
+  address: ${GUOYUAN_GATEWAY_BIND_ADDRESS:127.0.0.1}
+  port: ${GUOYUAN_GATEWAY_PORT:18080}
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    nacos:
+      discovery:
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:18848}
+        register-enabled: false
+    gateway:
+      server:
+        webflux:
+          httpclient:
+            websocket:
+              proxy-ping: true
+          routes:
+            - id: push-service
+              uri: lb:ws://push-service
+              predicates:
+                - Path=/ws/push
+                - Method=GET
+            - id: auth-service
+              uri: lb://auth-service
+              predicates:
+                - Path=/api/auth/login,/api/auth/jwks,/api/auth/accounts
+            - id: data-service
+              uri: lb://data-service
+              predicates:
+                - Path=/api/data/**
+
+guoyuan:
+  push:
+    allowed-origins: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:http://127.0.0.1:5173}
+  auth:
+    jwks-uri: ${GUOYUAN_JWKS_URI:http://127.0.0.1:18084/api/auth/jwks}
+    issuer: ${GUOYUAN_JWT_ISSUER:guoyuan-auth}
+    audience: ${GUOYUAN_JWT_AUDIENCE:guoyuan-market}

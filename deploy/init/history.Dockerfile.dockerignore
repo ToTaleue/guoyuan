@@ -1,0 +1,14 @@
+**
+!deploy/
+!deploy/init/
+!deploy/init/import_history.py
+!deploy/init/history-requirements.txt
+!deploy/init/mysql/
+!deploy/init/mysql/*.sql
+!deploy/init/clickhouse/
+!deploy/init/clickhouse/*.sql
+!data-pipelines/
+!data-pipelines/ingest/
+!data-pipelines/ingest/history_manifest.py
+!deploy/openmetadata/
+!deploy/openmetadata/*.py

@@ -40,7 +40,7 @@ class PrepareTest(unittest.TestCase):
         self.root = Path(folder.name)
         self.input = self.root / "market_daily.parquet"
         self.args = argparse.Namespace(
-            daily_file=self.input, batch_dir=None, dwd_file=None, dictionary=None, models=None
+            daily_file=self.input, batch_dir=None, dwd_file=None, dictionary=None, models=None, warehouse=None
         )
 
     def produce(self, rows):

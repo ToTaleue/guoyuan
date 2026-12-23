@@ -10,6 +10,7 @@ import hashlib
 import json
 import re
 import shutil
+import sys
 import uuid
 from datetime import UTC, date
 from decimal import Decimal
@@ -17,6 +18,10 @@ from pathlib import Path
 
 import pyarrow.compute as pc
 import pyarrow.parquet as pq
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from ingest.warehouse import Warehouse
+from modeling.regime.inputs import artifact_path, turnover_observations
 
 
 def check(value, why):
@@ -91,9 +96,18 @@ def export_model(model, code, measure, unit, folder):
 
 def prepare(args, target):
     (target / "models").mkdir()
-    models = json.loads(args.models.read_text(encoding="utf8")) if args.models else {}
+    models = json.loads(artifact_path(args.models).read_text(encoding="utf8")) if args.models else {}
     expected = None
-    if args.batch_dir:
+    warehouse = None
+    turnover = {}
+    turnover_count = 0
+    if args.warehouse:
+        warehouse = Warehouse(args.warehouse)
+        table, catalog = warehouse.market()
+        turnover = turnover_observations(None, warehouse=warehouse)
+        expected = warehouse.datasets["dwd_asset_daily"]["batch_id"]
+        key = "wind_code"
+    elif args.batch_dir:
         path, catalog, expected = load_batch(args.batch_dir)
         key = "asset_id"
     else:
@@ -109,13 +123,13 @@ def prepare(args, target):
             check(catalog, "Empty asset dictionary")
             check(len({v["wind_code"] for v in catalog.values()}) == len(catalog), "Duplicate Wind code")
     check(not args.dwd_file or catalog, "DWD requires an asset dictionary")
-    source = pq.ParquetFile(path)
-    names = source.schema_arrow.names
-    # Use only source values, even when the input is a DWS snapshot for parity testing.
-    columns = [key, "trade_date", "measure", "value", "source_file_id", "source_line", "batch_id"]
     time_field = "source_available_at" if args.daily_file else "available_at"
-    columns.extend(c for c in ("unit", time_field) if c in names)
-    table = source.read(columns=columns)
+    if warehouse is None:
+        source = pq.ParquetFile(path)
+        # Use only source values, even when the input is a DWS snapshot for parity testing.
+        columns = [key, "trade_date", "measure", "value", "source_file_id", "source_line", "batch_id"]
+        columns.extend(c for c in ("unit", time_field) if c in source.schema_arrow.names)
+        table = source.read(columns=columns)
     check(len(table) > 0, "Empty snapshot")
     order = pc.sort_indices(table, sort_keys=[("trade_date", "ascending"), (key, "ascending")])
     last, versions, counts, identities = {}, {}, {}, {}
@@ -196,6 +210,19 @@ def prepare(args, target):
                     "revision": 0,
                     "model_version": versions.get(code),
                 }
+                # Carry the independent raw fact once on the first envelope of its day.
+                # It belongs to the batch, never to the carrier asset or its model.
+                if day in turnover:
+                    amount, source = turnover.pop(day)
+                    message["turnover"] = {
+                        "trillion": format(amount if amount else Decimal(0), "f"),
+                        "batch_id": warehouse.datasets["dwd_indicator_value"]["batch_id"],
+                        "source_file_id": digest(source["source_file_id"]),
+                        "source_row": int(source["source_row"]),
+                        "source_column": source["source_column"],
+                        "source_sheet": source["source_sheet"],
+                    }
+                    turnover_count += 1
                 out.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
     if args.batch_dir:
         check(
@@ -209,6 +236,10 @@ def prepare(args, target):
         "models": len(versions),
         "sha256": sha(target / "observations.ndjson"),
     }
+    if warehouse is not None:
+        summary["package_id"] = warehouse.package_id
+        summary["turnover_rows"] = turnover_count
+        summary["turnover_outside_market_dates"] = len(turnover)
     (target / "input.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
     return summary
 
@@ -216,6 +247,7 @@ def prepare(args, target):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--warehouse", type=Path, help="History package directory containing manifest.json")
     source.add_argument("--batch-dir", type=Path)
     source.add_argument("--daily-file", type=Path)
     source.add_argument("--dwd-file", type=Path)
@@ -223,8 +255,9 @@ def main():
     parser.add_argument("--models", type=Path)
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    if (args.dwd_file and not args.dictionary) or (args.batch_dir and args.dictionary):
-        parser.error("DWD requires --dictionary. A staged batch has its own catalog.")
+    if (args.dwd_file and not args.dictionary) or ((args.batch_dir or args.warehouse) and args.dictionary):
+        parser.error("DWD requires --dictionary. A staged batch or warehouse has its own catalog.")
+    args.output = artifact_path(args.output)
     check(not args.output.exists(), "Choose a new output directory")
     args.output.parent.mkdir(parents=True, exist_ok=True)
     # Inherit the parent ACL so a read-only bind mount in Docker Desktop can access the result.
