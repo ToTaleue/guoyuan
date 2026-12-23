@@ -21,10 +21,17 @@ rtk proxy docker compose up --build -d --wait
 
 通过网关向 `POST /api/auth/login` 发送包含 `username` 和 `password` 的 JSON。用响应中的 `accessToken` 设置 `Authorization: Bearer <accessToken>`，即可请求 `GET /api/data/assets` 和 `GET /api/data/assets/1/daily`。前端 Vite 开发服务器默认把 `/api` 转发到该网关。
 
-## 本机构建
+## 本机构建与测试
+
+使用 JDK 25。在仓库根目录运行以下命令。
 
 ```sh
 rtk proxy backend/mvnw -f backend/pom.xml verify
 ```
 
-使用 JDK 25。仅启动历史数据仓库时运行 `docker compose up --build -d --wait adminer`，联合演示 OpenMetadata 时启用 `lineage` profile。
+测试使用内存数据库和本地 HTTP 样本，可独立于 Compose 运行。JaCoCo 按模块生成行覆盖率报告。
+
+- [数据服务覆盖率](data-service/target/site/jacoco/index.html)
+- [API 网关覆盖率](api-gateway/target/site/jacoco/index.html)
+
+仅启动历史数据仓库时运行 `docker compose up --build -d --wait adminer`，联合演示 OpenMetadata 时启用 `lineage` profile。
