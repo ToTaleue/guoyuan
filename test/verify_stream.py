@@ -61,7 +61,18 @@ def stream(path):
             yield f
         return
     sql = "SELECT * FROM guoyuan.daily FINAL SETTINGS output_format_json_quote_decimals=1 FORMAT JSONEachRow"
-    cmd = ["docker", "compose", "exec", "-T", "clickhouse", "clickhouse-client", "--query", sql]
+    cmd = [
+        "docker",
+        "compose",
+        "-f",
+        "docker-compose.stream.yml",
+        "exec",
+        "-T",
+        "clickhouse",
+        "clickhouse-client",
+        "--query",
+        sql,
+    ]
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True, encoding="utf8") as proc:
         try:
             yield proc.stdout

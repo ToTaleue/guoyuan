@@ -1,0 +1,84 @@
+package com.guoyuan.market.gateway;
+
+import java.time.Duration;
+import java.util.Set;
+
+import reactor.core.publisher.Mono;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpCookie;
+import org.springframework.http.HttpMethod;
+import org.springframework.security.authorization.AuthorizationDecision;
+import org.springframework.security.authorization.AuthorizationResult;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
+import org.springframework.security.config.web.server.ServerHttpSecurity;
+import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
+import org.springframework.security.oauth2.jwt.JwtAudienceValidator;
+import org.springframework.security.oauth2.jwt.JwtTimestampValidator;
+import org.springframework.security.oauth2.jwt.JwtValidators;
+import org.springframework.security.oauth2.jwt.NimbusReactiveJwtDecoder;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.security.oauth2.server.resource.authentication.BearerTokenAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
+import org.springframework.security.oauth2.server.resource.web.server.authentication.ServerBearerTokenAuthenticationConverter;
+import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
+import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
+import org.springframework.util.StringUtils;
+
+@Configuration(proxyBeanMethods = false)
+@EnableWebFluxSecurity
+class GatewaySecurity {
+
+    private static final String PUSH_PATH = "/ws/push";
+
+    @Bean
+    SecurityWebFilterChain gatewaySecurityChain(ServerHttpSecurity http,
+                                                @Value("${guoyuan.push.allowed-origins}") Set<String> allowedOrigins) {
+        var pushHandshake = ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, PUSH_PATH);
+        var bearerHeader = new ServerBearerTokenAuthenticationConverter();
+        return http
+                .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
+                .csrf(ServerHttpSecurity.CsrfSpec::disable)
+                .authorizeExchange(auth -> auth
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health").permitAll()
+                        .pathMatchers(HttpMethod.GET, PUSH_PATH).access((authentication, context) -> {
+                            String origin = context.getExchange().getRequest().getHeaders().getOrigin();
+                            return authentication
+                                    .<AuthorizationResult>map(authenticated -> new AuthorizationDecision(
+                                            authenticated instanceof JwtAuthenticationToken
+                                                    && origin != null && allowedOrigins.contains(origin)))
+                                    .defaultIfEmpty(new AuthorizationDecision(false));
+                        })
+                        .pathMatchers("/api/**").authenticated()
+                        .anyExchange().denyAll())
+                .oauth2ResourceServer(oauth -> oauth
+                        .bearerTokenConverter(exchange -> pushHandshake.matches(exchange).flatMap(match -> {
+                            if (!match.isMatch()) {
+                                return bearerHeader.convert(exchange);
+                            }
+                            return Mono.justOrEmpty(exchange.getRequest().getCookies().getFirst("guoyuan_ws"))
+                                    .map(HttpCookie::getValue)
+                                    .filter(StringUtils::hasText)
+                                    .map(BearerTokenAuthenticationToken::new);
+                        }))
+                        .jwt(Customizer.withDefaults()))
+                .build();
+    }
+
+    @Bean
+    ReactiveJwtDecoder gatewayJwtDecoder(@Value("${guoyuan.auth.jwks-uri}") String jwksUri,
+                                         @Value("${guoyuan.auth.issuer}") String issuer,
+                                         @Value("${guoyuan.auth.audience}") String audience) {
+        var decoder = NimbusReactiveJwtDecoder.withJwkSetUri(jwksUri).build();
+        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
+                JwtValidators.createDefaultWithIssuer(issuer),
+                new JwtTimestampValidator(Duration.ZERO),
+                new JwtAudienceValidator(audience)));
+        return decoder;
+    }
+}

@@ -1,0 +1,260 @@
+name: ${STREAM_PROJECT_NAME:-guoyuan-stream}
+
+x-ready: &ready
+  interval: 5s
+  timeout: 4s
+  retries: 40
+  start_period: 10s
+
+x-runner: &runner
+  image: guoyuan-daily:${STREAM_IMAGE_TAG:-local}
+  build: ./flink-jobs
+  pull_policy: never
+
+x-flink: &flink
+  <<: *runner
+  volumes:
+    - write-keys:/run/guoyuan:ro
+    - ${REPLAY_DIR:-./data-pipelines/replay}:/replay:ro
+  environment: &properties
+    ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-2.3.1.jar
+    FLINK_PROPERTIES: |
+      jobmanager.rpc.address: jobmanager
+      rest.address: jobmanager
+      rest.bind-address: 0.0.0.0
+      jobmanager.memory.process.size: 1280m
+      taskmanager.memory.process.size: 2048m
+      taskmanager.numberOfTaskSlots: 2
+      parallelism.default: 1
+      execution.checkpointing.storage: filesystem
+      execution.checkpointing.dir: s3://guoyuan-state/checkpoints
+      execution.checkpointing.savepoint-dir: s3://guoyuan-state/savepoints
+      execution.checkpointing.max-concurrent-checkpoints: 1
+      execution.checkpointing.timeout: 120s
+      execution.checkpointing.min-pause: 3s
+      execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+      restart-strategy.type: fixed-delay
+      restart-strategy.fixed-delay.attempts: 15
+      restart-strategy.fixed-delay.delay: 5s
+      s3.endpoint: http://seaweedfs:8333
+      s3.path.style.access: true
+      # Region is passed via AWS_REGION. The YAML endpoint must remain a scalar.
+      s3.connection.ssl.enabled: false
+
+services:
+  keys:
+    image: chrislusf/seaweedfs:4.57
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/bootstrap/keys.sh"]
+    volumes:
+      - ./deploy/init/keys.sh:/bootstrap/keys.sh:ro
+      - read-keys:/read
+      - write-keys:/write
+      - alert-keys:/alerts
+      - mysql-admin:/admin
+      - archive-keys:/archive
+
+  kafka:
+    image: apache/kafka:4.3.2
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null"]
+      interval: 15s
+      timeout: 10s
+
+  topics:
+    image: apache/kafka:4.3.2
+    depends_on:
+      kafka: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 1 --replication-factor 1 --config retention.ms=-1
+        done
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    entrypoint: ["/bin/sh", "/bootstrap/seaweed.sh"]
+    tmpfs: [/run/iam]
+    volumes:
+      - ./deploy/init/seaweed.sh:/bootstrap/seaweed.sh:ro
+      - write-keys:/write:ro
+      - archive-keys:/archive:ro
+      - seaweed-data:/data
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status"]
+
+  archive:
+    profiles: ["archive"]
+    image: guoyuan-archive:${STREAM_IMAGE_TAG:-local}
+    build: ./data-pipelines/archive
+    pull_policy: never
+    depends_on:
+      seaweedfs: {condition: service_healthy}
+    environment:
+      AWS_EC2_METADATA_DISABLED: "true"
+    volumes:
+      - archive-keys:/run/archive:ro
+      - ${REPLAY_DIR:-./data-pipelines/replay}:/feed:ro
+      - ${RULE_DIR:-./backend/alert-service}:/rules:ro
+      - ${MARKET_DIR:-./data-pipelines/ingest}:/market:ro
+      - ${DAILY_DIR:-./data-pipelines/modeling}:/daily:ro
+      - ${ARCHIVE_RESTORE_DIR:-./data/archives}:/restore
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8.56.12
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      - write-keys:/write:ro
+      - read-keys:/read:ro
+      - ./deploy/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./deploy/init/02-roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "clickhouse-client -q 'SHOW CREATE TABLE guoyuan.daily' >/dev/null && clickhouse-client -q 'SHOW CREATE USER stream_reader' >/dev/null"]
+
+  redis:
+    image: redis:8.2.12
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        printf 'requirepass %s\n' "$$(cat /read/redis)" > /data/redis.conf
+        exec /usr/local/bin/docker-entrypoint.sh redis-server /data/redis.conf --save '' --appendonly no
+    volumes:
+      - read-keys:/read:ro
+    tmpfs: [/data]
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /read/redis) redis-cli ping | grep -q PONG"]
+
+  jobmanager:
+    <<: *flink
+    command: ["standalone-job"]
+    environment:
+      <<: *properties
+      RESTORE_FROM: ${RESTORE_FROM:-}
+    depends_on:
+      seaweedfs: {condition: service_healthy}
+      topics: {condition: service_completed_successfully}
+      clickhouse: {condition: service_healthy}
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null"]
+
+  taskmanager:
+    <<: *flink
+    command: ["taskmanager"]
+    depends_on:
+      jobmanager: {condition: service_started}
+
+  replay:
+    <<: *runner
+    profiles: ["replay"]
+    command: ["replay"]
+    environment:
+      REPLAY_MODE: ${REPLAY_MODE:-demo}
+      DAY_PAUSE_MS: ${DAY_PAUSE_MS:-0}
+      CHECK_LATE: ${CHECK_LATE:-false}
+      FROM_DAY: ${FROM_DAY:-1900-01-01}
+      UNTIL_DAY: ${UNTIL_DAY:-2299-12-31}
+    volumes:
+      - ${REPLAY_DIR:-./data-pipelines/replay}:/replay:ro
+    depends_on:
+      topics: {condition: service_completed_successfully}
+      jobmanager: {condition: service_healthy}
+      taskmanager: {condition: service_started}
+
+  mysql:
+    image: mysql:8.4.13.1
+    depends_on:
+      keys: {condition: service_completed_successfully}
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /admin/mysql_root
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_DATABASE: guoyuan_alerts
+      MYSQL_USER: alert_service
+      MYSQL_PASSWORD_FILE: /alerts/alerts_mysql
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00"]
+    volumes:
+      - mysql-admin:/admin:ro
+      - alert-keys:/alerts:ro
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      <<: *ready
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /alerts/alerts_mysql) mysql --protocol=TCP -h 127.0.0.1 -ualert_service -Dguoyuan_alerts -e 'SELECT 1' >/dev/null"]
+
+  alert-service:
+    image: guoyuan-alerts:${STREAM_IMAGE_TAG:-local}
+    build: ./backend/alert-service
+    pull_policy: never
+    depends_on:
+      mysql: {condition: service_healthy}
+      topics: {condition: service_completed_successfully}
+    environment:
+      REPLAY_MODE: ${REPLAY_MODE:-demo}
+      ALERT_PROFILE: ${ALERT_PROFILE:-balanced}
+      ALERT_PUBLISH: ${ALERT_PUBLISH:-true}
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    volumes:
+      - alert-keys:/run/guoyuan:ro
+      - ${RULE_DIR:-./backend/alert-service}:/rules:ro
+
+  dashboard:
+    image: guoyuan-dashboard:${STREAM_IMAGE_TAG:-local}
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: backend/feature-service/Dockerfile
+    ports:
+      - "127.0.0.1:${DASHBOARD_PORT:-18765}:8080"
+    environment:
+      SERVER_COMPRESSION_ENABLED: "true"
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_TIMEOUT: 650ms
+      SPRING_DATA_REDIS_CONNECT_TIMEOUT: 650ms
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    volumes:
+      - read-keys:/run/guoyuan:ro
+    depends_on:
+      clickhouse: {condition: service_healthy}
+      redis: {condition: service_healthy}
+      jobmanager: {condition: service_started}
+      taskmanager: {condition: service_started}
+
+volumes:
+  read-keys:
+  write-keys:
+  kafka-data:
+  ch-data:
+  seaweed-data:
+  mysql-data:
+  alert-keys:
+  mysql-admin:
+  archive-keys:

@@ -24,7 +24,7 @@ def require(condition, detail):
 
 
 def compose(service, *args, timeout=120):
-    cmd = ["docker", "compose", "exec", "-T", service, *args]
+    cmd = ["docker", "compose", "-f", "docker-compose.stream.yml", "exec", "-T", service, *args]
     return subprocess.check_output(cmd, timeout=timeout).decode("utf8").splitlines()
 
 

@@ -1,5 +1,24 @@
-# 历史回放
+# 准备历史回放输入
 
-从 DWD 归档按批次和时间范围读取数据，按事件时间发布到 Kafka，用于验证和演示 Flink 作业。
+[prepare.py](prepare.py) 从任务一交付包读取行情，复用已核验的批次号、Wind 代码、指标口径、业务日期和原件行号。输出按日期、代码排序的原始观测，供 Kafka 发布器回放。此步骤不依赖在线服务。
 
-用 [prepare.py](prepare.py) 校验行情并导出有序观测和可选的冻结模型。Kafka 发布器位于 [Replay.java](../../flink-jobs/src/main/java/org/guoyuan/stream/Replay.java)。输入与复验命令见[任务二流式联调](../../docs/09-任务二流式联调.md)。
+## 使用历史交付包
+
+在仓库根目录执行。第一条命令生成[日频特征与冻结模型](../modeling/README.md)，已有同批次模型时可跳过。两个输出目录均须是新目录。
+
+```sh
+uv run --python 3.13 --no-project data-pipelines/modeling/build.py --warehouse cleaned-data/warehouse --output data/task2-full
+uv run --python 3.13 --no-project data-pipelines/replay/prepare.py --warehouse cleaned-data/warehouse --models data/task2-full/models.json --output data/task2-feed
+```
+
+- `observations.ndjson` 每行一条原始观测，保留业务日期、单位、来源、批次及可核实的可用时间。缺少来源时间时为 `null`。商品成交额按日携带一次，独立保留自身的指标批次和来源位置。
+- `input.json` 记录输入摘要、批次和行数。提供 `--models` 时，按模型摘要将冻结参数写入 `models/<model_version>.json`。未提供时仅回放行情。
+- `--dwd-file` 读取含数值资产 ID 的已入库快照，需配合 `--dictionary` 指定导出的资产字典。`--daily-file` 从日特征文件中仅取原始输入。每次只处理一个行情批次。
+
+## 复验
+
+```sh
+uv run --no-project --python 3.13 --with pyarrow==26.0.1 --with numpy==2.5.5 --with tzdata==2026.6 python -m unittest discover -s test -p test_warehouse.py
+```
+
+测试在临时目录生成小样本，检查来源与版本、长路径下的模型文件、重复输出保护和损坏输入拒绝。

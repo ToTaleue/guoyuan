@@ -1,0 +1,36 @@
+server:
+  address: ${GUOYUAN_DATA_BIND_ADDRESS:127.0.0.1}
+  port: ${GUOYUAN_DATA_PORT:18081}
+
+spring:
+  application:
+    name: data-service
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${GUOYUAN_NACOS_DISCOVERY_ENABLED:false}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:18848}
+        prefer-ip-address: true
+  mvc:
+    problemdetails:
+      enabled: true
+  datasource:
+    url: ${GUOYUAN_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan_data?connectTimeout=3000&socketTimeout=5000}
+    username: ${GUOYUAN_MYSQL_USER:guoyuan}
+    password: ${GUOYUAN_MYSQL_PASSWORD:guoyuan-local}
+    hikari:
+      connection-timeout: 3000
+      read-only: true
+
+guoyuan:
+  clickhouse:
+    url: ${GUOYUAN_CLICKHOUSE_URL:http://127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:18123}}
+    database: ${GUOYUAN_CLICKHOUSE_DB:guoyuan_data}
+    username: ${GUOYUAN_CLICKHOUSE_USER:guoyuan}
+    password: ${GUOYUAN_CLICKHOUSE_PASSWORD:guoyuan-local}
+  openmetadata:
+    base-url: ${GUOYUAN_OPENMETADATA_URL:http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:8585}}
+  archive:
+    endpoint: ${GUOYUAN_S3_ENDPOINT:http://127.0.0.1:${GUOYUAN_S3_PORT:18333}}
+    access-key: ${GUOYUAN_S3_ACCESS_KEY:guoyuan}
+    secret-key: ${GUOYUAN_S3_SECRET_KEY:guoyuan-local-secret}

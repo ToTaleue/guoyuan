@@ -1,0 +1,26 @@
+server:
+  address: ${GUOYUAN_AUTH_BIND_ADDRESS:127.0.0.1}
+  port: ${GUOYUAN_AUTH_PORT:18084}
+
+spring:
+  application:
+    name: auth-service
+  datasource:
+    url: ${GUOYUAN_AUTH_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan_auth?connectTimeout=3000&socketTimeout=5000}
+    username: guoyuan_auth
+    password: ${GUOYUAN_AUTH_MYSQL_PASSWORD:guoyuan-auth-local}
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${GUOYUAN_NACOS_DISCOVERY_ENABLED:false}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:18848}
+        prefer-ip-address: true
+
+guoyuan:
+  auth:
+    admin-username: ${GUOYUAN_AUTH_ADMIN_USERNAME:}
+    admin-password: ${GUOYUAN_AUTH_ADMIN_PASSWORD:}
+    ttl: ${GUOYUAN_JWT_TTL:15m}
+    issuer: ${GUOYUAN_JWT_ISSUER:guoyuan-auth}
+    audience: ${GUOYUAN_JWT_AUDIENCE:guoyuan-market}
+    secure-cookie: ${GUOYUAN_SECURE_COOKIE:true}

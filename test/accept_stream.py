@@ -16,7 +16,9 @@ def check(ok, message):
 
 
 def compose(service, *command):
-    raw = subprocess.check_output(["docker", "compose", "exec", "-T", service, *command], timeout=40)
+    raw = subprocess.check_output(
+        ["docker", "compose", "-f", "docker-compose.stream.yml", "exec", "-T", service, *command], timeout=40
+    )
     return raw.decode("utf-8").strip()
 
 

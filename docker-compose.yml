@@ -1,260 +1,354 @@
-name: guoyuan-stream
+name: guoyuan-warehouse
 
-x-ready: &ready
-  interval: 5s
-  timeout: 4s
-  retries: 40
-  start_period: 10s
+x-openmetadata-environment: &openmetadata-environment
+  DB_DRIVER_CLASS: com.mysql.cj.jdbc.Driver
+  DB_SCHEME: mysql
+  DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+  DB_HOST: mysql
+  DB_PORT: 3306
+  OM_DATABASE: openmetadata_db
+  DB_USER: openmetadata_user
+  DB_USER_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:-guoyuan-metadata-local}
+  ELASTICSEARCH_HOST: openmetadata-search
+  ELASTICSEARCH_PORT: 9200
+  SEARCH_TYPE: elasticsearch
+  PIPELINE_SERVICE_CLIENT_ENABLED: "false"
+  AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
+  SERVER_HOST_API_URL: http://openmetadata-server:8585/api
 
-x-runner: &runner
-  image: guoyuan-daily:local
-  build: ./flink-jobs
-  pull_policy: never
-
-x-flink: &flink
-  <<: *runner
-  volumes:
-    - write-keys:/run/guoyuan:ro
-    - ${REPLAY_DIR:-./data-pipelines/replay}:/replay:ro
-  environment: &properties
-    ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-2.3.1.jar
-    FLINK_PROPERTIES: |
-      jobmanager.rpc.address: jobmanager
-      rest.address: jobmanager
-      rest.bind-address: 0.0.0.0
-      jobmanager.memory.process.size: 1280m
-      taskmanager.memory.process.size: 2048m
-      taskmanager.numberOfTaskSlots: 2
-      parallelism.default: 1
-      execution.checkpointing.storage: filesystem
-      execution.checkpointing.dir: s3://guoyuan-state/checkpoints
-      execution.checkpointing.savepoint-dir: s3://guoyuan-state/savepoints
-      execution.checkpointing.max-concurrent-checkpoints: 1
-      execution.checkpointing.timeout: 120s
-      execution.checkpointing.min-pause: 3s
-      execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
-      restart-strategy.type: fixed-delay
-      restart-strategy.fixed-delay.attempts: 15
-      restart-strategy.fixed-delay.delay: 5s
-      s3.endpoint: http://seaweedfs:8333
-      s3.path.style.access: true
-      # Region is passed via AWS_REGION. The YAML endpoint must remain a scalar.
-      s3.connection.ssl.enabled: false
+x-backend-healthcheck: &backend-healthcheck
+  test:
+    - CMD
+    - bash
+    - -ec
+    - |
+      exec 3<>/dev/tcp/127.0.0.1/$${SERVER_PORT}
+      printf 'GET /actuator/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+      read -r status <&3
+      [[ "$$status" == *" 200 "* ]]
+  interval: 3s
+  timeout: 3s
+  retries: 30
 
 services:
-  keys:
-    image: chrislusf/seaweedfs:4.57
-    user: "0:0"
-    entrypoint: ["/bin/sh", "/bootstrap/keys.sh"]
-    volumes:
-      - ./deploy/init/keys.sh:/bootstrap/keys.sh:ro
-      - read-keys:/read
-      - write-keys:/write
-      - alert-keys:/alerts
-      - mysql-admin:/admin
-      - archive-keys:/archive
-
-  kafka:
-    image: apache/kafka:4.3.2
+  mysql:
+    image: mysql:8.4.13.1
     environment:
-      KAFKA_NODE_ID: "1"
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
-      KAFKA_LOG_DIRS: /var/lib/kafka/data
-      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+      MYSQL_DATABASE: guoyuan_data
+      MYSQL_USER: guoyuan
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+    ports:
+      - "127.0.0.1:${GUOYUAN_MYSQL_PORT:-13306}:3306"
     volumes:
-      - kafka-data:/var/lib/kafka/data
+      - mysql-data:/var/lib/mysql
     healthcheck:
-      <<: *ready
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null"]
-      interval: 15s
-      timeout: 10s
-
-  topics:
-    image: apache/kafka:4.3.2
-    depends_on:
-      kafka: {condition: service_healthy}
-    entrypoint: ["/bin/bash", "-ec"]
-    command:
-      - |
-        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered; do
-          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
-            --topic "$$topic" --partitions 1 --replication-factor 1 --config retention.ms=-1
-        done
-
-  seaweedfs:
-    image: chrislusf/seaweedfs:4.57
-    depends_on:
-      keys: {condition: service_completed_successfully}
-    entrypoint: ["/bin/sh", "/bootstrap/seaweed.sh"]
-    tmpfs: [/run/iam]
-    volumes:
-      - ./deploy/init/seaweed.sh:/bootstrap/seaweed.sh:ro
-      - write-keys:/write:ro
-      - archive-keys:/archive:ro
-      - seaweed-data:/data
-    healthcheck:
-      <<: *ready
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status"]
-
-  archive:
-    profiles: ["archive"]
-    image: guoyuan-archive:local
-    build: ./data-pipelines/archive
-    pull_policy: never
-    depends_on:
-      seaweedfs: {condition: service_healthy}
-    environment:
-      AWS_EC2_METADATA_DISABLED: "true"
-    volumes:
-      - archive-keys:/run/archive:ro
-      - ${REPLAY_DIR:-./data-pipelines/replay}:/feed:ro
-      - ${RULE_DIR:-./backend/alert-service}:/rules:ro
-      - ${MARKET_DIR:-./data-pipelines/ingest}:/market:ro
-      - ${DAILY_DIR:-./data-pipelines/modeling}:/daily:ro
-      - ${ARCHIVE_RESTORE_DIR:-./data/archives}:/restore
+      test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -u $$MYSQL_USER $$MYSQL_DATABASE -e 'SELECT 1' >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
 
   clickhouse:
     image: clickhouse/clickhouse-server:26.8.56.12
-    depends_on:
-      keys: {condition: service_completed_successfully}
-    volumes:
-      - ch-data:/var/lib/clickhouse
-      - write-keys:/write:ro
-      - read-keys:/read:ro
-      - ./deploy/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
-      - ./deploy/init/02-roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
-    healthcheck:
-      <<: *ready
-      test: ["CMD-SHELL", "clickhouse-client -q 'SHOW CREATE TABLE guoyuan.daily' >/dev/null && clickhouse-client -q 'SHOW CREATE USER stream_reader' >/dev/null"]
-
-  redis:
-    image: redis:8.2.12
-    depends_on:
-      keys: {condition: service_completed_successfully}
-    entrypoint: ["/bin/sh", "-ec"]
-    command:
-      - |
-        printf 'requirepass %s\n' "$$(cat /read/redis)" > /data/redis.conf
-        exec /usr/local/bin/docker-entrypoint.sh redis-server /data/redis.conf --save '' --appendonly no
-    volumes:
-      - read-keys:/read:ro
-    tmpfs: [/data]
-    healthcheck:
-      <<: *ready
-      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /read/redis) redis-cli ping | grep -q PONG"]
-
-  jobmanager:
-    <<: *flink
-    command: ["standalone-job"]
     environment:
-      <<: *properties
-      RESTORE_FROM: ${RESTORE_FROM:-}
-    depends_on:
-      seaweedfs: {condition: service_healthy}
-      topics: {condition: service_completed_successfully}
-      clickhouse: {condition: service_healthy}
-    healthcheck:
-      <<: *ready
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null"]
-
-  taskmanager:
-    <<: *flink
-    command: ["taskmanager"]
-    depends_on:
-      jobmanager: {condition: service_started}
-
-  replay:
-    <<: *runner
-    profiles: ["replay"]
-    command: ["replay"]
-    environment:
-      REPLAY_MODE: ${REPLAY_MODE:-demo}
-      DAY_PAUSE_MS: ${DAY_PAUSE_MS:-0}
-      CHECK_LATE: ${CHECK_LATE:-false}
-      FROM_DAY: ${FROM_DAY:-1900-01-01}
-      UNTIL_DAY: ${UNTIL_DAY:-2299-12-31}
-    volumes:
-      - ${REPLAY_DIR:-./data-pipelines/replay}:/replay:ro
-    depends_on:
-      topics: {condition: service_completed_successfully}
-      jobmanager: {condition: service_healthy}
-      taskmanager: {condition: service_started}
-
-  mysql:
-    image: mysql:8.4.13.1
-    depends_on:
-      keys: {condition: service_completed_successfully}
-    environment:
-      MYSQL_ROOT_PASSWORD_FILE: /admin/mysql_root
-      MYSQL_ROOT_HOST: localhost
-      MYSQL_DATABASE: guoyuan_alerts
-      MYSQL_USER: alert_service
-      MYSQL_PASSWORD_FILE: /alerts/alerts_mysql
-    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00"]
-    volumes:
-      - mysql-admin:/admin:ro
-      - alert-keys:/alerts:ro
-      - mysql-data:/var/lib/mysql
-    healthcheck:
-      <<: *ready
-      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /alerts/alerts_mysql) mysql --protocol=TCP -h 127.0.0.1 -ualert_service -Dguoyuan_alerts -e 'SELECT 1' >/dev/null"]
-
-  alert-service:
-    image: guoyuan-alerts:local
-    build: ./backend/alert-service
-    pull_policy: never
-    depends_on:
-      mysql: {condition: service_healthy}
-      topics: {condition: service_completed_successfully}
-    environment:
-      REPLAY_MODE: ${REPLAY_MODE:-demo}
-      ALERT_PROFILE: ${ALERT_PROFILE:-balanced}
-      ALERT_PUBLISH: ${ALERT_PUBLISH:-true}
-      JAVA_TOOL_OPTIONS: -Xmx384m
-    volumes:
-      - alert-keys:/run/guoyuan:ro
-      - ${RULE_DIR:-./backend/alert-service}:/rules:ro
-
-  dashboard:
-    image: guoyuan-dashboard:local
-    pull_policy: never
-    build:
-      context: .
-      dockerfile: backend/feature-service/Dockerfile
+      CLICKHOUSE_DB: guoyuan_data
+      CLICKHOUSE_USER: guoyuan
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     ports:
-      - "127.0.0.1:${DASHBOARD_PORT:-18765}:8080"
-    environment:
-      SERVER_COMPRESSION_ENABLED: "true"
-      SPRING_DATA_REDIS_HOST: redis
-      SPRING_DATA_REDIS_TIMEOUT: 650ms
-      SPRING_DATA_REDIS_CONNECT_TIMEOUT: 650ms
-      JAVA_TOOL_OPTIONS: -Xmx384m
+      - "127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:-18123}:8123"
+      - "127.0.0.1:${GUOYUAN_CLICKHOUSE_NATIVE_PORT:-19000}:9000"
     volumes:
-      - read-keys:/run/guoyuan:ro
+      - clickhouse-data:/var/lib/clickhouse
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user $$CLICKHOUSE_USER --password $$CLICKHOUSE_PASSWORD --database $$CLICKHOUSE_DB --query 'SELECT 1' >/dev/null"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    entrypoint: ["weed"]
+    command: ["mini", "-dir=/data", "-ip=seaweedfs", "-ip.bind=0.0.0.0", "-master.telemetry=false"]
+    environment:
+      AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+    ports:
+      - "127.0.0.1:${GUOYUAN_S3_PORT:-18333}:8333"
+      - "127.0.0.1:${GUOYUAN_FILER_PORT:-18888}:8888"
+    volumes:
+      - seaweedfs:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8333/healthz"]
+      interval: 3s
+      timeout: 5s
+      retries: 40
+
+  import-history:
+    build: &history-build
+      context: .
+      dockerfile: deploy/init/history.Dockerfile
     depends_on:
-      clickhouse: {condition: service_healthy}
-      redis: {condition: service_healthy}
-      jobmanager: {condition: service_started}
-      taskmanager: {condition: service_started}
+      mysql:
+        condition: service_healthy
+      clickhouse:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    environment:
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+      AWS_DEFAULT_REGION: us-east-1
+      AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
+      AWS_REQUEST_CHECKSUM_CALCULATION: when_required
+    volumes: &history-package
+      - type: bind
+        source: ${GUOYUAN_PACKAGE_DIR:-./cleaned-data/warehouse}
+        target: /package
+        read_only: true
+        bind:
+          create_host_path: false
+
+  adminer:
+    image: adminer:5
+    depends_on:
+      import-history:
+        condition: service_completed_successfully
+    environment:
+      ADMINER_DEFAULT_SERVER: mysql
+    ports:
+      - "127.0.0.1:${GUOYUAN_ADMINER_PORT:-18090}:8080"
+
+  nacos:
+    image: nacos/nacos-server:v3.1.1
+    entrypoint:
+      - sh
+      - -ec
+      - |
+        export NACOS_AUTH_TOKEN="$$(head -c 48 /dev/urandom | base64)"
+        export NACOS_AUTH_IDENTITY_KEY="nacos-local"
+        export NACOS_AUTH_IDENTITY_VALUE="$$(head -c 24 /dev/urandom | base64)"
+        exec sh bin/docker-startup.sh
+    environment:
+      MODE: standalone
+      JVM_XMS: 256m
+      JVM_XMX: 512m
+      JVM_XMN: 128m
+      # Local development endpoints are bound to loopback.
+      JAVA_TOOL_OPTIONS: >-
+        -Dnacos.core.auth.enabled=false
+        -Dnacos.core.auth.admin.enabled=false
+        -Dnacos.core.auth.console.enabled=false
+    ports:
+      - "127.0.0.1:18848:8848"
+      - "127.0.0.1:19848:9848"
+      - "127.0.0.1:18880:8080"
+    volumes:
+      - nacos-data:/home/nacos/data
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8848/nacos/v3/admin/core/state/readiness"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  auth-db-init:
+    build: *history-build
+    entrypoint: ["python", "-u", "/app/init_auth_database.py"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  auth-service:
+    build:
+      context: ./backend
+      args:
+        MODULE: auth-service
+    depends_on:
+      auth-db-init:
+        condition: service_completed_successfully
+      nacos:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_AUTH_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18084
+      GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-}
+      GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:-}
+      GUOYUAN_AUTH_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_auth?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+      GUOYUAN_JWT_TTL: ${GUOYUAN_JWT_TTL:-15m}
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+      GUOYUAN_SECURE_COOKIE: ${GUOYUAN_SECURE_COOKIE:-true}
+    healthcheck: *backend-healthcheck
+
+  data-service:
+    build:
+      context: ./backend
+      args:
+        MODULE: data-service
+    depends_on:
+      nacos:
+        condition: service_healthy
+      import-history:
+        condition: service_completed_successfully
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_DATA_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18081
+      GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_data?connectTimeout=3000&socketTimeout=5000
+      GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
+      GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
+      GUOYUAN_S3_ENDPOINT: http://seaweedfs:8333
+      GUOYUAN_S3_ACCESS_KEY: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
+      GUOYUAN_S3_SECRET_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+    healthcheck: *backend-healthcheck
+
+  push-service:
+    build:
+      context: ./backend
+      args:
+        MODULE: push-service
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      nacos:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
+      GUOYUAN_PUSH_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18085
+      GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-18000}}
+      GUOYUAN_PUSH_DEMO_ENABLED: ${GUOYUAN_PUSH_DEMO_ENABLED:-false}
+    healthcheck: *backend-healthcheck
+
+  api-gateway:
+    build:
+      context: ./backend
+      args:
+        MODULE: api-gateway
+    depends_on:
+      auth-service:
+        condition: service_healthy
+      data-service:
+        condition: service_healthy
+    environment:
+      NACOS_SERVER_ADDR: nacos:8848
+      GUOYUAN_GATEWAY_BIND_ADDRESS: 0.0.0.0
+      SERVER_PORT: 18080
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-18000}}
+      GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
+      GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
+      GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
+    ports:
+      - "127.0.0.1:${GUOYUAN_GATEWAY_PORT:-18080}:18080"
+    healthcheck: *backend-healthcheck
+
+  frontend:
+    build:
+      context: ./frontend
+      args:
+        VITE_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
+    depends_on:
+      api-gateway:
+        condition: service_healthy
+      push-service:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GUOYUAN_FRONTEND_PORT:-18000}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+
+  openmetadata-search:
+    profiles: [lineage]
+    image: docker.elastic.co/elasticsearch/elasticsearch:9.3.0
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "false"
+      ES_JAVA_OPTS: -Xms1g -Xmx1g
+    volumes:
+      - openmetadata-search-data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=3s' >/dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+
+  openmetadata-db-init:
+    profiles: [lineage]
+    build: *history-build
+    entrypoint: ["python", "-u", "/app/openmetadata/init_database.py"]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      OPENMETADATA_DB_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:-guoyuan-metadata-local}
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  openmetadata-migrate:
+    profiles: [lineage]
+    image: ${GUOYUAN_OPENMETADATA_IMAGE:-docker.getcollate.io/openmetadata/server:2.1.1}
+    command: ["./bootstrap/openmetadata-ops.sh", "migrate"]
+    environment: *openmetadata-environment
+    depends_on:
+      openmetadata-db-init:
+        condition: service_completed_successfully
+      openmetadata-search:
+        condition: service_healthy
+
+  openmetadata-server:
+    profiles: [lineage]
+    image: ${GUOYUAN_OPENMETADATA_IMAGE:-docker.getcollate.io/openmetadata/server:2.1.1}
+    environment: *openmetadata-environment
+    ports:
+      - "127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}:8585"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8586/healthcheck"]
+      interval: 5s
+      timeout: 5s
+      retries: 36
+    depends_on:
+      openmetadata-migrate:
+        condition: service_completed_successfully
+      openmetadata-search:
+        condition: service_healthy
+
+  lineage-init:
+    profiles: [lineage]
+    build: *history-build
+    entrypoint: ["python", "-u", "/app/openmetadata/register_lineage.py"]
+    environment:
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      OPENMETADATA_ADMIN_EMAIL: ${GUOYUAN_OPENMETADATA_ADMIN_EMAIL:-admin@open-metadata.org}
+      OPENMETADATA_ADMIN_PASSWORD: ${GUOYUAN_OPENMETADATA_ADMIN_PASSWORD:-admin}
+      OPENMETADATA_TOKEN: ${GUOYUAN_OPENMETADATA_TOKEN:-}
+    volumes: *history-package
+    depends_on:
+      import-history:
+        condition: service_completed_successfully
+      openmetadata-server:
+        condition: service_healthy
 
 volumes:
-  read-keys:
-  write-keys:
-  kafka-data:
-  ch-data:
-  seaweed-data:
   mysql-data:
-  alert-keys:
-  mysql-admin:
-  archive-keys:
+  clickhouse-data:
+  seaweedfs:
+  openmetadata-search-data:
+  nacos-data:

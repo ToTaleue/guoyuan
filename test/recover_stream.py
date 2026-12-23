@@ -25,7 +25,7 @@ class Drill:
         self.name = "guoyuan-drill-" + uuid.uuid4().hex[:12]
         self.env = dict(
             os.environ,
-            COMPOSE_PROJECT_NAME=self.name,
+            STREAM_PROJECT_NAME=self.name,
             DASHBOARD_PORT=str(port),
             REPLAY_MODE="demo",
             REPLAY_DIR="./data-pipelines/replay",
@@ -46,7 +46,7 @@ class Drill:
             "docker",
             "compose",
             "-f",
-            "docker-compose.yml",
+            "docker-compose.stream.yml",
             "-p",
             self.name,
             "--profile",

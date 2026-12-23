@@ -35,6 +35,28 @@ class DailyJobTest {
     }
 
     @Test
+    void turnoverSurvivesQuoteCorrectionAndRejectsConflicts() throws Exception {
+        var first = prices().get(0);
+        first.simulated = false;
+        var t = new Observation.Turnover();
+        t.trillion = "1.12345678901234567890";
+        t.batch_id = "a".repeat(64);
+        t.source_file_id = "b".repeat(64);
+        t.source_sheet = "Sheet1";
+        t.source_column = "B";
+        t.source_row = 2;
+        first.turnover = t;
+        var correction = decode(first);
+        correction.turnover = null;
+        correction.revision++;
+        correction.value = "101";
+        assertEquals(t.trillion, Observation.resolve(first, correction).turnover.trillion);
+        var conflict = decode(first);
+        conflict.turnover.trillion = "2";
+        assertThrows(IllegalArgumentException.class, () -> Observation.resolve(first, conflict));
+    }
+
+    @Test
     void warmupAndSimpleReturns() throws Exception {
         var history = prices();
         var first = DailyFeatures.compute(history.subList(0, 1));
