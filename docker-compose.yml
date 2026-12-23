@@ -111,6 +111,24 @@ services:
         bind:
           create_host_path: false
 
+  import-content:
+    profiles: [content-delivery]
+    build: *history-build
+    entrypoint: ["python", "-u", "/app/content_delivery.py"]
+    command: ["restore"]
+    depends_on:
+      import-history:
+        condition: service_completed_successfully
+      openmetadata-search:
+        condition: service_healthy
+    environment:
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_ACCESS_KEY:-guoyuan-local-secret}
+      CONTENT_PACKAGE_NAME: ${GUOYUAN_CONTENT_PACKAGE_NAME:-release}
+    volumes:
+      - ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}:/snapshots
+
   adminer:
     image: adminer:5.5.1
     depends_on:
@@ -198,6 +216,9 @@ services:
         condition: service_healthy
       import-history:
         condition: service_completed_successfully
+      import-content:
+        condition: service_completed_successfully
+        required: false
     environment:
       NACOS_SERVER_ADDR: nacos:8848
       GUOYUAN_NACOS_DISCOVERY_ENABLED: "true"
@@ -277,14 +298,16 @@ services:
       retries: 12
 
   openmetadata-search:
-    profiles: [lineage, content]
+    profiles: [lineage, content, content-delivery]
     image: docker.elastic.co/elasticsearch/elasticsearch:9.3.0
     environment:
       discovery.type: single-node
       xpack.security.enabled: "false"
       ES_JAVA_OPTS: -Xms1g -Xmx1g
+      path.repo: /snapshots
     volumes:
       - openmetadata-search-data:/usr/share/elasticsearch/data
+      - ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}:/snapshots
     ports:
       - "127.0.0.1:${GUOYUAN_CONTENT_SEARCH_PORT:-19200}:9200"
     healthcheck:

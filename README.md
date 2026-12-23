@@ -12,6 +12,14 @@ docker compose up --build -d --wait
 
 打开 [市场状态监控平台](http://127.0.0.1:18000/)，使用管理员账号登录。Compose 自动启动存储、导入历史数据、注册发现、后端微服务及 Nginx 前端。需要同时启动 OpenMetadata 时，添加 `--profile lineage`。
 
+交付环境可同时恢复资讯数据和全文索引。将资讯交付包放在 `cleaned-data/content-delivery/release/` 后启动。
+
+```sh
+docker compose --profile content-delivery up --build -d --wait import-content frontend adminer
+```
+
+启动时导入结构化历史数据，再从资讯交付包恢复数据库、正文和预建索引。交付包生成、恢复和耗时日志见[资讯数据交付](deploy/README.md#资讯数据交付)。
+
 导入完成后 Compose 启动 MySQL 的浏览器入口。`docker compose logs import-history` 可查看导入结果。MySQL 和 ClickHouse 使用数据库 `guoyuan_data`。SeaweedFS 的 `guoyuan-ods` 桶保存原件和对账材料。
 
 | 服务 | 本机入口 | 可查看内容 |

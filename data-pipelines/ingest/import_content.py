@@ -7,9 +7,10 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter, defaultdict
-from contextlib import closing, nullcontext
+from contextlib import closing, contextmanager, nullcontext
 from hashlib import sha256
 from pathlib import Path, PurePosixPath
+from time import monotonic
 
 import boto3
 import pymysql
@@ -43,6 +44,34 @@ INDEX_MAPPING = {
     }},
     'aliases': {ALIAS: {'is_write_index': True}},
 }
+
+
+class ImportProgress:
+    def __init__(self, expected=None):
+        self.expected = expected
+        self.counts = Counter()
+        self.seconds = Counter()
+        self.start = self.last_report = monotonic()
+
+    @contextmanager
+    def measure(self, stage):
+        start = monotonic()
+        try:
+            yield
+        finally:
+            self.seconds[stage] += monotonic() - start
+
+    def report(self, phase, force=False):
+        now = monotonic()
+        if not force and now - self.last_report < 30:
+            return
+        self.last_report = now
+        elapsed = now - self.start
+        print(json.dumps({'phase': phase, 'elapsed_seconds': round(elapsed, 2),
+                          'expected_input': self.expected, 'counts': dict(self.counts),
+                          'published_per_second': round(self.counts['published'] / max(elapsed, .01), 2),
+                          'stage_seconds': {key: round(value, 2) for key, value in self.seconds.items()}}),
+              file=sys.stderr, flush=True)
 
 
 def mysql_connection():
@@ -146,7 +175,7 @@ def save_excerpt(cursor, content_id, revision, sections):
             excerpt=incoming.excerpt''', (content_id, revision, excerpt))
 
 
-def publish(connection, s3, article, job, version, result, assets, checked):
+def publish(connection, s3, article, job, version, result, assets, checked, progress=None):
     parts = article_parts(article)
     source_identity = tuple(article[key] for key in SOURCE_KEYS)
     if result is None:
@@ -169,7 +198,8 @@ def publish(connection, s3, article, job, version, result, assets, checked):
         old = cursor.fetchone()
         if job is None and old is not None:
             return None
-        source_key = verify_source(cursor, s3, article, checked)
+        with progress.measure('source_archive') if progress else nullcontext():
+            source_key = verify_source(cursor, s3, article, checked)
         source = {key: article.get(key) for key in (*SOURCE_KEYS, 'source_name', 'object_key', 'source_url',
                                                     'publisher', 'author', 'content_date', 'published_at')}
         source['object_key'] = source_key
@@ -185,7 +215,8 @@ def publish(connection, s3, article, job, version, result, assets, checked):
         revision = identifier(detail)
         prefix = f"content/{article['source_type']}/{identifier(article['source_record_key'])}"
         detail_key = f'{prefix}/details/{revision}.json.gz'
-        archive_json(s3, detail_key, detail)
+        with progress.measure('detail_archive') if progress else nullcontext():
+            archive_json(s3, detail_key, detail)
         publisher = publisher_id(cursor, article['source_type'], article.get('publisher'))
         author = publisher_id(cursor, article['source_type'], article.get('author'))
         has_image = any(key.startswith('image:') for key in parts)
@@ -217,7 +248,8 @@ def publish(connection, s3, article, job, version, result, assets, checked):
         if job is not None:
             input_revision = identifier({'source': source, 'sections': sections, 'images': images})
             result_key = f'{prefix}/extractions/{input_revision}/{version}/{identifier(result)}.json.gz'
-            archive_json(s3, result_key, result)
+            with progress.measure('extraction_archive') if progress else nullcontext():
+                archive_json(s3, result_key, result)
             reasons = review_reasons(article, result)
             cursor.execute('''INSERT INTO content_extraction_run (job_key,content_id,input_revision,extraction_version,result_object_key,status,review_reasons)
                 VALUES (%s,%s,%s,%s,%s,%s,%s) AS incoming ON DUPLICATE KEY UPDATE
@@ -225,7 +257,8 @@ def publish(connection, s3, article, job, version, result, assets, checked):
                 (job, content_id, input_revision, version, result_key, 'needs_review' if reasons else 'validated', json.dumps(reasons)))
         cursor.execute('''INSERT INTO content_index_pending (content_id,detail_revision) VALUES (%s,%s)
             AS incoming ON DUPLICATE KEY UPDATE detail_revision=incoming.detail_revision''', (content_id, revision))
-    connection.commit()
+    with progress.measure('publish_commit') if progress else nullcontext():
+        connection.commit()
     checked[article['source_file_id']] = source_key
     return len(mapped)
 
@@ -252,20 +285,26 @@ def ensure_index():
         raise RuntimeError(f'Content index check returned {status}')
 
 
-def index_pending(connection, s3):
-    ensure_index()
+def index_pending(connection, s3, batch_size=100, progress=None):
+    with progress.measure('index_setup') if progress else nullcontext():
+        ensure_index()
     count = 0
     while True:
         with connection.cursor() as cursor:
             cursor.execute('''SELECT i.content_id,i.detail_revision,i.detail_object_key,i.source_type,
                 i.publisher_id,i.author_id,i.content_date,i.published_at,i.title,i.summary,i.context_status
-                FROM content_index_pending p JOIN dwd_content_item i ON i.content_id=p.content_id LIMIT 100''')
+                FROM content_index_pending p JOIN dwd_content_item i ON i.content_id=p.content_id LIMIT %s''', (batch_size,))
             rows = cursor.fetchall()
         if not rows:
+            with progress.measure('index_refresh') if progress else nullcontext():
+                status, response = search_request('POST', '/' + ALIAS + '/_refresh')
+                if status != 200 or response.get('_shards', {}).get('failed') != 0:
+                    raise RuntimeError('Content index refresh failed')
             return count
         lines = []
         for content_id, revision, key, source, publisher, author, day, published_at, title, summary, context in rows:
-            detail = load_json(s3, key)
+            with progress.measure('index_object_read') if progress else nullcontext():
+                detail = load_json(s3, key)
             if identifier(detail) != revision:
                 raise ValueError('Detail revision mismatch')
             parts = {section['section_id']: section['text'] for section in detail['sections']}
@@ -281,7 +320,8 @@ def index_pending(connection, s3):
                                      for k in ('asset_id', 'asset_mention', 'asset_type', 'direction', 'statement_type')}
                                     for i in impacts]}
             lines.extend((json_bytes({'index': {'_id': str(content_id)}}), json_bytes(document)))
-        status, response = search_request('POST', '/' + ALIAS + '/_bulk?refresh=wait_for', b'\n'.join(lines) + b'\n', bulk=True)
+        with progress.measure('index_bulk') if progress else nullcontext():
+            status, response = search_request('POST', '/' + ALIAS + '/_bulk', b'\n'.join(lines) + b'\n', bulk=True)
         if status != 200 or len(response.get('items', [])) != len(rows):
             raise RuntimeError('Content bulk index failed')
         failures = 0
@@ -295,8 +335,18 @@ def index_pending(connection, s3):
                 else:
                     failures += 1
         connection.commit()
+        if progress:
+            progress.counts['indexed'] += len(rows) - failures
+            progress.report('index')
         if failures:
             raise RuntimeError(f'{failures} index writes remain pending')
+
+
+def synchronize(connection, s3, progress):
+    progress.report('index_start', force=True)
+    with progress.measure('index_total'):
+        index_pending(connection, s3, batch_size=500, progress=progress)
+    progress.report('index_complete', force=True)
 
 
 def main():
@@ -305,11 +355,16 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument('--state', type=Path, help='SQLite database of validated extraction results')
     mode.add_argument('--base-only', action='store_true', help='Import missing records from source fields without extraction')
+    parser.add_argument('--expected-records', type=int, help='Expected number of input lines')
+    parser.add_argument('--index-window', type=int, default=20_000, help='Synchronize search after this many new rows')
     args = parser.parse_args()
+    if args.index_window < 1 or (args.expected_records is not None and args.expected_records < 1):
+        parser.error('Expected records and index window must be positive')
     if args.state and not args.state.is_file():
         parser.error('--state must exist')
     s3 = object_store()
-    counts = Counter()
+    progress = ImportProgress(args.expected_records)
+    counts = progress.counts
     state_context = closing(sqlite3.connect(args.state)) if args.state else nullcontext()
     with mysql_connection() as connection, state_context as state:
         with connection.cursor() as cursor:
@@ -325,25 +380,40 @@ def main():
             state.execute('CREATE INDEX IF NOT EXISTS extraction_source_lookup ON extraction (source_type,source_record_key,source_file_id,source_locator)')
             state.commit()
         checked = {}
+        published_before_index = 0
+        progress.report('start', force=True)
         with args.input.open(encoding='utf-8') as stream:
             for line in stream:
-                article = json.loads(line)
-                if args.base_only:
-                    published = publish(connection, s3, article, None, None, None, assets, checked)
-                    counts['existing' if published is None else 'published'] += 1
-                    continue
-                rows = state.execute('''SELECT job_key,extraction_version,result_json FROM extraction
-                    WHERE source_type=? AND source_record_key=? AND source_file_id=? AND source_locator=?
-                    AND result_json IS NOT NULL''', tuple(article[key] for key in SOURCE_KEYS)).fetchall()
-                if not rows:
-                    counts['without_result'] += 1
-                    continue
-                if len(rows) != 1:
-                    raise ValueError('Use one extraction version per source record in the state database')
-                job, version, data = rows[0]
-                counts['impacts'] += publish(connection, s3, article, job, version, json.loads(data), assets, checked)
-                counts['published'] += 1
-        counts['indexed'] = index_pending(connection, s3)
+                with progress.measure('publish_total'):
+                    article = json.loads(line)
+                    counts['read'] += 1
+                    job = version = result = None
+                    if state is not None:
+                        rows = state.execute('''SELECT job_key,extraction_version,result_json FROM extraction
+                            WHERE source_type=? AND source_record_key=? AND source_file_id=? AND source_locator=?
+                            AND result_json IS NOT NULL''', tuple(article[key] for key in SOURCE_KEYS)).fetchall()
+                        if not rows:
+                            counts['without_result'] += 1
+                            continue
+                        if len(rows) != 1:
+                            raise ValueError('Use one extraction version per source record in the state database')
+                        job, version, data = rows[0]
+                        result = json.loads(data)
+                    published = publish(connection, s3, article, job, version, result, assets, checked, progress)
+                    if published is None:
+                        counts['existing'] += 1
+                    else:
+                        counts['published'] += 1
+                        if state is not None:
+                            counts['impacts'] += published
+                progress.report('publish')
+                if counts['published'] - published_before_index >= args.index_window:
+                    synchronize(connection, s3, progress)
+                    published_before_index = counts['published']
+        synchronize(connection, s3, progress)
+        if args.expected_records is not None and counts['read'] != args.expected_records:
+            raise RuntimeError(f"Expected {args.expected_records} input records, read {counts['read']}")
+        progress.report('complete', force=True)
     print(json.dumps(dict(counts), ensure_ascii=False))
 
 

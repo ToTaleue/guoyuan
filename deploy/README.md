@@ -28,6 +28,31 @@ docker compose logs import-history
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 
+## 资讯数据交付
+
+源环境准备好 `data/` 原件、历史数据包、`.env` 和已清洗的 `cleaned-data/content/content.jsonl` 后，从仓库根目录运行。基础入库保留已发布的 AI 短报和标的陈述，新增记录仅使用本地存储和搜索服务，模型调用费用为零。
+
+```sh
+docker compose --profile content up -d --wait openmetadata-search
+uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --env-file .env -- \
+  python -u data-pipelines/ingest/import_content.py cleaned-data/content/content.jsonl \
+  --base-only --expected-records 950335
+
+docker compose --profile content-delivery build import-content
+docker compose --profile content-delivery run --rm --no-deps import-content create release --expected-records 950335
+```
+
+导入日志每 30 秒输出一行 JSON 进度，并在发布、索引和完成时输出阶段记录。`publish_total` 包含正文归档与 MySQL 提交，`index_total` 包含正文读取、Elasticsearch 写入和刷新。内层阶段用于定位耗时。每 20,000 条新增资讯同步一次搜索。中断后重跑同一条导入命令，已写入的记录会跳过，待同步记录会继续处理。
+
+交付目录 `cleaned-data/content-delivery/release/` 包含带校验值的清单、保留原 ID 的 MySQL 数据、SeaweedFS 对象分卷和 Elasticsearch 索引快照。将目录和同版历史数据包放到目标机器后，在空资讯库上执行下面的命令。已有相同交付包时可以重跑。不同版本使用新的部署卷隔离。
+
+```sh
+docker compose --profile content-delivery up --build -d --wait import-content frontend adminer
+docker compose logs import-content
+```
+
+恢复端按分卷并行写入对象、批量装载 MySQL，并通过 Elasticsearch 快照恢复 `guoyuan-content` 别名和索引。恢复中断可续跑已经完成的对象分卷。每个阶段单独计时。验收比对来源条数、抽样资讯版本和归档对象，并检查与历史数据包的资产 ID 对应关系。交付目录根路径可用 `GUOYUAN_CONTENT_PACKAGE_ROOT` 设置，包名可用 `GUOYUAN_CONTENT_PACKAGE_NAME` 设置。
+
 ## 从空卷重建
 
 从旧版 `guoyuan` 业务库升级时，当前 Compose 使用新的 MySQL、ClickHouse 和 OpenMetadata 搜索卷。重新启动服务即可用现有交付包装载 `guoyuan_data`，启用 `lineage` 后会重新登记血缘。旧卷保留，可用于回查旧数据。
