@@ -14,6 +14,12 @@ spring:
   mvc:
     problemdetails:
       enabled: true
+  graphql:
+    http:
+      path: /api/data/graphql
+    graphiql:
+      enabled: true
+      path: /api/data/graphiql
   datasource:
     url: ${GUOYUAN_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan_data?connectTimeout=3000&socketTimeout=5000}
     username: ${GUOYUAN_MYSQL_USER:guoyuan}

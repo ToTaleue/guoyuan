@@ -45,6 +45,12 @@ spring:
               uri: lb://data-service
               predicates:
                 - Path=/api/data/**
+              filters:
+                - name: RewriteResponseHeader
+                  args:
+                    name: Location
+                    regexp: '^https?://[^/]+(?=/api/data/graphiql[?])'
+                    replacement: ""
             - id: auth-openapi
               uri: lb://auth-service
               predicates:
