@@ -1,0 +1,28 @@
+server:
+  address: ${GUOYUAN_PUSH_BIND_ADDRESS:127.0.0.1}
+  port: ${GUOYUAN_PUSH_PORT:18085}
+
+spring:
+  application:
+    name: push-service
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${GUOYUAN_NACOS_DISCOVERY_ENABLED:false}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:18848}
+        prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,metrics
+
+guoyuan:
+  auth:
+    jwks-uri: ${GUOYUAN_JWKS_URI:http://127.0.0.1:18084/api/auth/jwks}
+    issuer: ${GUOYUAN_JWT_ISSUER:guoyuan-auth}
+    audience: ${GUOYUAN_JWT_AUDIENCE:guoyuan-market}
+  push:
+    allowed-origins: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:http://127.0.0.1:5173}
+    demo-enabled: ${GUOYUAN_PUSH_DEMO_ENABLED:false}

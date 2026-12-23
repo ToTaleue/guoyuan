@@ -1,3 +1,3 @@
 # 启动初始化
 
-放置 Compose 启动时执行的基础设施初始化和迁移脚本，包括创建 SeaweedFS 存储桶、Kafka topic，以及执行 MySQL 和 ClickHouse 迁移。
+Compose 的 `import-history` 服务执行 `mysql/` 和 `clickhouse/` 中的首版 DDL，创建 `guoyuan-ods` 桶，并按交付包清单导入结构化历史数据。启动和验收命令见[部署说明](../README.md#结构化历史数据启动)。
