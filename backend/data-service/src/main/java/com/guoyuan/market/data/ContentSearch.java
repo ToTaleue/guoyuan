@@ -77,7 +77,7 @@ class ContentSearch {
                     if (card != null && card.detailRevision().equals(hit.path("_source").path("detail_revision").asString())) {
                         items.add(new ContentController.Card(card.contentId(), card.title(), card.sourceType(), card.contentDate(),
                                 card.publishedAt(), card.publisher(), card.sourceCoverage(), card.previewText(), card.detailRevision(),
-                                highlights(hit.path("highlight"))));
+                                highlights(hit.path("highlight")), card.directionalImpacts()));
                     }
                 }
                 if (hits.size() < batchSize) return new SearchPage(items, null);
@@ -107,9 +107,12 @@ class ContentSearch {
         if (!dates.isEmpty()) filters.add(Map.of("range", Map.of("content_date", dates)));
         if (!fields.sourceTypes().isEmpty()) filters.add(Map.of("terms", Map.of("source_type", fields.sourceTypes())));
         if (fields.publisherId() != null) filters.add(term("publisher_id", fields.publisherId()));
-        if (fields.direction() != null) {
-            filters.add(Map.of("nested", Map.of("path", "impacts", "score_mode", "none", "query", Map.of("bool", Map.of("filter", List.of(
-                    term("impacts.asset_id", fields.assetId()), term("impacts.direction", fields.direction())))))));
+        if (fields.direction() != null || fields.hasDirection()) {
+            var impacts = new ArrayList<Map<String, Object>>();
+            if (fields.assetId() != null) impacts.add(term("impacts.asset_id", fields.assetId()));
+            if (fields.direction() != null) impacts.add(term("impacts.direction", fields.direction()));
+            if (fields.hasDirection()) impacts.add(Map.of("terms", Map.of("impacts.direction", ContentController.DIRECTIONAL)));
+            filters.add(Map.of("nested", Map.of("path", "impacts", "score_mode", "none", "query", Map.of("bool", Map.of("filter", impacts)))));
         } else if (fields.assetId() != null) {
             filters.add(term("asset_ids", fields.assetId()));
         }

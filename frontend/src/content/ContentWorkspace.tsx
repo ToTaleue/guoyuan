@@ -6,7 +6,7 @@ import { loadPageData, publishersPath, readPageData } from '../page-data'
 import { Icon, type IconName } from '../WorkspaceIcon'
 import { LoadingText } from '../Loading'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
-import { contentDateRanges, contentDates, contentPageSize, exclusiveEnd, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
+import { contentDateRanges, contentDates, contentPageSize, exclusiveEnd, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type DirectionalImpact, type HighlightSegment, type Publisher, type SourceType } from './content-data'
 import { ContentBody, ContentPreview, EvidenceText } from './ContentBody'
 import './content.css'
 
@@ -56,12 +56,30 @@ function CardPreview({ item }: { item: Card }) {
   return item.previewText ? <ContentPreview text={item.previewText}/> : coverageLabels[item.sourceCoverage] ?? ''
 }
 
+function CardImpacts({ impacts }: { impacts?: DirectionalImpact[] }) {
+  if (!impacts?.length) return null
+  const groups = new Map<string, { impact: DirectionalImpact; types: Set<string> }>()
+  for (const impact of impacts) {
+    const key = JSON.stringify([impact.assetMention, impact.direction])
+    const group = groups.get(key)
+    if (group) group.types.add(statements[impact.statementType])
+    else groups.set(key, { impact, types: new Set([statements[impact.statementType]]) })
+  }
+  return <span className="cp-card-impacts" role="group" aria-label="AI 提取的标的方向">
+    {Array.from(groups.entries()).slice(0, 3).map(([key, { impact, types }]) => <span className="cp-impact-tag" key={key}>
+      <span>{impact.assetMention}</span><span className="cp-direction" data-direction={impact.direction}>{directions[impact.direction]}</span>
+      <span className="cp-impact-types">{Array.from(types).join('/')}</span>
+    </span>)}
+    {groups.size > 3 && <span className="cp-impact-types" aria-label={`还有 ${groups.size - 3} 个标的方向`}>+{groups.size - 3}</span>}
+  </span>
+}
 
 function ResultCard({ item, active, open }: { item: Card; active: boolean; open: () => void }) {
   return <button type="button" className="cp-result" aria-pressed={active} onClick={open}>
     <span className="cp-result-meta"><SourceLabel type={item.sourceType}/><time dateTime={item.contentDate}>{item.contentDate}</time></span>
     <span className="cp-result-title"><CardTitle item={item}/></span>
     <span className="cp-result-preview"><CardPreview item={item}/></span>
+    <CardImpacts impacts={item.directionalImpacts}/>
     <span className="cp-result-footer"><span>{item.publisher?.displayName}</span><Icon name="right" size={15}/></span>
   </button>
 }
@@ -72,6 +90,7 @@ function ResultTable({ items, open }: { items: Card[]; open: (item: Card) => voi
     <tbody>{items.map(item => <tr key={item.contentId}>
       <td><button type="button" className="cp-table-title" onClick={() => open(item)}><CardTitle item={item}/></button>
         <div className="cp-table-excerpt"><CardPreview item={item}/></div>
+        <CardImpacts impacts={item.directionalImpacts}/>
       </td>
       <td><SourceLabel type={item.sourceType}/></td><td>{item.publisher?.displayName ?? '—'}</td><td><time dateTime={item.contentDate}>{item.contentDate}</time></td>
     </tr>)}</tbody>
@@ -224,8 +243,9 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const sort = params.get('sort') === 'recent' ? 'recent' : 'relevance'
   const assetId = params.get('assetId') ?? ''
   const assetName = params.get('assetName') ?? assetId
-  const hasOtherFilters = Boolean(query || source || publisher || assetId)
-  const filtersKey = JSON.stringify([query, source, publisher, from, through, sort, assetId])
+  const hasDirection = params.get('hasDirection') === 'true'
+  const hasOtherFilters = Boolean(query || source || publisher || assetId || hasDirection)
+  const filtersKey = JSON.stringify([query, source, publisher, from, through, sort, assetId, hasDirection])
   const [pageState, setPageState] = useState<{ key: string; cursors: string[] }>({ key: filtersKey, cursors: [] })
   const cursors = pageState.key === filtersKey ? pageState.cursors : []
   const cursor = cursors.at(-1) ?? ''
@@ -264,6 +284,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
     const abort = new AbortController()
     const filters = new URLSearchParams({ limit: contentPageSize })
     for (const [name, value] of Object.entries({ q: query, sourceType: source, publisherId: publisher, from, assetId, cursor })) if (value) filters.set(name, value)
+    if (hasDirection) filters.set('hasDirection', 'true')
     if (through) filters.set('to', exclusiveEnd(through))
     if (query) filters.set('sort', sort)
     loadContent(filters, token, abort.signal).then(page => {
@@ -275,7 +296,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
       else setResult({ key: requestKey, error: query ? '搜索暂不可用，请重试' : '资讯列表暂不可用，请重试' })
     })
     return () => abort.abort()
-  }, [assetId, cursor, filtersKey, from, invalidDates, onSessionExpired, publisher, query, requestKey, sort, source, through, token])
+  }, [assetId, cursor, filtersKey, from, hasDirection, invalidDates, onSessionExpired, publisher, query, requestKey, sort, source, through, token])
 
   const update = (changes: Record<string, string>) => {
     const next = new URLSearchParams(params)
@@ -291,7 +312,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const turnPage = (next: string[]) => { setDrawerOpen(false); setSelectedId(''); setPageState({ key: filtersKey, cursors: next }) }
   const selectDateRange = (dateRange: string) => update({ dateRange, from: '', through: '' })
   const updateDates = (from: string, through: string) => update({ dateRange: from || through ? '' : 'all', from, through })
-  const clear = () => { setDraft(''); update({ q: '', sourceType: '', publisherId: '', dateRange: '', from: '', through: '', assetId: '', assetName: '', sort: '': '' }) }
+  const clear = () => { setDraft(''); update({ q: '', sourceType: '', publisherId: '', dateRange: '', from: '', through: '', assetId: '', assetName: '', sort: '', hasDirection: '' }) }
 
   return <section className="content-workspace">
     <header className="cp-heading"><h1>资讯</h1>
@@ -309,6 +330,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
       <div className="cp-filters">
         <div className="cp-topics" aria-label="示例关键词">{topics.map(topic => <button type="button" key={topic} aria-pressed={query === topic} onClick={() => update({ q: query === topic ? '' : topic })}>{topic}</button>)}</div>
         <div className="cp-controls">
+          <button type="button" className="cp-direction-filter" aria-pressed={hasDirection} onClick={() => update({ hasDirection: hasDirection ? '' : 'true' })}>仅看利多利空</button>
           <select aria-label="发布方" disabled={publisherFailed} value={publisher} onChange={event => update({ publisherId: event.target.value })}>
             <option value="">{publisherFailed ? '发布方暂不可用' : '全部发布方'}</option>
             {publishers.map(value => <option key={value.publisherId} value={value.publisherId}>{value.displayName}</option>)}

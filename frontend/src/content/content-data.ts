@@ -7,6 +7,7 @@ export type Statement = 'opinion' | 'forecast' | 'fact' | 'mention'
 export type Publisher = { publisherId: string; displayName: string }
 export type HighlightSegment = { text: string; matched: boolean }
 export type Highlight = { field: string; segments: HighlightSegment[] }
+export type DirectionalImpact = { assetMention: string; direction: 'bullish' | 'bearish'; statementType: Statement }
 export type Card = {
   contentId: string
   title: string | null
@@ -18,6 +19,7 @@ export type Card = {
   previewText: string | null
   detailRevision: string
   highlights: Highlight[]
+  directionalImpacts?: DirectionalImpact[]
 }
 export type Detail = {
   item: Card

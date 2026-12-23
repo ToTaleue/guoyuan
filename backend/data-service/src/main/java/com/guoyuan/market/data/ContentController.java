@@ -2,6 +2,7 @@ package com.guoyuan.market.data;
 
 import java.io.BufferedInputStream;
 import java.io.IOException;
+import java.math.BigInteger;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.sql.ResultSet;
@@ -60,6 +61,7 @@ class ContentController {
     private static final int MAX_DETAIL = 8 * 1024 * 1024;
     private static final Set<String> SOURCES = Set.of("news", "x_post", "wechat", "research_report");
     private static final Set<String> DIRECTIONS = Set.of("bullish", "bearish", "neutral", "unknown");
+    static final List<String> DIRECTIONAL = List.of("bullish", "bearish");
     private static final Map<String, String> IMAGE_TYPES = Map.of("png", "image/png", "jpg", "image/jpeg", "jpeg", "image/jpeg", "webp", "image/webp", "gif", "image/gif");
     private final JdbcClient mysql;
     private final S3Client archive;
@@ -77,8 +79,9 @@ class ContentController {
     Page list(@RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
               @RequestParam(required = false) List<String> sourceType, @RequestParam(required = false) String publisherId,
               @RequestParam(required = false) String assetId, @RequestParam(required = false) String direction,
+              @RequestParam(defaultValue = "false") boolean hasDirection,
               @RequestParam(defaultValue = "20") int limit, @RequestParam(required = false) String cursor) {
-        var filter = filters(from, to, sourceType, publisherId, assetId, direction, limit);
+        var filter = filters(from, to, sourceType, publisherId, assetId, direction, hasDirection, limit);
         var after = readCursor(cursor, BrowseCursor.class);
         var parameters = new HashMap<String, Object>();
         var sql = new StringBuilder(ARTICLE).append(" WHERE 1=1");
@@ -86,10 +89,11 @@ class ContentController {
         if (to != null) { sql.append(" AND i.content_date<:to"); parameters.put("to", to); }
         if (!filter.sourceTypes().isEmpty()) { sql.append(" AND i.source_type IN (:types)"); parameters.put("types", filter.sourceTypes()); }
         if (publisherId != null) { sql.append(" AND i.publisher_id=CAST(:publisher AS UNSIGNED)"); parameters.put("publisher", publisherId); }
-        if (assetId != null) {
-            sql.append(" AND EXISTS (SELECT 1 FROM dwd_content_asset_impact x WHERE x.content_id=i.content_id AND x.asset_id=CAST(:asset AS UNSIGNED)");
-            parameters.put("asset", assetId);
+        if (assetId != null || hasDirection) {
+            sql.append(" AND EXISTS (SELECT 1 FROM dwd_content_asset_impact x WHERE x.content_id=i.content_id");
+            if (assetId != null) { sql.append(" AND x.asset_id=CAST(:asset AS UNSIGNED)"); parameters.put("asset", assetId); }
             if (direction != null) { sql.append(" AND x.direction=:direction"); parameters.put("direction", direction); }
+            if (hasDirection) { sql.append(" AND x.direction IN (:directional)"); parameters.put("directional", DIRECTIONAL); }
             sql.append(')');
         }
         if (after != null) {
@@ -100,24 +104,44 @@ class ContentController {
         sql.append(" ORDER BY i.content_date DESC, i.content_id DESC LIMIT :count");
         parameters.put("count", limit + 1);
         var cards = mysql.sql(sql.toString()).params(parameters).query((row, index) -> card(row, List.of())).list();
-        if (cards.size() <= limit) return new Page(cards, null);
+        if (cards.size() <= limit) return new Page(withDirectionalImpacts(cards), null);
         var last = cards.get(limit - 1);
-        return new Page(cards.subList(0, limit), cursor(new BrowseCursor(filter, last.contentDate(), last.contentId())));
+        return new Page(withDirectionalImpacts(cards.subList(0, limit)), cursor(new BrowseCursor(filter, last.contentDate(), last.contentId())));
     }
 
     @GetMapping("/search")
     Page search(@RequestParam String q, @RequestParam(required = false) LocalDate from, @RequestParam(required = false) LocalDate to,
                 @RequestParam(required = false) List<String> sourceType, @RequestParam(required = false) String publisherId,
                 @RequestParam(required = false) String assetId, @RequestParam(required = false) String direction,
+                @RequestParam(defaultValue = "false") boolean hasDirection,
                 @RequestParam(defaultValue = "relevance") String sort, @RequestParam(defaultValue = "20") int limit,
                 @RequestParam(required = false) String cursor) {
         String query = q.strip();
         if (query.isEmpty() || query.codePointCount(0, query.length()) > 200) throw bad("Invalid search query");
         if (!Set.of("relevance", "recent").contains(sort)) throw bad("Invalid search order");
-        var filter = filters(from, to, sourceType, publisherId, assetId, direction, limit);
+        var filter = filters(from, to, sourceType, publisherId, assetId, direction, hasDirection, limit);
         var after = readCursor(cursor, ContentSearch.SearchCursor.class);
         var page = search.query(query, sort, filter, after);
-        return new Page(page.items(), page.next() == null ? null : cursor(page.next()));
+        return new Page(withDirectionalImpacts(page.items()), page.next() == null ? null : cursor(page.next()));
+    }
+
+    private List<Card> withDirectionalImpacts(List<Card> cards) {
+        if (cards.isEmpty()) return cards;
+        var ids = cards.stream().map(card -> new BigInteger(card.contentId())).toList();
+        var impacts = new HashMap<String, List<DirectionalImpact>>();
+        mysql.sql("""
+                SELECT content_id, asset_mention, direction, statement_type
+                FROM dwd_content_asset_impact
+                WHERE content_id IN (:ids) AND direction IN (:directions)
+                GROUP BY content_id, asset_mention, direction, statement_type
+                ORDER BY MIN(impact_id)
+                """).param("ids", ids).param("directions", DIRECTIONAL).query(row -> {
+            impacts.computeIfAbsent(row.getString("content_id"), ignored -> new ArrayList<>())
+                    .add(new DirectionalImpact(row.getString("asset_mention"), row.getString("direction"), row.getString("statement_type")));
+        });
+        return cards.stream().map(card -> new Card(card.contentId(), card.title(), card.sourceType(), card.contentDate(),
+                card.publishedAt(), card.publisher(), card.sourceCoverage(), card.previewText(), card.detailRevision(),
+                card.highlights(), impacts.getOrDefault(card.contentId(), List.of()))).toList();
     }
 
     @GetMapping("/publishers")
@@ -236,7 +260,7 @@ class ContentController {
         return new Card(row.getString("content_id"), row.getString("title"), row.getString("source_type"),
                 row.getObject("content_date", LocalDate.class), published == null ? null : published.atOffset(ZoneOffset.UTC).toString(),
                 publisher(row, "publisher_id", "display_name"), row.getString("source_coverage"), row.getString("preview_text"),
-                row.getString("detail_revision"), highlights);
+                row.getString("detail_revision"), highlights, List.of());
     }
 
     private static Publisher publisher(ResultSet row, String idColumn, String nameColumn) throws SQLException {
@@ -244,13 +268,13 @@ class ContentController {
         return id == null ? null : new Publisher(id, row.getString(nameColumn));
     }
 
-    private static Filters filters(LocalDate from, LocalDate to, List<String> sources, String publisher, String asset, String direction, int limit) {
+    private static Filters filters(LocalDate from, LocalDate to, List<String> sources, String publisher, String asset, String direction, boolean hasDirection, int limit) {
         var types = sources == null ? List.<String>of() : sources.stream().distinct().sorted().toList();
         if (from != null && to != null && !from.isBefore(to)) throw bad("Invalid content date range");
         if (!SOURCES.containsAll(types) || limit < 1 || limit > 50) throw bad("Invalid content filters");
         if ((publisher != null && !validId(publisher)) || (asset != null && !validId(asset))) throw bad("Invalid filter identifier");
         if (direction != null && (asset == null || !DIRECTIONS.contains(direction))) throw bad("Direction requires a valid asset filter");
-        return new Filters(from, to, types, publisher, asset, direction, limit);
+        return new Filters(from, to, types, publisher, asset, direction, hasDirection, limit);
     }
 
     static boolean validId(String value) {
@@ -284,13 +308,14 @@ class ContentController {
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Content storage is unavailable");
     }
 
-    record Filters(LocalDate from, LocalDate to, List<String> sourceTypes, String publisherId, String assetId, String direction, int limit) {}
+    record Filters(LocalDate from, LocalDate to, List<String> sourceTypes, String publisherId, String assetId, String direction, boolean hasDirection, int limit) {}
     record BrowseCursor(Filters filters, LocalDate date, String id) {}
     record Publisher(String publisherId, String displayName) {}
     record Segment(String text, boolean matched) {}
     record Highlight(String field, List<Segment> segments) {}
+    record DirectionalImpact(String assetMention, String direction, String statementType) {}
     record Card(String contentId, String title, String sourceType, LocalDate contentDate, String publishedAt, Publisher publisher,
-                String sourceCoverage, String previewText, String detailRevision, List<Highlight> highlights) {}
+                String sourceCoverage, String previewText, String detailRevision, List<Highlight> highlights, List<DirectionalImpact> directionalImpacts) {}
     record Page(List<Card> items, String nextCursor) {}
     record Source(String sourceId, String fileName, String locator, String originalUrl) {}
     record Section(String sectionId, String text, String format) {}
