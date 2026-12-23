@@ -25,7 +25,10 @@ class Drill:
         self.name = "guoyuan-drill-" + uuid.uuid4().hex[:12]
         self.env = dict(
             os.environ,
+            COMPOSE_PROJECT_NAME=self.name,
+            STREAM_IMAGE_TAG=self.name,
             STREAM_PROJECT_NAME=self.name,
+            PROFILE_FEATURES="false",
             DASHBOARD_PORT=str(port),
             REPLAY_MODE="demo",
             REPLAY_DIR="./data-pipelines/replay",
@@ -252,6 +255,13 @@ class Drill:
         self.env["ALERT_PUBLISH"] = "true"
         self.compose("up", "-d", "--no-deps", "--no-build", "alert-service")
         self.alerts(True, events, 240)
+        def technical_snapshot():
+            fields = ("wind_code", "ema_12", "ema_26", "ema_50", "macd_dif", "macd_dea", "macd_cross",
+                      "bollinger_upper_20", "rsi_14", "anomaly_z_20", "event_types", "event_id")
+            return [{key: row[key] for key in fields} for row in self.api("latest")["assets"]]
+
+        recovered_features = technical_snapshot()
+        check(any(row["ema_50"] is not None for row in recovered_features), "EMA state did not survive restore")
 
         # A cold replay from earliest deliberately sends the same features through Kafka twice.
         self.compose(
@@ -268,6 +278,7 @@ class Drill:
         )
         self.alerts(True, events, 480)
         check(self.accept(320, 240) == 402, "Duplicate after cold replay")
+        check(technical_snapshot() == recovered_features, "Restored technical features differ from cold replay")
 
         normal = self.api("latest")
         try:

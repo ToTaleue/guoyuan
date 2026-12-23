@@ -179,6 +179,10 @@ class DailyJobTest {
         var row = DailyFeatures.compute(prices());
         model.apply(row);
         assertEquals("C", row.get("state_name"));
+        assertEquals("B", row.get("runner_up_name"));
+        assertArrayEquals(new String[]{"momentum_20"}, (String[]) row.get("model_features"));
+        assertEquals(1., (double) row.get("distance_margin_sq"), 1e-12);
+        assertEquals(1., ((double[]) row.get("feature_contributions"))[0], 1e-12);
         assertEquals(0., (double) row.get("distance"), 1e-12);
         assertEquals(version, row.get("model_version"));
         var training = DailyFeatures.compute(prices());

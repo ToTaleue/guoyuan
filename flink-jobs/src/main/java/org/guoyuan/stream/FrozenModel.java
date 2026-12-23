@@ -15,6 +15,8 @@ import static org.guoyuan.stream.Observation.require;
 final class FrozenModel {
     private final JsonNode model;
     private final String version;
+    private final double[][] projectedBack;
+    private final String[] featureNames;
 
     FrozenModel(Path root, String version) throws Exception {
         require(version.matches("[a-f0-9]{64}"), "Invalid model path");
@@ -32,6 +34,15 @@ final class FrozenModel {
                 && model.required("centers").size() == 3, "Bad model shape");
         for (JsonNode axis : model.get("axes")) require(axis.size() == n, "Bad PCA shape");
         for (JsonNode center : model.get("centers")) require(center.size() == p, "Bad centroid");
+        featureNames = new String[n];
+        projectedBack = new double[3][n];
+        for (int j = 0; j < n; j++) {
+            featureNames[j] = model.get("features").get(j).asText();
+            for (int k = 0; k < 3; k++) for (int i = 0; i < p; i++) {
+                projectedBack[k][j] += model.get("axes").get(i).get(j).asDouble()
+                        * model.get("centers").get(k).get(i).asDouble();
+            }
+        }
     }
 
     double volatility95() { return model.required("volatility_95").asDouble(); }
@@ -56,7 +67,7 @@ final class FrozenModel {
             JsonNode axis = model.get("axes").get(i);
             for (int j = 0; j < z.length; j++) projected[i] += axis.get(j).asDouble() * z[j];
         }
-        int best = -1;
+        int best = -1, runner = -1;
         double first = Double.POSITIVE_INFINITY, second = Double.POSITIVE_INFINITY;
         for (int k = 0; k < 3; k++) {
             JsonNode center = model.get("centers").get(k);
@@ -68,10 +79,14 @@ final class FrozenModel {
             double distance = Math.sqrt(sum);
             require(Double.isFinite(distance), "Invalid distance");
             if (distance < first) {
+                runner = best;
                 second = first;
                 first = distance;
                 best = k;
-            } else second = Math.min(second, distance);
+            } else if (distance < second) {
+                runner = k;
+                second = distance;
+            }
         }
         row.put("model_version", version);
         row.put("state", best);
@@ -79,6 +94,18 @@ final class FrozenModel {
         row.put("distance", first);
         row.put("separation", second > 0 ? (second - first) / second : 0);
         row.put("volatility_95", model.required("volatility_95").asDouble());
+        // For orthonormal PCA axes, the per-feature differences of squared distances
+        // to the back-projected centroids sum to the winning margin in PCA space.
+        double[] contribution = new double[z.length];
+        for (int j = 0; j < z.length; j++) {
+            double near = projectedBack[best][j], other = projectedBack[runner][j];
+            contribution[j] = (2 * z[j] - near - other) * (near - other);
+        }
+        row.put("runner_up_name", model.get("profiles").get(runner).required("name").asText());
+        row.put("distance_margin_sq", second * second - first * first);
+        row.put("model_features", featureNames);
+        row.put("feature_contributions", contribution);
+        row.put("model_train_end", trainingEnd());
     }
 
     static void labelExample(Map<String, Object> row) {

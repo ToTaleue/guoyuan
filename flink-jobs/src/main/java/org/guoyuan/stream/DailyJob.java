@@ -29,7 +29,9 @@ public final class DailyJob {
         @Override
         public void deserialize(ConsumerRecord<byte[], byte[]> rec, Collector<Observation> out) throws IOException {
             try {
-                out.collect(Observation.parse(rec.value(), rec.partition(), rec.offset()));
+                var value = Observation.parse(rec.value(), rec.partition(), rec.offset());
+                value.producerMillis = rec.timestamp();
+                out.collect(value);
             } catch (Exception e) {
                 throw new IOException("Invalid replay record at " + rec.partition() + "/" + rec.offset(), e);
             }
@@ -75,6 +77,11 @@ public final class DailyJob {
         var features = closed.keyBy(Observation::key).process(new Rolling())
                 .name("20 changes + frozen model").uid("features-v1");
         features.sinkTo(new ClickHouseSink("daily")).name("DWS daily").uid("write-daily-v1");
+        closed.filter(MarketGroups::accepts).uid("market-group-input-v1")
+                .keyBy(o -> o.batch_id)
+                .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
+                .process(new MarketGroups()).name("Cross-asset 1d").uid("market-groups-v1")
+                .sinkTo(new ClickHouseSink("market_group")).name("DWS groups").uid("write-groups-v1");
         closed.getSideOutput(LATE).union(features.getSideOutput(LATE))
                 .map(o -> Observation.JSON.writeValueAsString(DailyFeatures.identity(o))).uid("late-row-v1")
                 .sinkTo(new ClickHouseSink("late")).name("Late event audit").uid("write-late-v1");
