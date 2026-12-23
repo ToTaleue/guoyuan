@@ -6,4 +6,6 @@
 
 网关将看板的来源和血缘查询路由到对应的业务服务。OpenMetadata 通过 `lineage` profile 启用，默认启动仍提供业务查询。 [血缘技术方案](../03-确定技术栈.md#数据血缘) · [OpenMetadata 部署](../../deploy/openmetadata/README.md)
 
-待设计的内容包括路由、限流和错误响应。
+## API 限流
+
+接入 Alibaba Sentinel 1.8.9 和 Sentinel Dashboard，按网关路由控制 QPS，超过额度返回 HTTP `429`。默认额度及控制台使用见 [API 网关 README](../../backend/api-gateway/README.md#sentinel-限流)。

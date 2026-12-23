@@ -257,6 +257,12 @@ services:
       GUOYUAN_PUSH_DEMO_ENABLED: ${GUOYUAN_PUSH_DEMO_ENABLED:-false}
     healthcheck: *backend-healthcheck
 
+  sentinel-dashboard:
+    build:
+      context: ./deploy/sentinel
+    ports:
+      - "127.0.0.1:${GUOYUAN_SENTINEL_PORT:-18885}:8080"
+
   api-gateway:
     build:
       context: ./backend
@@ -271,6 +277,10 @@ services:
       NACOS_SERVER_ADDR: nacos:8848
       GUOYUAN_GATEWAY_BIND_ADDRESS: 0.0.0.0
       SERVER_PORT: 18080
+      GUOYUAN_SENTINEL_DASHBOARD: sentinel-dashboard:8080
+      GUOYUAN_LOGIN_QPS: ${GUOYUAN_LOGIN_QPS:-5}
+      GUOYUAN_AUTH_QPS: ${GUOYUAN_AUTH_QPS:-20}
+      GUOYUAN_DATA_QPS: ${GUOYUAN_DATA_QPS:-100}
       GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-18000}}
       GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}

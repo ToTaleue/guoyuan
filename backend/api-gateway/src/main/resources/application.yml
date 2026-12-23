@@ -6,6 +6,17 @@ spring:
   application:
     name: api-gateway
   cloud:
+    sentinel:
+      eager: true
+      transport:
+        dashboard: ${GUOYUAN_SENTINEL_DASHBOARD:}
+      filter:
+        enabled: false
+      scg:
+        fallback:
+          mode: response
+          response-status: 429
+          response-body: '{"message":"Too many requests"}'
     nacos:
       discovery:
         server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:18848}
@@ -22,10 +33,14 @@ spring:
               predicates:
                 - Path=/ws/push
                 - Method=GET
+            - id: auth-login
+              uri: lb://auth-service
+              predicates:
+                - Path=/api/auth/login
             - id: auth-service
               uri: lb://auth-service
               predicates:
-                - Path=/api/auth/login,/api/auth/jwks,/api/auth/accounts
+                - Path=/api/auth/jwks,/api/auth/accounts
             - id: data-service
               uri: lb://data-service
               predicates:
@@ -56,6 +71,10 @@ springdoc:
     urls-primary-name: 数据服务
 
 guoyuan:
+  rate-limit:
+    login-qps: ${GUOYUAN_LOGIN_QPS:5}
+    auth-qps: ${GUOYUAN_AUTH_QPS:20}
+    data-qps: ${GUOYUAN_DATA_QPS:100}
   push:
     allowed-origins: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:http://127.0.0.1:5173}
   auth:

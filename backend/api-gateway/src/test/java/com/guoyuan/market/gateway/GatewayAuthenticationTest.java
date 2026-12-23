@@ -3,7 +3,10 @@ package com.guoyuan.market.gateway;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
+import com.alibaba.csp.sentinel.adapter.gateway.common.rule.GatewayFlowRule;
+import com.alibaba.csp.sentinel.adapter.gateway.common.rule.GatewayRuleManager;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,6 +74,20 @@ class GatewayAuthenticationTest {
         gateway.get().uri("/api/data/assets").headers(headers -> headers.setBearerAuth(login.accessToken()))
                 .exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$[0].assetId").isEqualTo("1");
+    }
+
+    @Test
+    void loginReturnsTooManyRequestsWhenSentinelBlocksTheRoute() {
+        Set<GatewayFlowRule> originalRules = GatewayRuleManager.getRules();
+        try {
+            GatewayRuleManager.loadRules(Set.of(new GatewayFlowRule("auth-login").setCount(0)));
+            gateway.post().uri("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(new Credentials("fixture-user", "fixture-password"))
+                    .exchange().expectStatus().isEqualTo(429)
+                    .expectBody().jsonPath("$.message").isEqualTo("Too many requests");
+        } finally {
+            GatewayRuleManager.loadRules(originalRules);
+        }
     }
 
     private record Credentials(String username, String password) {}
