@@ -36,13 +36,20 @@ class Warehouse {
         this.endpoint = endpoint;
     }
 
+    // Read key columns for every day, then materialize the wide feature vectors only at the last date.
     List<JsonNode> latest() {
         return query("""
-            SELECT *, count() OVER (PARTITION BY batch_id, wind_code, measure) AS observations,
-                   (SELECT count() FROM guoyuan.late FINAL) AS late_count
-            FROM guoyuan.daily FINAL
-            ORDER BY batch_id, wind_code, measure, trade_date DESC
-            LIMIT 1 BY batch_id, wind_code, measure
+            WITH latest AS (
+                SELECT batch_id, wind_code, measure, max(trade_date) AS last_date, count() AS observations
+                FROM guoyuan.daily FINAL GROUP BY batch_id, wind_code, measure
+            )
+            SELECT d.*, s.observations, (SELECT count() FROM guoyuan.late FINAL) AS late_count
+            FROM (
+                SELECT * FROM guoyuan.daily FINAL
+                WHERE (batch_id, wind_code, measure, trade_date) IN
+                     (SELECT batch_id, wind_code, measure, last_date FROM latest)
+            ) AS d INNER JOIN latest AS s USING (batch_id, wind_code, measure)
+            ORDER BY d.batch_id, d.wind_code, d.measure
             """, Map.of());
     }
 

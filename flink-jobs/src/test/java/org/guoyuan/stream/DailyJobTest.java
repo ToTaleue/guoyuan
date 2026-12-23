@@ -212,6 +212,33 @@ class DailyJobTest {
     }
 
     @Test
+    void barrierWaitsForFullBatchesAndNeverOvertakesAFailedWrite() throws Exception {
+        var seen = new CopyOnWriteArrayList<String>();
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", e -> {
+            seen.add(new String(e.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            e.sendResponseHeaders(seen.size() == 1 ? 500 : 200, -1);
+            e.close();
+        });
+        server.start();
+        var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (var writer = new ClickHouseSink.Writer(uri, "test-only", "daily")) {
+            for (int i = 0; i < 2048; i++) writer.write("{\"x\":" + i + "}", null);
+            writer.write("{\"x\":2048}", null);
+            assertThrows(IOException.class, () -> writer.flush(false));
+            assertEquals(1, seen.size());
+            writer.flush(false);
+            writer.flush(true);
+            assertEquals(3, seen.size());
+            assertEquals(seen.get(0), seen.get(1));
+            assertEquals(2049, seen.get(0).lines().count());
+            assertTrue(seen.get(2).endsWith("{\"x\":2048}\n"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
     void failedWriteIsNotAcknowledgedOrLost() throws Exception {
         var seen = new CopyOnWriteArrayList<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

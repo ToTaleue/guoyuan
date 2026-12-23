@@ -21,7 +21,8 @@ def check(condition, description):
 
 
 class Drill:
-    def __init__(self, port):
+    def __init__(self, port, compose_override=None):
+        self.compose_override = compose_override
         self.name = "guoyuan-drill-" + uuid.uuid4().hex[:12]
         self.env = dict(
             os.environ,
@@ -50,6 +51,7 @@ class Drill:
             "compose",
             "-f",
             "docker-compose.stream.yml",
+            *(["-f", str(self.compose_override)] if self.compose_override else []),
             "-p",
             self.name,
             "--profile",
@@ -304,8 +306,9 @@ class Drill:
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=18766, type=int)
+    parser.add_argument("--compose-override", type=Path, help="Optional local network overlay")
     args = parser.parse_args()
-    test = Drill(args.port)
+    test = Drill(args.port, args.compose_override)
     try:
         test.exercise()
     finally:

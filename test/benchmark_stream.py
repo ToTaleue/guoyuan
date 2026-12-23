@@ -14,8 +14,6 @@ import time
 from pathlib import Path
 from urllib.request import ProxyHandler, build_opener
 
-import websocket
-
 
 def summary(values):
     times = sorted(values)
@@ -37,7 +35,28 @@ def require(ok, why):
         raise RuntimeError(why)
 
 
+def wait_for_replay(read_health, timeout=90):
+    """Compose readiness can precede the first Kafka probe or completed Flink checkpoint."""
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            health = read_health()
+        except OSError:
+            health = {}
+        broker = health.get("kafka", {})
+        job = health.get("flink", {})
+        require(broker.get("end") in (None, 0), "Refuse to benchmark a nonempty Kafka topic")
+        if (broker.get("reachable") and broker.get("end") == 0
+                and job.get("state") == "RUNNING" and job.get("checkpoints", 0) > 0):
+            return
+        if time.monotonic() >= deadline:
+            raise RuntimeError("Timed out waiting for Kafka and the first Flink checkpoint")
+        time.sleep(1)
+
+
 def run(args):
+    import websocket
+
     require(re.fullmatch("[a-z0-9][a-z0-9_-]+", args.project), "Specify a local stream project")
     require(not args.output.exists(), "Choose an unused result path")
     os.environ["NO_PROXY"] = os.environ["no_proxy"] = "127.0.0.1,localhost"
@@ -51,6 +70,9 @@ def run(args):
         "-f",
         "docker-compose.stream.yml",
     ]
+
+    if args.compose_override:
+        cmd.extend(["-f", str(args.compose_override)])
 
     def docker(*parts):
         return subprocess.check_output(cmd + list(parts), encoding="utf8", timeout=120).strip()
@@ -70,11 +92,12 @@ def run(args):
     base = docker("port", "dashboard", "8080")
     require(re.fullmatch("127[.]0[.]0[.]1:[0-9]+", base), "Loopback dashboard required")
     opener = build_opener(ProxyHandler({}))
-    with opener.open("http://" + base + "/api/stream/health", timeout=6) as response:
-        health = json.load(response)
-    require(
-        health["flink"]["state"] == "RUNNING" and health["kafka"]["end"] == 0, "Need a fresh Flink replay"
-    )
+
+    def read_health():
+        with opener.open("http://" + base + "/api/stream/health", timeout=6) as response:
+            return json.load(response)
+
+    wait_for_replay(read_health)
     require(sql("SELECT count() FROM guoyuan.daily") == "0", "Refuse to benchmark a nonempty project")
     require(
         docker("exec", "-T", "taskmanager", "printenv", "PROFILE_FEATURES") == "true",
@@ -128,6 +151,7 @@ def run(args):
         "kafka_create_to_clickhouse": summary(written - created for created, written, *_ in rows),
         "single_asset_feature_compute": summary(r[2] / 1e6 for r in rows),
         "model_apply": summary(r[3] / 1e6 for r in rows if r[4]),
+        "kafka_create_to_state_write": summary(r[1] - r[0] for r in rows if r[4]),
         "kafka_create_to_ws_snapshot_sample": summary(samples.values()),
         "ws_snapshots": len(updates),
         "clock_before": before,
@@ -161,6 +185,7 @@ def run(args):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--env-file", required=True, type=Path)
+    parser.add_argument("--compose-override", type=Path, help="Optional network overlay used at startup")
     parser.add_argument("--project", required=True)
     parser.add_argument("--rows", type=int, required=True)
     parser.add_argument("--output", type=Path, required=True)
