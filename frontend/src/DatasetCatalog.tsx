@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router'
 import { ApiError } from './api'
 import { calendarQualityPath, datasetPath, loadPageData, readPageData } from './page-data'
 import { Icon } from './WorkspaceIcon'
+import { LoadingText } from './Loading'
 import { SourceDetails } from './SourceDetails'
 
 type Target = { table: string; rowCount: number; status: string }
@@ -36,7 +37,7 @@ function useData<T>(path: string, { token, onSessionExpired }: Props) {
 }
 function ResultsState({ loading, error, retry }: { loading: boolean; error: string; retry: () => void }) {
   if (error) return <div className="event-empty">{error}<button className="retry-button" onClick={retry}>重试</button></div>
-  return loading ? <div className="event-empty">正在读取数据…</div> : null
+  return loading ? <div className="event-empty"><LoadingText>正在读取数据…</LoadingText></div> : null
 }
 export function HomePage(props: Props) {
   const result = useData<Dataset[]>(datasetPath, props)

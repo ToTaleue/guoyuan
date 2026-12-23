@@ -6,6 +6,7 @@ import { clearMarketCache, prefetchMarkets } from './history/market-data'
 import { calendarQualityPath, clearPageData, datasetPath, loadPageData, publishersPath } from './page-data'
 import { loadFirstContent } from './content/content-data'
 import { Icon, type IconName } from './WorkspaceIcon'
+import { LoadingSpinner, LoadingText } from './Loading'
 import './history/market.css'
 import './workspace.css'
 
@@ -118,8 +119,8 @@ export function App() {
     }
   }, [session])
 
-  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
-    {!session ? <Suspense fallback={<div className="event-empty" role="status">正在加载登录页…</div>}>
+  return <ConfigProvider spin={{ indicator: <LoadingSpinner/> }} theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
+    {!session ? <Suspense fallback={<div className="event-empty"><LoadingText>正在加载登录页…</LoadingText></div>}>
       <LoginPage onLogin={onLogin}/>
     </Suspense> : <div className={`workspace-shell ${collapsed ? 'is-collapsed' : ''}`}>
       <aside className="workspace-sidebar">
@@ -148,7 +149,7 @@ export function App() {
       </aside>
       <main className="workspace-content">
         <div className="workspace-page" key={location.pathname}>
-          <Suspense fallback={<div className="event-empty" role="status">正在加载页面…</div>}>
+          <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
             <Routes>
               <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>

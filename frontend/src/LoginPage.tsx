@@ -2,6 +2,7 @@ import { Alert, Button, Card, Form, Input } from 'antd'
 import { useState } from 'react'
 import { ApiError, login, type Session } from './api'
 import { MarketBackdrop } from './MarketBrand'
+import { LoadingSpinner } from './Loading'
 
 export default function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
   const [loading, setLoading] = useState(false)
@@ -31,7 +32,7 @@ export default function LoginPage({ onLogin }: { onLogin: (session: Session) => 
         <Form.Item name="password" label="密码" rules={[{ required: true, message: '请输入密码' }]}>
           <Input.Password autoComplete="current-password" />
         </Form.Item>
-        <Button htmlType="submit" type="primary" block loading={loading}>登录</Button>
+        <Button htmlType="submit" type="primary" block loading={loading && { icon: <LoadingSpinner/> }}>登录</Button>
       </Form>
     </Card>
   </main>

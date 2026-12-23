@@ -1,4 +1,5 @@
 import { Icon } from '../WorkspaceIcon'
+import { LoadingText } from '../Loading'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
 import { calendarPath, loadPageData, readPageData } from '../page-data'
@@ -89,7 +90,7 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
       { title: '预测值', render: (_, { release }) => valueText(release.forecastValue, release.forecastStatus, release.forecastDetail) },
       { title: '实际值', render: (_, { release }) => valueText(release.actualValue, release.actualStatus, release.actualDetail) },
       { title: '单位', render: (_, event) => event.definition?.unit ?? '—' },
-      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? '读取中…' : <>查看 <Icon name="arrow" size={13}/></>}</button> },
+      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? <LoadingText>读取中…</LoadingText> : <>查看 <Icon name="arrow" size={13}/></>}</button> },
     ]}/>}
     {sourceError && <div role="alert" className="event-empty">{sourceError}</div>}
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>

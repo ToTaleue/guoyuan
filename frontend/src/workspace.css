@@ -36,6 +36,24 @@
   --shadow: 0 2px 6px #080d1426;
 }
 body { margin: 0; color: var(--text); background: var(--bg); font-family: inherit; }
+.loading-text { display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
+.loading-spinner {
+  display: inline-block;
+  box-sizing: border-box;
+  width: 1em;
+  height: 1em;
+  flex-shrink: 0;
+  vertical-align: -.125em;
+  border: 2px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-top-color: currentColor;
+  border-radius: 50%;
+}
+.loading-text .loading-spinner { color: var(--accent); font-size: 14px; }
+@keyframes loading-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .loading-spinner { animation: loading-spin .75s linear infinite; }
+}
+
 .workspace-shell { display: grid; grid-template-columns: 280px minmax(0, 1fr); height: 100dvh; padding: 6px; gap: 7px; }
 .workspace-shell.is-collapsed { grid-template-columns: 76px minmax(0, 1fr); }
 .workspace-shell button { font: inherit; cursor: pointer; color: inherit; }

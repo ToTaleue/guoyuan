@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router'
 import { ApiError } from '../api'
 import { loadPageData, publishersPath, readPageData } from '../page-data'
 import { Icon, type IconName } from '../WorkspaceIcon'
+import { LoadingText } from '../Loading'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { contentPageSize, loadContent, loadContentDetail, type Card, type ContentPage, type Detail, type HighlightSegment, type Publisher, type SourceType } from './content-data'
 import { ContentBody, ContentPreview, EvidenceText } from './ContentBody'
@@ -98,7 +99,7 @@ function ContentImage({ image, token, impact, onSessionExpired }: { image: Detai
   const region = image.regions.find(entry => impact?.evidenceRef.sectionId === `image:${image.imageId}:${entry.regionId}`)
   return <figure className="cp-figure" data-evidence-target={region ? true : undefined}>
     {url ? <a href={url} target="_blank" rel="noreferrer"><img src={url} alt={image.alt || image.regions.map(entry => entry.text).join(' ') || '资讯配图'}/></a>
-      : <div className="cp-image-status">{failed ? <button type="button" className="cp-link" onClick={() => { setFailed(false); setAttempt(value => value + 1) }}>配图读取失败，重试</button> : '正在加载配图…'}</div>}
+      : <div className="cp-image-status">{failed ? <button type="button" className="cp-link" onClick={() => { setFailed(false); setAttempt(value => value + 1) }}>配图读取失败，重试</button> : <LoadingText>正在加载配图…</LoadingText>}</div>}
     <figcaption>{region?.text ?? (url ? '点击图片查看大图' : '')}</figcaption>
   </figure>
 }
@@ -183,7 +184,7 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
         <div className="cp-provenance-actions">
           {source.originalUrl && <a className="cp-link" href={source.originalUrl} target="_blank" rel="noreferrer">打开原文<Icon name="arrow" size={14}/></a>}
           {worksheet && <button type="button" className="cp-link" onClick={() => setSourceLocation({ sourceId: source.sourceId, sheet: worksheet[1], row: Number(worksheet[2]) })}>查看来源行<Icon name="arrow" size={14}/></button>}
-          {item.sourceType === 'research_report' && <button type="button" className="cp-link" disabled={downloading} onClick={() => void download()}>下载原件<Icon name="download" size={14}/></button>}
+          {item.sourceType === 'research_report' && <button type="button" className="cp-link" disabled={downloading} onClick={() => void download()}>{downloading ? <LoadingText>下载中…</LoadingText> : <>下载原件<Icon name="download" size={14}/></>}</button>}
         </div>
         {downloadError && <p role="alert" className="cp-coverage">{downloadError}</p>}
       </section>
@@ -205,7 +206,7 @@ function DetailPanel({ item, token, onSessionExpired }: { item: Card; token: str
     return () => abort.abort()
   }, [attempt, item.contentId, onSessionExpired, token])
   if (state === 'error') return <div className="cp-empty" role="alert">资讯详情暂不可用<button type="button" className="cp-link" onClick={() => { setState(null); setAttempt(value => value + 1) }}>重试</button></div>
-  if (!state) return <div className="cp-empty" role="status">正在读取资讯详情…</div>
+  if (!state) return <div className="cp-empty"><LoadingText>正在读取资讯详情…</LoadingText></div>
   return <DetailReader detail={state} token={token} onSessionExpired={onSessionExpired}/>
 }
 
@@ -331,7 +332,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           : <span>按日期倒序</span>}</div>
         {invalidDates ? <div className="cp-empty" role="alert">请选择有效的日期范围</div>
           : error ? <div className="cp-empty" role="alert"><strong>{error}</strong><button type="button" className="cp-link" onClick={() => setAttempt(value => value + 1)}>重试</button></div>
-          : !page ? <div className="cp-empty" role="status">正在读取资讯…</div>
+          : !page ? <div className="cp-empty"><LoadingText>正在读取资讯…</LoadingText></div>
           : page.items.length ? variant.key === 'B' ? <ResultTable items={page.items} open={open}/> : <div className={variant.key === 'C' ? 'cp-grid' : 'cp-list'}>
             {page.items.map(item => <ResultCard item={item} key={item.contentId} active={showInline && item.contentId === selected?.contentId} open={() => open(item)}/>)}
           </div> : <div className="cp-empty"><Icon name="search" size={24}/><strong>{page.nextCursor ? '本页没有可见结果' : '没有符合条件的资讯'}</strong><button type="button" className="cp-link" onClick={clear}>清除筛选</button></div>}

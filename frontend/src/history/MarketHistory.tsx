@@ -6,6 +6,7 @@ import type { Market, MarketSummary, Point } from './market-data'
 import { ApiError } from '../api'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { Icon } from '../WorkspaceIcon'
+import { LoadingText } from '../Loading'
 import { AssetBadge } from './AssetBadge'
 
 const EconomicCalendar = lazy(() => import('./EconomicCalendar').then(module => ({ default: module.EconomicCalendar })))
@@ -119,7 +120,7 @@ function SelectedPriceChart({ summary, ...props }: PriceChartProps & { summary: 
     return () => controller.abort()
   }, [summary, token, onSessionExpired, onBatchChanged, attempt])
   if (error) return <section className="market-panel event-empty">{error}<button className="retry-button" onClick={() => setAttempt(value => value + 1)}>重试</button></section>
-  if (!market) return <section className="market-panel event-empty">正在读取 {summary.name} 日线…</section>
+  if (!market) return <section className="market-panel event-empty"><LoadingText>正在读取 {summary.name} 日线…</LoadingText></section>
   return <PriceChartPanel initialMarket={market} {...props}/>
 }
 
@@ -173,7 +174,7 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
       onSelectDate(point.date)
     }}/>
     <div className="chart-history-status" aria-live="polite">
-      {loading ? '正在加载更早行情…' : error ? <>{error}<button onClick={() => { failure.current = false; setError(''); void loadEarlier() }}>重试</button></> : market.loadedFrom <= market.startDate ? `已加载全部历史 · ${market.points[0].date}` : `已加载至 ${market.points[0].date} · 向更早日期拖动或缩小时间轴查看更多`}
+      {loading ? <LoadingText>正在加载更早行情…</LoadingText> : error ? <>{error}<button onClick={() => { failure.current = false; setError(''); void loadEarlier() }}>重试</button></> : market.loadedFrom <= market.startDate ? `已加载全部历史 · ${market.points[0].date}` : `已加载至 ${market.points[0].date} · 向更早日期拖动或缩小时间轴查看更多`}
     </div>
     <div className="chart-footer">
       <span>{market.code} · DWD 日行情 · 点击图中日期查看日历</span>
@@ -256,7 +257,7 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
       <button role="tab" aria-selected={tab === 'indicators'} onClick={() => setTab('indicators')}><Icon name="heart" size={16}/>指标观测</button>
       <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}><Icon name="calendar" size={16}/>经济日历</button>
     </div>
-    <Suspense fallback={<div className="market-panel event-empty" role="status">正在加载行情指标…</div>}>
+    <Suspense fallback={<div className="market-panel event-empty"><LoadingText>正在加载行情指标…</LoadingText></div>}>
       {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
     </Suspense>
   </div>
@@ -339,8 +340,8 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     if (index !== -1) setFavoritePage(Math.floor(index / pageSize))
   }
   return <div>
-    <div className="price-status"><span className="data-status"><i/> 历史数据 · {selected ? last(selected).date : '加载中'}</span></div>
-    {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty">正在读取历史行情…</div> : <>
+    <div className="price-status"><span className="data-status"><i/> 历史数据 · {selected ? last(selected).date : error ? '查询失败' : <LoadingText>加载中</LoadingText>}</span></div>
+    {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty"><LoadingText>正在读取历史行情…</LoadingText></div> : <>
       <FavoriteAssets markets={favorites} selected={selected} select={select} pageSize={pageSize} page={page} setPage={setFavoritePage}/>
       <div className="terminal-layout">
         <SelectedPriceChart key={`${selected.batchId}:${selected.assetId}`} summary={selected} range={range} setRange={setRange} token={token} onSessionExpired={onSessionExpired} onSelectDate={setCalendarDate} onBatchChanged={refreshMarkets}/>
@@ -348,7 +349,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
           <Watchlist markets={markets} selected={selected} select={select} favoriteCodes={favoriteCodes} toggleFavorite={toggleFavorite}/>
         </aside>
       </div>
-      <Suspense fallback={<div className="market-panel event-empty" role="status">正在加载经济日历…</div>}>
+      <Suspense fallback={<div className="market-panel event-empty"><LoadingText>正在加载经济日历…</LoadingText></div>}>
         <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
         <div className="market-content-link">
           <Link to={`/content?${new URLSearchParams({ assetId: selected.assetId, assetName: selected.name, from: calendarDate || last(selected).date, through: calendarDate || last(selected).date })}`} className="source-link">查看{selected.name}当日资讯 <Icon name="arrow" size={14}/></Link>
