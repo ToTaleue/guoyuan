@@ -21,6 +21,12 @@ rtk proxy docker compose up --build -d --wait
 
 通过网关向 `POST /api/auth/login` 发送包含 `username` 和 `password` 的 JSON。用响应中的 `accessToken` 设置 `Authorization: Bearer <accessToken>`，即可请求 `GET /api/data/assets` 和 `GET /api/data/assets/1/daily`。前端 Vite 开发服务器默认把 `/api` 转发到该网关。
 
+## Swagger UI
+
+Compose 启动后，打开默认网关地址 `http://127.0.0.1:18080/swagger-ui.html`。顶部可切换认证服务和数据服务，OpenAPI JSON 地址分别为 `/v3/api-docs/auth` 和 `/v3/api-docs/data`。
+
+在认证服务的 `POST /api/auth/login` 获取 `accessToken`。切换到数据服务，点击 **Authorize** 并粘贴令牌，即可从页面调用查询接口。
+
 ## 本机构建与测试
 
 使用 JDK 25。在仓库根目录运行以下命令。

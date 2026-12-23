@@ -30,7 +30,7 @@ class AuthSecurity {
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health", "/v3/api-docs").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/accounts").hasAuthority("account:manage")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(authentication)))

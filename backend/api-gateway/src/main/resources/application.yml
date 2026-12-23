@@ -30,6 +30,30 @@ spring:
               uri: lb://data-service
               predicates:
                 - Path=/api/data/**
+            - id: auth-openapi
+              uri: lb://auth-service
+              predicates:
+                - Path=/v3/api-docs/auth
+                - Method=GET
+              filters:
+                - SetPath=/v3/api-docs
+            - id: data-openapi
+              uri: lb://data-service
+              predicates:
+                - Path=/v3/api-docs/data
+                - Method=GET
+              filters:
+                - SetPath=/v3/api-docs
+
+springdoc:
+  swagger-ui:
+    disable-swagger-default-url: true
+    urls:
+      - name: 认证服务
+        url: /v3/api-docs/auth
+      - name: 数据服务
+        url: /v3/api-docs/data
+    urls-primary-name: 数据服务
 
 guoyuan:
   push:
