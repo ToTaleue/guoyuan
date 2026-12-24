@@ -30,6 +30,7 @@ class PackageTest(unittest.TestCase):
         self.datasets = []
         code = "TEST.SH"
         day = date(2024, 1, 2)
+        indicator_day = date(2024, 1, 3)
         source = self.file("ods/行情/示例.csv", "date,close\n2024-01-02,12.34\n")
         sha = source["sha256"]
         source.update(source_name="行情/示例.csv", object_key=source_object_key("行情/示例.csv", sha))
@@ -58,7 +59,7 @@ class PackageTest(unittest.TestCase):
             "indicator_code,frequency,unit\ncommodity_futures_turnover,daily,万亿元\n",
             {
                 "indicator_code": "commodity_futures_turnover",
-                "observation_date": day,
+                "observation_date": indicator_day,
                 "value": Decimal("1.5"),
                 "source_file_id": sha,
                 "source_row": 2,
@@ -114,20 +115,32 @@ class PackageTest(unittest.TestCase):
                 stdout=subprocess.PIPE,
             )
         [row] = pq.read_table(daily / "dws_asset_daily.parquet").to_pylist()
-        message = json.loads((feed / "observations.ndjson").read_bytes())
+        messages = [json.loads(line) for line in (feed / "observations.ndjson").read_text().splitlines()]
+        [message] = messages
         for field in ("wind_code", "batch_id", "measure", "unit", "source_file_id", "source_line"):
             self.assertEqual(row[field], message[field])
         self.assertEqual(row["batch_id"], self.datasets[0]["batch_id"])
         self.assertIsNone(row["asset_id"])
+        self.assertEqual(message["kind"], "asset")
         self.assertIsNone(message["available_at"])
         self.assertEqual(row["audit"], "review:sample")
         self.assertEqual(Decimal(message["value"]), row["value"])
         self.assertEqual(message["display_name"], "示例")
         self.assertNotIn("momentum_20", message)
-        self.assertEqual(Decimal(message["turnover"]["trillion"]), Decimal("1.5"))
-        self.assertEqual(message["turnover"]["batch_id"], self.datasets[1]["batch_id"])
-        self.assertNotIn("liquidity_20", message)
-        self.assertEqual(json.loads((feed / "input.json").read_bytes())["turnover_rows"], 1)
+        self.assertNotIn("turnover", message)
+        indicators = [
+            json.loads(line) for line in (feed / "indicators.ndjson").read_text().splitlines()
+        ]
+        [indicator] = indicators
+        self.assertEqual(indicator["kind"], "market_indicator")
+        self.assertEqual(indicator["indicator_code"], "commodity_futures_turnover")
+        self.assertEqual(indicator["observation_date"], "2024-01-03")
+        self.assertEqual(Decimal(indicator["value"]), Decimal("1.5"))
+        self.assertEqual(indicator["batch_id"], self.datasets[1]["batch_id"])
+        self.assertIsNone(indicator["available_at"])
+        summary = json.loads((feed / "input.json").read_bytes())
+        self.assertEqual(summary["turnover_rows"], 1)
+        self.assertEqual(summary["indicator_rows"], 1)
         self.assertEqual(json.loads((feed / "input.json").read_bytes())["package_id"], self.package_id)
         self.assertEqual(
             pq.read_table(daily / "dws_commodity_liquidity.parquet")["turnover_trillion"][0].as_py(), 1.5
