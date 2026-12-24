@@ -21,7 +21,9 @@ class WarehouseTest {
             boolean valid = "stream_reader".equals(exchange.getRequestHeaders().getFirst("X-ClickHouse-User"))
                     && query.contains("readonly=1") && sql.contains("guoyuan.daily FINAL");
             if (calls.getAndIncrement() == 0) {
-                valid &= sql.contains("LIMIT 1 BY batch_id") && sql.contains("guoyuan.late FINAL");
+                valid &= sql.contains("max(trade_date) AS last_date") && sql.contains("guoyuan.late FINAL")
+                        && sql.contains("count() AS observations") && sql.contains("GROUP BY")
+                        && sql.contains("batch_id, wind_code, measure, trade_date) IN");
             } else {
                 valid &= sql.contains("{asset:String}") && !sql.contains("000300.SH") &&
                         query.contains("param_asset=000300.SH") && query.contains("param_size=20") &&
@@ -56,5 +58,10 @@ class WarehouseTest {
         assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "bad", 10, before));
         assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "yield", 0, before));
         assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "yield", 601, before));
+        assertThrows(IllegalArgumentException.class, () -> db.groups("not-batch", 20, before, false));
+        assertThrows(IllegalArgumentException.class, () -> db.groups(batch, 0, before, true));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "X' OR 1", 1, before, ""));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 10, before, "unknown"));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 101, before, ""));
     }
 }

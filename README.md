@@ -2,7 +2,19 @@
 
 多资产市场状态监控平台。
 
-## 一键启动
+## 一键启动含任务二的工作台
+
+准备 Docker Compose 及完整历史交付包 `cleaned-data/warehouse/`。在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。首次部署、尚无 `.env` 时可用 `python deploy/hub/create_env.py` 生成随机凭据。其他位置的历史包可用 `GUOYUAN_PACKAGE_DIR` 指向。然后在根目录执行
+
+```sh
+docker compose -f docker-compose.hub.yml up --build -d --wait
+```
+
+登录[主工作台的特征分析](http://127.0.0.1:18000/features)，或直接打开[独立回放看板](http://127.0.0.1:18765/)。同一 Compose 工程会导入历史包、冻结模型和预警规则、生成研究结果、回放并验证鉴权与数据。用 `docker compose -f docker-compose.hub.yml logs verify-workbench` 查看验收摘要，停止用 `docker compose -f docker-compose.hub.yml stop`。请勿分享凭据文件。
+
+开发时也可用 `uv run --python 3.13 --no-project start.py` 在本机准备产物并启动两个隔离的工程。上述入口任选其一。旧版回放请保留原卷，换新项目名和端口。详见[启动参数、特征接口与验收结果](docs/12-任务二特征联调与验收.md)。
+
+## 单独启动历史数据工作台
 
 本地交付包默认在 `cleaned-data/warehouse/`。首次启动前，在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（密码至少 15 个字符）。数据包已就位时，执行以下命令。
 
@@ -23,7 +35,10 @@ docker compose up --build -d --wait
 MySQL 和 ClickHouse 默认本机密码为 `guoyuan-local`。访问设置、重新生成数据包和校验命令见[部署说明](deploy/README.md#结构化历史数据启动)。
 
 - [后端](backend/README.md) · API 网关、认证、查询、预警和实时推送。
-- [前端](frontend/README.md) · 行情、特征和市场状态看板。
+- [前端](frontend/README.md) · 历史行情、指标和数据血缘。
+- [任务二回放看板](stream-frontend/README.md) · 流式特征、市场状态和高波动预警。
+- [任务二联调与验收](docs/12-任务二特征联调与验收.md) · 跨资产、技术指标、模型解释、事件、字典与研究回测。
+- [任务二 OpenAPI 3.1](docs/13-任务二特征查询接口.yaml) · 通过 JWT 网关查询就绪行情批次，保留字符串资产 ID、Wind 代码和模型输入质量。
 - [Flink 作业](flink-jobs/README.md) · 实时特征计算。
 - [数据流水线](data-pipelines/README.md) · Python 接入、采集、回放和建模。
 - [部署](deploy/README.md) · Compose 初始化、交付数据导入和血缘登记。

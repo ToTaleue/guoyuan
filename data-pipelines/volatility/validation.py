@@ -8,13 +8,13 @@ import numpy as np
 from risk import FEATURES, TRAIN, VALID, VERSION, counts, logistic, require, signals
 
 
-def out_of_fold(series):
+def out_of_fold(series, *, l2=10.0, lookback_years=None):
     require(all(s.days.max() <= VALID for s in series), "Exclude the test period before calibration")
     folds = defaultdict(list)
     for year in range(2019, 2025):
         cutoff = np.datetime64(f"{year - 1}-12-31")
         first, last = np.datetime64(f"{year}-01-01"), np.datetime64(f"{year}-12-31")
-        weights = logistic(series, cutoff)
+        weights = logistic(series, cutoff, l2=l2, lookback_years=lookback_years)
         for s in series:
             high = s.scale(cutoff)
             if high is None:

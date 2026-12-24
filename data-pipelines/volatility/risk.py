@@ -128,21 +128,28 @@ def design(x):
     return np.column_stack((np.ones(len(x)), features))
 
 
-def logistic(series, end):
+def logistic(series, end, *, l2=10.0, lookback_years=None):
     """Pooled ridge logistic fit. Never use targets whose fifth observation is after end."""
+    require(np.isfinite(l2) and l2 > 0, "Positive finite regularization required")
+    start = START
+    if lookback_years is not None:
+        require(isinstance(lookback_years, int) and 1 <= lookback_years <= 100, "Invalid training period")
+        # Keep the same long-run label threshold for every candidate. Restrict only the fit observations.
+        first_year = int(str(end)[:4]) - lookback_years + 1
+        start = max(START, np.datetime64(f"{first_year}-01-01"))
     xs, ys = [], []
     for s in series:
         high = s.scale(end)
         if high is None:
             continue
-        mask = s.eligible(START, end)
+        mask = s.eligible(start, end)
         xs.append(design(s.normalized(high)[mask]))
         ys.append(s.future[mask] > high)
     require(ys and sum(len(y) for y in ys) >= 200, "Insufficient history")
     x, y = np.vstack(xs), np.concatenate(ys).astype(float)
     require(0 < y.mean() < 1, "Need positive and negative examples")
     beta = np.zeros(x.shape[1])
-    penalty = np.eye(len(beta)) * 10
+    penalty = np.eye(len(beta)) * l2
     penalty[0, 0] = 0.0
     for _ in range(50):
         p = sigmoid(x @ beta)

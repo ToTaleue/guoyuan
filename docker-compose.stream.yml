@@ -17,6 +17,10 @@ x-flink: &flink
     - write-keys:/run/guoyuan:ro
     - ${REPLAY_DIR:-./data-pipelines/replay}:/replay:ro
   environment: &properties
+    EVENT_Z: ${EVENT_Z:-3}
+    EVENT_CONFIRM: ${EVENT_CONFIRM:-2}
+    EVENT_HORIZON: ${EVENT_HORIZON:-5}
+    PROFILE_FEATURES: ${PROFILE_FEATURES:-false}
     ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-2.3.1.jar
     FLINK_PROPERTIES: |
       jobmanager.rpc.address: jobmanager
@@ -136,7 +140,13 @@ services:
       - ./deploy/init/02-roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
     healthcheck:
       <<: *ready
-      test: ["CMD-SHELL", "clickhouse-client -q 'SHOW CREATE TABLE guoyuan.daily' >/dev/null && clickhouse-client -q 'SHOW CREATE USER stream_reader' >/dev/null"]
+      test:
+        - CMD-SHELL
+        - >-
+          clickhouse-client -q 'SELECT gap FROM guoyuan.cep_match LIMIT 0' &&
+          clickhouse-client -q 'SELECT indicator_version, event_types, feature_contributions FROM guoyuan.daily LIMIT 0'
+          && clickhouse-client -q 'SELECT group_version, liquidity_20 FROM guoyuan.market_group LIMIT 0'
+          && clickhouse-client -q 'SHOW CREATE USER stream_reader' >/dev/null
 
   redis:
     image: redis:8.2.12
@@ -227,6 +237,10 @@ services:
       - ${RULE_DIR:-./backend/alert-service}:/rules:ro
 
   dashboard:
+    networks:
+      default:
+      features:
+        aliases: [task2-features]
     image: guoyuan-dashboard:${STREAM_IMAGE_TAG:-local}
     pull_policy: never
     build:
@@ -236,17 +250,24 @@ services:
       - "127.0.0.1:${DASHBOARD_PORT:-18765}:8080"
     environment:
       SERVER_COMPRESSION_ENABLED: "true"
+      # Unpublished, gateway-only listener. The loopback demo still uses /api/stream on 8080.
+      GUOYUAN_FEATURES_PORT: "8081"
+      GUOYUAN_DATA_URL: http://data-service:18081
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_TIMEOUT: 650ms
       SPRING_DATA_REDIS_CONNECT_TIMEOUT: 650ms
       JAVA_TOOL_OPTIONS: -Xmx384m
     volumes:
       - read-keys:/run/guoyuan:ro
+      - ${RESEARCH_DIR:-./data-pipelines/research}:/research:ro
     depends_on:
       clickhouse: {condition: service_healthy}
       redis: {condition: service_healthy}
       jobmanager: {condition: service_started}
       taskmanager: {condition: service_started}
+
+networks:
+  features:
 
 volumes:
   read-keys:

@@ -39,6 +39,21 @@ class AlertBridge {
         this.json = json;
     }
 
+    @GetMapping(value="/api/stream/catalog", produces="application/json")
+    ResponseEntity<?> catalog() {
+        var req = HttpRequest.newBuilder(URI.create("http://alert-service:8080/catalog"))
+                .timeout(Duration.ofSeconds(4)).GET().build();
+        try {
+            var response = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 200) return ResponseEntity.ok(json.readTree(response.body()));
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception ignored) {
+            // Never represent a failed metadata read as an empty registry.
+        }
+        return ResponseEntity.status(503).body(Map.of("error", "catalog unavailable"));
+    }
+
     @GetMapping(value="/api/stream/alerts", produces="application/json")
     ResponseEntity<?> alerts(@RequestParam String batch, @RequestParam String asset, @RequestParam String measure,
                              @RequestParam(defaultValue="10") int limit,

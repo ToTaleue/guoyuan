@@ -17,6 +17,14 @@ spring:
             websocket:
               proxy-ping: true
           routes:
+            - id: feature-service
+              uri: ${GUOYUAN_FEATURE_URL:http://127.0.0.1:18765}
+              predicates:
+                - Path=/api/features/v1/**
+                - Method=GET
+              filters:
+                - RemoveRequestHeader=Authorization
+                - RemoveRequestHeader=Cookie
             - id: push-service
               uri: lb:ws://push-service
               predicates:

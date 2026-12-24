@@ -6,6 +6,8 @@ React + Vite 看板。通过 API 网关查询数据和订阅实时推送，展�
 
 ## Compose 部署
 
+含任务二的整体验收请使用[单工程启动](../docs/12-任务二特征联调与验收.md)。构建参数 `VITE_FEATURES_ENABLED=true` 打开「特征分析」，登录后访问 `/features`。下列历史工作台部署默认保留原菜单。
+
 从仓库根目录执行 `docker compose up --build -d --wait`，打开 `http://127.0.0.1:18000/`。镜像构建时执行 pnpm 安装和正式构建，Nginx 提供静态页面并将同源 `/api` 和 `/ws` 请求转发到 API 网关。前端端口可通过 `GUOYUAN_FRONTEND_PORT` 设置。OpenMetadata 公开地址由构建参数传入，默认使用 `GUOYUAN_OPENMETADATA_URL` 或 `http://127.0.0.1:8585`，端口跟随 `GUOYUAN_OPENMETADATA_PORT`。
 
 ## 本地开发

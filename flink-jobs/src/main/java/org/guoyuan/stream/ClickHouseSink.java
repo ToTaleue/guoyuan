@@ -9,6 +9,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import org.apache.flink.api.connector.sink2.Sink;
 import org.apache.flink.api.connector.sink2.SinkWriter;
 import org.apache.flink.api.connector.sink2.WriterInitContext;
@@ -18,7 +20,7 @@ final class ClickHouseSink implements Sink<String> {
     private final String table;
 
     ClickHouseSink(String table) {
-        Observation.require(table.equals("daily") || table.equals("late"), "Unexpected table");
+        Observation.require(java.util.Set.of("daily", "late", "market_group", "cep_match").contains(table), "Unexpected table");
         this.table = table;
     }
 
@@ -34,6 +36,9 @@ final class ClickHouseSink implements Sink<String> {
         private final String prefix;
         private final StringBuilder body = new StringBuilder();
         private int size;
+        // One submitted batch and one filling batch. The task thread owns all state.
+        private byte[] submitted;
+        private CompletableFuture<HttpResponse<String>> pending;
 
         Writer(URI uri, String password, String table) {
             request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30))
@@ -45,23 +50,55 @@ final class ClickHouseSink implements Sink<String> {
         @Override
         public void write(String row, Context ctx) throws IOException, InterruptedException {
             body.append(row).append('\n');
-            if (++size >= 2048) flush(false);
+            if (++size >= 2048) {
+                acknowledge();
+                submit();
+            }
         }
 
-        @Override
-        public void flush(boolean endOfInput) throws IOException, InterruptedException {
-            if (size == 0) return;
-            var post = request.POST(HttpRequest.BodyPublishers.ofString(prefix + body, StandardCharsets.UTF_8));
-            var response = client.send(post.build(), HttpResponse.BodyHandlers.ofString());
+        private void submit() {
+            submitted = (prefix + body).getBytes(StandardCharsets.UTF_8);
+            size = 0;
+            body.setLength(0);
+            send();
+        }
+
+        private void send() {
+            var post = request.POST(HttpRequest.BodyPublishers.ofByteArray(submitted)).build();
+            pending = client.sendAsync(post, HttpResponse.BodyHandlers.ofString());
+        }
+
+        private void acknowledge() throws IOException, InterruptedException {
+            if (submitted == null) return;
+            // Keep failed bytes intact until explicit retry or task recovery. Never overtake a failed batch.
+            if (pending == null) send();
+            HttpResponse<String> response;
+            try {
+                response = pending.get();
+            } catch (ExecutionException failed) {
+                pending = null;
+                throw new IOException("ClickHouse request failed", failed.getCause());
+            }
+            pending = null;
             if (response.statusCode() != 200 || !response.body().isBlank()) {
                 throw new IOException("ClickHouse insert failed (HTTP " + response.statusCode()
                         + ", code " + response.headers().firstValue("X-ClickHouse-Exception-Code").orElse("?") + ")");
             }
-            size = 0;
-            body.setLength(0);
+            submitted = null;
         }
 
         @Override
-        public void close() {}
+        public void flush(boolean endOfInput) throws IOException, InterruptedException {
+            acknowledge();
+            if (size > 0) {
+                submit();
+                acknowledge();
+            }
+        }
+
+        @Override
+        public void close() {
+            if (pending != null) pending.cancel(true);
+        }
     }
 }

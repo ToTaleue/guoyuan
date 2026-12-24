@@ -1,0 +1,25 @@
+# Only HTTP services share the integration bridge. Stores stay on their own networks.
+services:
+  # Compose 2.24+. The integrated workbench needs no host access to databases or discovery.
+  mysql:
+    ports: !reset []
+  clickhouse:
+    ports: !reset []
+  seaweedfs:
+    ports: !reset []
+  nacos:
+    ports: !reset []
+  frontend:
+    build:
+      args:
+        VITE_FEATURES_ENABLED: "true"
+  data-service:
+    networks: [default, features]
+  api-gateway:
+    networks: [default, features]
+    environment:
+      GUOYUAN_FEATURE_URL: http://task2-features:8081
+networks:
+  features:
+    external: true
+    name: ${STREAM_PROJECT_NAME:-guoyuan-stream}_features
