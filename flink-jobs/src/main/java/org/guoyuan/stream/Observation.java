@@ -15,9 +15,11 @@ public class Observation {
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9._-]{1,48}");
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
 
-    public String wind_code, display_name, measure, unit, trade_date, value, available_at;
+    public String kind, wind_code, display_name, measure, unit, trade_date, value, available_at;
+    public String indicator_code, observation_date;
     public String batch_id, source_file_id, model_version, seal;
-    public long source_line, revision;
+    public String source_column, source_sheet;
+    public long source_line, source_row, revision;
     public boolean simulated;
     public Turnover turnover;
 
@@ -41,10 +43,22 @@ public class Observation {
         o.offset = offset;
         o.partition = partition;
         if (o.seal != null) {
-            require(o.wind_code == null && o.trade_date == null && o.value == null && o.turnover == null, "Invalid seal");
+            require(o.kind == null && o.wind_code == null && o.trade_date == null
+                    && o.observation_date == null && o.value == null && o.turnover == null, "Invalid seal");
             o.timestamp();
             return o;
         }
+        if ("market_indicator".equals(o.kind)) {
+            require("commodity_futures_turnover".equals(o.indicator_code), "Unknown market indicator");
+            require(o.observation_date != null && "万亿元".equals(o.unit), "Invalid market indicator");
+            require(SHA.matcher(o.batch_id).matches() && SHA.matcher(o.source_file_id).matches()
+                    && o.source_row >= 2 && o.source_row < 1L << 32, "Bad indicator lineage");
+            require(o.value.matches("[0-9]{1,18}(\\.[0-9]{1,20})?"), "Invalid market indicator value");
+            o.timestamp();
+            if (o.available_at != null) Instant.parse(o.available_at);
+            return o;
+        }
+        require("asset".equals(o.kind) || o.kind == null, "Unknown replay record kind");
         require(CODE.matcher(o.wind_code).matches() && !o.display_name.isBlank()
                 && o.display_name.length() <= 96, "Bad asset");
         require(("yield".equals(o.measure) && "percent".equals(o.unit)) ||
@@ -67,20 +81,37 @@ public class Observation {
         return o;
     }
 
+    boolean isAsset() {
+        return seal == null && !"market_indicator".equals(kind);
+    }
+
+    String day() {
+        return "market_indicator".equals(kind) ? observation_date : trade_date;
+    }
+
     long timestamp() {
-        LocalDate day = LocalDate.parse(seal == null ? trade_date : seal);
+        LocalDate day = LocalDate.parse(seal == null ? day() : seal);
         require(day.getYear() >= 1900 && day.getYear() <= 2299, "Outside Date32 range");
         return day.toEpochDay() * DAY;
     }
 
     String key() {
+        if ("market_indicator".equals(kind)) return batch_id + "/indicator/" + indicator_code;
         return batch_id + "/" + wind_code + "/" + measure;
     }
 
     static Observation resolve(Observation a, Observation b) {
-        require(a.key().equals(b.key()) && a.trade_date.equals(b.trade_date) && a.unit.equals(b.unit)
+        require(a.key().equals(b.key()) && a.day().equals(b.day()) && Objects.equals(a.unit, b.unit)
                 && Objects.equals(a.model_version, b.model_version) && a.simulated == b.simulated,
                 "Window identity mismatch");
+        if ("market_indicator".equals(a.kind)) {
+            require(new BigDecimal(a.value).compareTo(new BigDecimal(b.value)) == 0
+                    && Objects.equals(a.available_at, b.available_at)
+                    && a.source_row == b.source_row
+                    && Objects.equals(a.source_file_id, b.source_file_id),
+                    "Conflicting market indicator");
+            return a.offset <= b.offset ? a : b;
+        }
         // The independent same-day market fact survives a carrier quote correction.
         if (a.turnover != null && b.turnover != null) {
             require(JSON.valueToTree(a.turnover).equals(JSON.valueToTree(b.turnover)), "Conflicting turnover");

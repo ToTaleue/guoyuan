@@ -67,7 +67,7 @@ public final class DailyJob {
         var watermarks = WatermarkStrategy.<Observation>forGenerator(ctx -> new Seals())
                 .withTimestampAssigner((o, ignored) -> o.timestamp());
         var closed = env.fromSource(source, watermarks, "market-replay").uid("market-replay-v1")
-                .filter(o -> o.seal == null).uid("trades-only-v1")
+                .filter(o -> o.isAsset()).uid("asset-observations-v1")
                 .keyBy(Observation::key)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)

@@ -35,7 +35,7 @@ public final class Replay implements AutoCloseable {
     // One producer per project. An interrupted partial day can be replayed: the 1d reduction is idempotent.
     static LocalDate boundary(Observation last) {
         if (last == null) return LocalDate.MIN;
-        return last.seal == null ? LocalDate.parse(last.trade_date) : LocalDate.parse(last.seal).plusDays(1);
+        return last.seal == null ? LocalDate.parse(last.day()) : LocalDate.parse(last.seal).plusDays(1);
     }
 
     private static Observation last(String broker, String snapshot) throws Exception {
@@ -88,7 +88,7 @@ public final class Replay implements AutoCloseable {
     }
 
     private void emit(Observation o, String line) throws Exception {
-        String day = o.trade_date;
+        String day = o.day();
         if (day.compareTo(from) < 0 || day.compareTo(until) > 0) return;
         inRange = true;
         if (LocalDate.parse(day).isBefore(resumeFrom)) return;
@@ -101,13 +101,28 @@ public final class Replay implements AutoCloseable {
         sent++;
     }
 
-    private void file(Path path) throws Exception {
-        try (BufferedReader reader = Files.newBufferedReader(path)) {
-            String line;
-            while ((line = reader.readLine()) != null) {
-                Observation o = Observation.parse(line.getBytes(StandardCharsets.UTF_8), 0, 0);
-                Observation.require(o.seal == null && !o.simulated, "Unexpected control record in input");
-                emit(o, line);
+    private record Entry(Observation observation, String line) {}
+
+    private static Entry read(BufferedReader reader) throws Exception {
+        String line = reader.readLine();
+        if (line == null) return null;
+        Observation observation = Observation.parse(line.getBytes(StandardCharsets.UTF_8), 0, 0);
+        Observation.require(observation.seal == null && !observation.simulated, "Unexpected control record in input");
+        return new Entry(observation, line);
+    }
+
+    private void file(Path observations, Path indicators) throws Exception {
+        try (BufferedReader assets = Files.newBufferedReader(observations);
+                BufferedReader marketIndicators = Files.exists(indicators) ? Files.newBufferedReader(indicators) : null) {
+            Entry asset = read(assets);
+            Entry indicator = marketIndicators == null ? null : read(marketIndicators);
+            while (asset != null || indicator != null) {
+                boolean takeAsset = indicator == null
+                        || (asset != null && asset.observation().day().compareTo(indicator.observation().day()) <= 0);
+                Entry next = takeAsset ? asset : indicator;
+                if (takeAsset) asset = read(assets);
+                else indicator = read(marketIndicators);
+                emit(next.observation(), next.line());
             }
         }
     }
@@ -157,16 +172,25 @@ public final class Replay implements AutoCloseable {
         producer.close();
     }
 
-    static String fingerprint(Path path) throws Exception {
+    static String fileHash(Path path) throws Exception {
         var digest = MessageDigest.getInstance("SHA-256");
         try (var in = Files.newInputStream(path)) {
             byte[] buffer = new byte[65536];
             for (int n; (n = in.read(buffer)) >= 0; ) digest.update(buffer, 0, n);
         }
-        var fingerprint = HexFormat.of().formatHex(digest.digest());
+        return HexFormat.of().formatHex(digest.digest());
+    }
+
+    static String fingerprint(Path path) throws Exception {
         var info = Observation.JSON.readTree(path.resolveSibling("input.json").toFile());
-        Observation.require(fingerprint.equals(info.required("sha256").asText()), "Replay checksum mismatch");
-        return fingerprint;
+        String assetHash = fileHash(path);
+        Observation.require(assetHash.equals(info.required("sha256").asText()), "Replay checksum mismatch");
+        Path indicators = path.resolveSibling("indicators.ndjson");
+        if (!Files.exists(indicators)) return assetHash;
+        String indicatorHash = fileHash(indicators);
+        Observation.require(indicatorHash.equals(info.required("indicators_sha256").asText()),
+                "Market indicator checksum mismatch");
+        return hash(assetHash + ":" + indicatorHash);
     }
 
     public static void main(String[] args) throws Exception {
@@ -176,7 +200,7 @@ public final class Replay implements AutoCloseable {
         try (var input = new Replay(id)) {
             switch (mode) {
                 case "demo" -> input.demo();
-                case "file" -> input.file(path);
+                case "file" -> input.file(path, path.resolveSibling("indicators.ndjson"));
                 default -> throw new IllegalArgumentException("Use REPLAY_MODE=demo or file");
             }
             Observation.require(input.inRange, "No data in requested range");
