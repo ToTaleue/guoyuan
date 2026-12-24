@@ -199,10 +199,17 @@ class ContentController {
             impacts.add(new Impact(impact.path("asset_id").asString(null), impact.path("asset_mention").asString(),
                     impact.path("direction").asString(), impact.path("statement_type").asString(), impact.path("evidence").asString(),
                     impact.path("attribution").asString(null), impact.path("condition_text").asString(null), impact.path("horizon_text").asString(null),
-                    new EvidenceRef(ref.path("section_id").asString(), span)));
+                    new EvidenceRef(ref.path("section_id").asString(), span, ref.path("image_id").asString(null),
+                            ref.path("region_id").asString(null))));
+        }
+        var reconstructed = new ArrayList<ReconstructedSection>();
+        for (JsonNode section : document.path("reconstructed_sections")) {
+            reconstructed.add(new ReconstructedSection(section.path("section_id").asString(),
+                    section.path("title").asString(null), section.path("text").asString(), section.path("source_refs")));
         }
         var source = item.source();
-        return new Detail(item.card(), item.author(), item.summary(), kind, item.context(), source, sections, images, impacts);
+        return new Detail(item.card(), item.author(), item.summary(), kind, item.context(), source, sections, images,
+                reconstructed, impacts);
     }
 
     @GetMapping("/{id}/images/{imageId}")
@@ -342,10 +349,12 @@ class ContentController {
     record Section(String sectionId, String text, String format) {}
     record Region(String regionId, String text) {}
     record Image(int imageId, String alt, List<Region> regions, String url) {}
-    record EvidenceRef(String sectionId, List<Integer> charSpan) {}
+    record EvidenceRef(String sectionId, List<Integer> charSpan, String imageId, String regionId) {}
+    record ReconstructedSection(String sectionId, String title, String text, JsonNode sourceRefs) {}
     record Impact(String assetId, String assetMention, String direction, String statementType, String evidence,
                   String attribution, String conditionText, String horizonText, EvidenceRef evidenceRef) {}
     record Detail(Card item, Publisher author, String summary, String summaryKind, String contextStatus, Source source,
-                  List<Section> sections, List<Image> images, List<Impact> impacts) {}
+                  List<Section> sections, List<Image> images, List<ReconstructedSection> reconstructedSections,
+                  List<Impact> impacts) {}
     private record Item(Card card, String objectKey, String summary, boolean extracted, String context, Publisher author, Source source) {}
 }

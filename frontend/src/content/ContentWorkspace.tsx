@@ -174,6 +174,10 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
     <div className="cp-reader-body">
       {tab === 'brief' && detail.summary ? <>
         <section className="cp-brief"><div className="cp-section-title"><Icon name={detail.summaryKind === 'ai_summary' ? 'spark' : 'list'} size={16}/>{detail.summaryKind === 'ai_summary' ? '核心摘要' : summaryLabel}</div><p>{detail.summary}</p></section>
+        {detail.reconstructedSections.length > 0 && <section className="cp-brief cp-reconstructed" aria-label="AI整理">
+          <div className="cp-section-title"><Icon name="spark" size={16}/>AI整理</div>
+          {detail.reconstructedSections.map(section => <div key={section.sectionId}><h3>{section.title ?? section.sectionId}</h3><ContentBody text={section.text} format="markdown"/></div>)}
+        </section>}
         {visibleImpacts.length > 0 && <section className="cp-impacts" aria-label="标的陈述">
           <h3>{detail.summaryKind === 'source_excerpt' ? '规则匹配的标的' : '标的陈述'} <span>{visibleImpacts.length}</span></h3>
           {visibleImpacts.map((entry, index) => <div className="cp-impact" key={`${entry.assetMention}-${index}`}>

@@ -6,7 +6,7 @@ import re
 import sys
 from collections import Counter, defaultdict
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 from time import monotonic, sleep
@@ -14,9 +14,16 @@ from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'data-pipelines/ingest'))
-from import_content import SOURCE_KEYS, identifier, index_pending, mysql_connection, object_store, publish
-from history_manifest import source_object_key
 from extract_content import article_parts, article_payload, validate
+from history_manifest import source_object_key
+from import_content import (
+    SOURCE_KEYS,
+    identifier,
+    index_pending,
+    mysql_connection,
+    object_store,
+    publish,
+)
 from route_news import ASSET_TYPES, excerpt
 from tree_news_logging import LOG_DIR, configure_logging
 
@@ -48,7 +55,7 @@ def web_url(value):
 def normalize(record, raw_source):
     payload = record.get('payload')
     if not isinstance(payload, dict):
-        raise ValueError('invalid_payload')
+        raise TypeError('invalid_payload')
     event_id = text(payload.get('_id'))
     if not event_id or len(event_id) > 250:
         raise ValueError('invalid_event_id')
@@ -59,12 +66,12 @@ def normalize(record, raw_source):
     # Reject seconds, strings and booleans rather than silently shifting the event to 1970.
     if type(source_time) is not int or not 10**12 <= source_time < 10**13:
         raise ValueError('invalid_epoch_milliseconds')
-    published = datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(milliseconds=source_time)
+    published = datetime(1970, 1, 1, tzinfo=UTC) + timedelta(milliseconds=source_time)
     try:
         received = datetime.fromisoformat(record['received_at'])
         if received.utcoffset() is None:
             raise ValueError('missing_timezone')
-        received = received.astimezone(timezone.utc)
+        received = received.astimezone(UTC)
     except (KeyError, TypeError, ValueError, OverflowError):
         raise ValueError('invalid_received_at') from None
     source = text(payload.get('source')) or text(record.get('source')) or 'Tree News'
@@ -147,13 +154,13 @@ def read_news(stream, follow, counts):
             try:
                 record = json.loads(raw)
                 if not isinstance(record, dict):
-                    raise ValueError('invalid_record')
+                    raise TypeError('invalid_record')
                 if record.get('kind') != 'news':
                     counts['non_news'] += 1
                     continue
                 batch.append((normalize(record, raw), raw))
                 counts['parsed'] += 1
-            except (ValueError, UnicodeError) as error:
+            except (TypeError, ValueError, UnicodeError) as error:
                 counts['rejected'] += 1
                 logger.warning('capture_rejected byte_offset=%d reason=%s', position, error)
         yield batch

@@ -29,13 +29,14 @@ cleaned-data/replay/
     news.jsonl
 ```
 
-清单使用 `format_version: 1`。`assets` 记录标的，`received_from` 和 `received_to` 对应全场景最早及最晚的 `received_at`。`files` 按顺序列出文件，记录来源、流类型、实际行数及文件 SHA-256。以下为格式示例，校验值需使用对应文件的实际值。
+清单使用 `format_version: 1`。`assets` 记录标的，`asset_map` 将源标的映射为已导入 `dim_asset` 的十进制字符串 ID，`received_from` 和 `received_to` 对应全场景最早及最晚的 `received_at`。`files` 按顺序列出文件，记录来源、流类型、实际行数及文件 SHA-256。以下为格式示例，校验值需使用对应文件的实际值。
 
 ```json
 {
   "format_version": 1,
   "scenario_id": "btc-demo",
   "assets": ["BTCUSDT"],
+  "asset_map": {"BTCUSDT": "42"},
   "received_from": "2025-01-01T00:00:00Z",
   "received_to": "2025-01-01T00:00:01Z",
   "files": [
@@ -81,7 +82,7 @@ rtk proxy curl -fsS -X POST http://127.0.0.1:18086/replay/start \
 - 行情 `ws://127.0.0.1:18086/ws/market`
 - 资讯 `ws://127.0.0.1:18086/ws/news`
 
-回放器发送 `type=record` 的消息。`sequence` 从 1 开始，在两路数据之间全局递增，`record` 原样保留录制行，`recording` 标识清单场景、原文件、校验值和原始行号。
+回放器发送 `type=record` 的消息。`sequence` 从 1 开始，在两路数据之间全局递增。`value` 是符合实时采集事件契约的规范化事件，`record` 原样保留录制行，`recording` 标识清单场景、原文件、校验值和原始行号。重发同一序号时 `value` 完全一致。
 
 ```json
 {
@@ -90,6 +91,9 @@ rtk proxy curl -fsS -X POST http://127.0.0.1:18086/replay/start \
   "sequence": 1,
   "stream": "market",
   "source": "binance",
+  "topic": "market.kline",
+  "key": "session-id:42",
+  "value": {"version": 1, "event_type": "market.kline", "event_id": "session-id:1", "payload": {"asset_id": "42"}},
   "recording": {"scenario_id": "btc-demo", "file": "market.jsonl", "sha256": "<SHA-256>", "line": 1},
   "record": {"kind": "market", "received_at": "2025-01-01T00:00:00Z", "payload": {"e": "kline", "s": "BTCUSDT", "k": {"c": "100000", "x": true}}}
 }

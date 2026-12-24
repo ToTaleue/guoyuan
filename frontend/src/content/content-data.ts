@@ -30,10 +30,11 @@ export type Detail = {
   source: { sourceId: string; fileName: string; locator: string; originalUrl: string | null }
   sections: { sectionId: string; text: string; format: 'text' | 'markdown' }[]
   images: { imageId: number; alt: string | null; url: string; regions: { regionId: string; text: string }[] }[]
+  reconstructedSections: { sectionId: string; title: string | null; text: string; sourceRefs: unknown }[]
   impacts: {
     assetId: string | null; assetMention: string; direction: Direction; statementType: Statement; evidence: string
     attribution: string | null; conditionText: string | null; horizonText: string | null
-    evidenceRef: { sectionId: string; charSpan: number[] }
+    evidenceRef: { sectionId: string; charSpan: number[]; imageId: string | null; regionId: string | null }
   }[]
 }
 export type ContentPage = { items: Card[]; nextCursor: string | null; totalCount: number }

@@ -12,12 +12,13 @@ import logging
 import math
 import os
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
 
 from aiohttp import WSMsgType, web
-
 from recordings import STREAM_KINDS, Scenario, load_scenarios
 
 logger = logging.getLogger("replay")
@@ -29,6 +30,91 @@ def parse_speed(value: object) -> float:
     if type(value) not in (int, float) or not 0.1 <= value <= 1000:
         raise web.HTTPBadRequest(reason="speed must be between 0.1 and 1000")
     return float(value)
+
+def utc_millis(value: datetime) -> str:
+    return value.astimezone(UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def event_time(epoch_millis: object) -> str:
+    if type(epoch_millis) is not int or not 0 <= epoch_millis < 10**14:
+        raise ValueError("event timestamp must be an integer Unix timestamp in milliseconds")
+    return utc_millis(datetime.fromtimestamp(epoch_millis / 1000, UTC))
+
+
+def normalized_event(message, scenario, replay_id: str, sequence: int) -> tuple[str, str, dict]:
+    raw = message.record
+    payload = raw["payload"]
+    received_at = utc_millis(datetime.now(UTC))
+    recording = {"scenario_id": scenario.scenario_id, "file": message.file,
+                 "sha256": message.sha256, "line": message.line}
+    common = {"version": 1, "source": message.source, "recorded_at": utc_millis(message.received_at),
+              "received_at": received_at, "replay_id": replay_id, "sequence": sequence,
+              "recording": recording}
+    if message.stream == "market":
+        kline = payload.get("k")
+        symbol = payload.get("s")
+        if not isinstance(kline, dict) or not isinstance(symbol, str) or not symbol.strip():
+            raise ValueError("invalid market kline recording")
+        if kline.get("x") is not True:
+            raise ValueError("market recording must contain a settled kline")
+        asset_id = scenario.asset_map.get(symbol) or payload.get("asset_id")
+        if not isinstance(asset_id, str) or not asset_id.strip():
+            raise ValueError(f"missing asset_map entry for {symbol}")
+        required = ("t", "T", "o", "h", "l", "c", "v", "q", "n")
+        if any(key not in kline for key in required):
+            raise ValueError("market kline is missing a required field")
+        if type(kline["t"]) is not int or type(kline["T"]) is not int or kline["T"] < kline["t"]:
+            raise ValueError("invalid market kline window")
+        values = {key: kline[key] for key in ("o", "h", "l", "c", "v", "q")}
+        if any(not isinstance(value, str) or not value.strip() for value in values.values()):
+            raise ValueError("market numeric fields must be decimal strings")
+        try:
+            decimals = {key: Decimal(value) for key, value in values.items()}
+        except InvalidOperation as error:
+            raise ValueError("market numeric fields must be finite decimals") from error
+        if any(not value.is_finite() for value in decimals.values()):
+            raise ValueError("market numeric fields must be finite decimals")
+        if any(decimals[key] <= 0 for key in ("o", "h", "l", "c")) or any(decimals[key] < 0 for key in ("v", "q")):
+            raise ValueError("market prices must be positive and volumes non-negative")
+        if decimals["h"] < max(decimals["o"], decimals["c"]) or decimals["l"] > min(decimals["o"], decimals["c"]):
+            raise ValueError("market high and low do not contain open and close")
+        if type(kline["n"]) is not int or kline["n"] < 0:
+            raise ValueError("market trade count must be a non-negative integer")
+        normalized = {"asset_id": asset_id, "wind_code": f"{symbol}.BIN", "symbol": symbol, "market": "spot",
+                      "interval": kline.get("i", "1m"), "open_time": event_time(kline["t"]),
+                      "close_time": event_time(kline["T"]), **values, "trade_count": kline["n"]}
+        topic, key = "market.kline", f"{replay_id}:{asset_id}"
+        source_event_id = f"{symbol}:{normalized['interval']}:{kline['t']}"
+        value = {**common, "event_type": topic, "event_id": f"{replay_id}:{sequence}",
+                 "source_event_id": source_event_id, "event_time": normalized["close_time"],
+                 "payload": normalized}
+        return topic, key, value
+    if message.stream == "news":
+        source_event_id = payload.get("_id")
+        if not isinstance(source_event_id, str) or not source_event_id.strip():
+            raise ValueError("news recording is missing _id")
+        title = payload.get("title") if isinstance(payload.get("title"), str) else None
+        body = payload.get("body") if isinstance(payload.get("body"), str) else None
+        if not (title and title.strip()) and not (body and body.strip()):
+            raise ValueError("news recording is missing title and body")
+        source = payload.get("source") if isinstance(payload.get("source"), str) else message.source
+        images = []
+        image = payload.get("image")
+        if isinstance(image, str) and image.strip():
+            images.append({"source_urls": [image], "status": "pending"})
+        asset_ids = payload.get("asset_ids", [])
+        if not isinstance(asset_ids, list) or any(not isinstance(value, str) for value in asset_ids):
+            raise ValueError("news asset_ids must be a string list")
+        normalized = {"source_record_key": f"tree:{source_event_id}", "title": title, "body": body,
+                      "publisher": {"key": f"tree:{source}", "name": source, "type": "organization"},
+                      "source_url": payload.get("link") if isinstance(payload.get("link"), str) else None,
+                      "images": images, "asset_ids": list(dict.fromkeys(asset_ids))}
+        topic, key = "news.received", f"{replay_id}:{source_event_id}"
+        value = {**common, "event_type": topic, "event_id": f"{replay_id}:{sequence}",
+                 "source_event_id": source_event_id, "event_time": event_time(payload.get("time")),
+                 "payload": normalized}
+        return topic, key, value
+    raise ValueError(f"unsupported recording stream {message.stream}")
 
 
 @dataclass
@@ -77,6 +163,7 @@ class Replay:
         self.collectors: dict[str, web.WebSocketResponse] = {}
         self.session: Session | None = None
         self.pending: Pending | None = None
+        self.events: dict[tuple[str, int], tuple[str, str, dict]] = {}
         self.changed = asyncio.Event()
 
     def ready(self, scenario: Scenario) -> bool:
@@ -123,6 +210,7 @@ class Replay:
         self.session = Session(scenario, speed, uuid4().hex)
         self.session.run_clock()
         self.pending = None
+        self.events.clear()
         self.changed.set()
         logger.info("replay_started replay_id=%s scenario=%s speed=%s", self.session.replay_id, scenario_id, speed)
 
@@ -200,7 +288,7 @@ class Replay:
     async def wait(self, timeout: float | None = None) -> None:
         try:
             await asyncio.wait_for(self.changed.wait(), timeout)
-        except asyncio.TimeoutError:
+        except TimeoutError:
             pass
 
     async def disconnect(self, websocket: web.WebSocketResponse) -> None:
@@ -246,12 +334,19 @@ class Replay:
         websocket = self.collectors[message.stream]
         sequence = index + 1
         self.pending = Pending(session.replay_id, sequence, websocket, monotonic() + self.ack_timeout)
+        event_key = (session.replay_id, sequence)
+        if event_key not in self.events:
+            self.events[event_key] = normalized_event(message, session.scenario, session.replay_id, sequence)
+        topic, key, value = self.events[event_key]
         envelope = {
             "type": "record",
             "replay_id": session.replay_id,
             "sequence": sequence,
             "stream": message.stream,
             "source": message.source,
+            "topic": topic,
+            "key": key,
+            "value": value,
             "recording": {
                 "scenario_id": session.scenario.scenario_id,
                 "file": message.file,
@@ -263,7 +358,7 @@ class Replay:
         try:
             await asyncio.wait_for(websocket.send_json(envelope), self.ack_timeout)
             session.sent = max(session.sent, sequence)
-        except (ConnectionError, asyncio.TimeoutError):
+        except (TimeoutError, ConnectionError):
             await self.disconnect(websocket)
 
 

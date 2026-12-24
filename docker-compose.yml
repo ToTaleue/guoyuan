@@ -124,10 +124,15 @@ services:
     environment:
       MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
       AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
-      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_ACCESS_KEY:-guoyuan-local-secret}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
       CONTENT_PACKAGE_NAME: ${GUOYUAN_CONTENT_PACKAGE_NAME:-release}
     volumes:
-      - ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}:/snapshots
+      - type: bind
+        source: ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}
+        target: /snapshots
+        read_only: true
+        bind:
+          create_host_path: false
 
   adminer:
     image: adminer:5.5.1
@@ -317,7 +322,12 @@ services:
       path.repo: /snapshots
     volumes:
       - openmetadata-search-data:/usr/share/elasticsearch/data
-      - ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}:/snapshots
+      - type: bind
+        source: ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}
+        target: /snapshots
+        read_only: true
+        bind:
+          create_host_path: false
     ports:
       - "127.0.0.1:${GUOYUAN_CONTENT_SEARCH_PORT:-19200}:9200"
     healthcheck:

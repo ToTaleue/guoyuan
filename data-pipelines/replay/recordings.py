@@ -2,8 +2,8 @@
 
 import hashlib
 import json
-from dataclasses import dataclass
-from datetime import datetime, timezone
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -13,11 +13,11 @@ STREAM_KINDS = {"market": "market", "news": "news"}
 
 def timestamp(value: str) -> datetime:
     if not isinstance(value, str):
-        raise ValueError("expected an ISO 8601 timestamp")
+        raise TypeError("expected an ISO 8601 timestamp")
     parsed = datetime.fromisoformat(value)
     if parsed.utcoffset() is None:
         raise ValueError("timestamp must include a timezone")
-    return parsed.astimezone(timezone.utc)
+    return parsed.astimezone(UTC)
 
 
 def required_text(value: Any) -> str:
@@ -50,6 +50,7 @@ class Scenario:
     scenario_id: str
     assets: tuple[str, ...]
     messages: tuple[RecordedMessage, ...]
+    asset_map: dict[str, str] = field(default_factory=dict)
 
     @cached_property
     def streams(self) -> frozenset[str]:
@@ -100,9 +101,9 @@ def load_file(directory: Path, entry: dict) -> list[RecordedMessage]:
             if not isinstance(record, dict) or record.get("kind") != STREAM_KINDS[stream]:
                 raise ValueError(f"expected {STREAM_KINDS[stream]} business record")
             if not isinstance(record.get("payload"), dict):
-                raise ValueError("payload must be a JSON object")
+                raise TypeError("payload must be a JSON object")
             received_at = timestamp(record["received_at"])
-        except (ValueError, KeyError) as exc:
+        except (TypeError, ValueError, KeyError) as exc:
             raise ValueError(f"{filename}:{line_number}: {exc}") from exc
         messages.append(RecordedMessage(stream, source, filename, digest, line_number, received_at, record))
     if type(entry["record_count"]) is not int or entry["record_count"] != len(messages) or not messages:
@@ -121,6 +122,12 @@ def load_scenario(manifest_path: Path) -> Scenario:
         assets = manifest["assets"]
         if not isinstance(assets, list) or not assets:
             raise ValueError("assets must be a non-empty list")
+        asset_map = manifest.get("asset_map", {})
+        if not isinstance(asset_map, dict) or any(
+                not isinstance(symbol, str) or not symbol.strip() or
+                not isinstance(asset_id, str) or not asset_id.strip()
+                for symbol, asset_id in asset_map.items()):
+            raise ValueError("asset_map must map symbols to non-empty string IDs")
         files = manifest["files"]
         if not isinstance(files, list) or not files:
             raise ValueError("files must be a non-empty list")
@@ -138,7 +145,8 @@ def load_scenario(manifest_path: Path) -> Scenario:
         if (timestamp(manifest["received_from"]) != messages[0].received_at
                 or timestamp(manifest["received_to"]) != messages[-1].received_at):
             raise ValueError("manifest time range differs from the recording")
-        return Scenario(scenario_id, tuple(required_text(asset) for asset in assets), tuple(messages))
+        return Scenario(scenario_id, tuple(required_text(asset) for asset in assets), tuple(messages),
+                         {symbol: asset_id for symbol, asset_id in asset_map.items()})
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         raise ValueError(f"{manifest_path}: {exc}") from exc
 

@@ -17,7 +17,6 @@ import pymysql
 from boto3.s3.transfer import TransferConfig
 from botocore.config import Config
 from botocore.exceptions import ClientError
-
 from history_manifest import digest, identifier, json_bytes, source_object_key
 
 ROOT = Path(__file__).resolve().parents[2]

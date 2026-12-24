@@ -6,8 +6,8 @@ import sqlite3
 import sys
 import time
 from collections import Counter
-from contextlib import closing
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from itertools import islice
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -143,7 +143,7 @@ def evidence_span(text, evidence):
 
 def validate_impact(impact, article, parts):
     if not isinstance(impact, dict):
-        raise ValueError('invalid_impact')
+        raise TypeError('invalid_impact')
     fields = ('asset_mention', 'asset_type', 'direction', 'statement_type', 'evidence_part', 'evidence')
     if any(not isinstance(impact.get(key), str) or not impact[key].strip() for key in fields):
         raise ValueError('missing_impact_field')
@@ -181,9 +181,9 @@ def validate_impact(impact, article, parts):
 
 def validate(result, article, parts):
     if not isinstance(result, dict) or not isinstance(result.get('summary'), str):
-        raise ValueError('invalid_summary')
+        raise TypeError('invalid_summary')
     if not result['summary'].strip() or not isinstance(result.get('impacts'), list):
-        raise ValueError('invalid_extraction')
+        raise TypeError('invalid_extraction')
     status = result.get('context_status')
     if not isinstance(status, str) or status not in CONTEXT_STATUSES:
         raise ValueError('invalid_context_status')
@@ -212,7 +212,7 @@ def validate(result, article, parts):
             if validated['condition_text'] and validated['condition_text'] not in validated['evidence']:
                 quality_issues.append({'index': index, 'field': 'condition_text', 'reason': 'condition_not_literal'})
             impacts.append(validated)
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             dropped.append({'index': index, 'reason': str(exc), 'impact': impact})
     if dropped and not impacts:
         raise ValueError('all_impacts_invalid')
@@ -273,7 +273,7 @@ def extract_one(article, parts, url, api_key, model, text, prompt, options):
         return None, f'http_{exc.code}'
     except (URLError, TimeoutError, ConnectionError) as exc:
         return None, type(exc).__name__
-    except ValueError as exc:
+    except (TypeError, ValueError) as exc:
         return None, str(exc)
 
 

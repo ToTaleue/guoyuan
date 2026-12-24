@@ -2,6 +2,18 @@
 
 接入实时行情和资讯，规范化事件后写入 Kafka。按用途将事件送往 Flink 计算或展示增量链路。首版按照 [实时采集事件契约](../../docs/12-实时采集事件契约.md) 联调，先以本地 JSONL 验证回放、规范化及确认。
 
+## 本地回放 Collector
+
+回放器通过两路 WebSocket 发送统一事件。Collector 在本地 JSONL 完整写入并 flush 后确认原消息，输出可直接作为后续 Kafka 发布器的输入。
+
+```sh
+rtk proxy uv run --script data-pipelines/collectors/replay_collector.py \
+  --server http://127.0.0.1:18086 \
+  --output cleaned-data/replay-events/events.jsonl
+```
+
+输出的每行包含 `topic`、`key` 和符合[实时采集事件契约](../../docs/12-实时采集事件契约.md)的 `value`。回放器会在写入失败或连接中断时保留未确认的序号，重连后重复发送同一事件。
+
 ## Tree News
 
 实时资讯采用本地规则解析，复用资讯归档、入库和索引逻辑。当前联调以追加写入的 JSONL 文件连接接收与解析进程。Java `data-service` 沿用已有资讯查询接口，正式实时推送随共享消息链路接入。

@@ -24,7 +24,11 @@ def make_scenario(root: Path, offsets=(0, 1, 2)) -> Path:
     for index, offset in enumerate(offsets):
         stream = "news" if index % 2 else "market"
         payload = {"_id": "news-1", "title": "BTC sample", "time": 1735689601000} if stream == "news" else {
-            "e": "kline", "s": "BTCUSDT", "k": {"c": "100000", "x": True}
+            "e": "kline", "s": "BTCUSDT", "k": {
+                "t": 1735689600000, "T": 1735689659999, "i": "1m", "o": "99900",
+                "h": "100100", "l": "99800", "c": "100000", "v": "2.5", "q": "250000",
+                "n": 15, "x": True,
+            }
         }
         records[stream].append({"kind": stream, "received_at": (start + timedelta(seconds=offset)).isoformat(), "payload": payload})
     files = []
@@ -38,6 +42,7 @@ def make_scenario(root: Path, offsets=(0, 1, 2)) -> Path:
                       "file": path.name, "sha256": hashlib.sha256(data).hexdigest(), "record_count": len(messages)})
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps({"format_version": 1, "scenario_id": "demo", "assets": ["BTCUSDT"],
+                                    "asset_map": {"BTCUSDT": "42"},
                                     "received_from": start.isoformat(),
                                     "received_to": (start + timedelta(seconds=offsets[-1])).isoformat(), "files": files}))
     return manifest
@@ -142,6 +147,11 @@ class ReplayTest(unittest.IsolatedAsyncioTestCase):
         first = await self.receive(market)
         self.assertEqual(first["sequence"], 1)
         self.assertEqual(first["record"]["payload"]["s"], "BTCUSDT")
+        self.assertEqual(first["topic"], "market.kline")
+        self.assertEqual(first["key"], f"{initial['replay_id']}:42")
+        self.assertEqual(first["value"]["event_type"], "market.kline")
+        self.assertEqual(first["value"]["payload"]["asset_id"], "42")
+        self.assertEqual(first["value"]["event_id"], f"{initial['replay_id']}:1")
         self.assertEqual(first["recording"]["line"], 1)
         await self.ack(market, first)
         await self.wait_status(lambda status: status["confirmed_records"] == 1)
