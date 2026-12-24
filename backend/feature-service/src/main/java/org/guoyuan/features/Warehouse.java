@@ -23,14 +23,21 @@ class Warehouse {
     private final ObjectMapper json;
     private final String password;
     private final URI endpoint;
+    private final boolean integrated;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
     @Autowired
     Warehouse(ObjectMapper json) throws IOException {
-        this(json, URI.create("http://clickhouse:8123/"), Files.readString(Path.of("/run/guoyuan/ch_reader")).strip());
+        this(json, URI.create("http://clickhouse:8123/"), Files.readString(Path.of("/run/guoyuan/ch_reader")).strip(),
+                Boolean.parseBoolean(System.getenv("GUOYUAN_FEATURE_WAREHOUSE")));
     }
 
     Warehouse(ObjectMapper json, URI endpoint, String password) {
+        this(json, endpoint, password, false);
+    }
+
+    private Warehouse(ObjectMapper json, URI endpoint, String password, boolean integrated) {
+        this.integrated = integrated;
         this.json = json;
         this.password = password;
         this.endpoint = endpoint;
@@ -38,6 +45,9 @@ class Warehouse {
 
     // Read key columns for every day, then materialize the wide feature vectors only at the last date.
     List<JsonNode> latest() {
+        if (integrated) {
+            return query("SELECT * FROM guoyuan_data.feature_latest ORDER BY batch_id, wind_code, measure", Map.of());
+        }
         return query("""
             WITH latest AS (
                 SELECT batch_id, wind_code, measure, max(trade_date) AS last_date, count() AS observations
@@ -173,6 +183,12 @@ class Warehouse {
                 + "&cancel_http_readonly_queries_on_client_close=1");
         parameters.forEach((k, v) -> url.append("&param_").append(k).append("=")
                 .append(URLEncoder.encode(v, StandardCharsets.UTF_8)));
+        if (integrated) {
+            sql = sql.replace("guoyuan.daily FINAL", "guoyuan_data.feature_daily")
+                    .replace("guoyuan.late FINAL", "guoyuan_data.feature_late")
+                    .replace("guoyuan.market_group FINAL", "guoyuan_data.feature_market_group")
+                    .replace("guoyuan.cep_match FINAL", "guoyuan_data.feature_cep_match");
+        }
         var request = HttpRequest.newBuilder(endpoint.resolve(url.toString())).timeout(Duration.ofSeconds(6))
                 .header("X-ClickHouse-User", "stream_reader").header("X-ClickHouse-Key", password)
                 .POST(HttpRequest.BodyPublishers.ofString(sql + " FORMAT JSONEachRow")).build();

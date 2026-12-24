@@ -14,3 +14,6 @@
 !data-pipelines/ingest/history_manifest.py
 !deploy/openmetadata/
 !deploy/openmetadata/*.py
+!deploy/hub/
+!deploy/hub/feature_warehouse.py
+!deploy/hub/features.sql

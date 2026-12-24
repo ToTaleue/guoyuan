@@ -99,6 +99,7 @@ def prepare(warehouse, package, folder, frozen_daily=None):
         "Expected a current full history replay including market turnover",
     )
     require(summary["sha256"] == digest(replay / "observations.ndjson"), "Damaged replay")
+    require(summary["indicators_sha256"] == digest(replay / "indicators.ndjson"), "Damaged indicator replay")
     for model in load(daily / "models.json").values():
         version = model["model_version"]
         require(

@@ -112,3 +112,8 @@
 .fh-global b { text-align: right; font-variant-numeric: tabular-nums }
 .fh-global .fh-bar { background: var(--fh-soft); border-radius: 3px; height: 12px }
 .fh-global i { display: block; background: var(--fh-accent); height: 100%; border-radius: 3px }
+
+.fh-date-controls { justify-content: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
+.fh-date-controls label { display: inline-flex; align-items: center; gap: 8px; }
+.fh-date-controls input { font: inherit; color: inherit; background: transparent; border: 1px solid #8795a5;
+  border-radius: 6px; padding: 4px 8px; }

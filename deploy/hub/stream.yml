@@ -7,6 +7,48 @@ x-replay-mount: &replay-mount
   volume: {subpath: replay, nocopy: true}
 
 services:
+  clickhouse: !reset null
+  mysql: !reset null
+  seaweedfs: !reset null
+  init-object-store:
+    extends: {file: docker-compose.yml, service: import-history}
+    depends_on: !override
+      keys: {condition: service_completed_successfully}
+    entrypoint: ["python", "-u", "/app/hub/feature_warehouse.py", "object-store"]
+    network_mode: none
+    volumes: !override
+      - write-keys:/write:ro
+      - archive-keys:/archive:ro
+      - hub-iam:/iam
+  init-feature-warehouse:
+    extends: {file: docker-compose.yml, service: import-history}
+    depends_on: !override
+      prepare: {condition: service_completed_successfully}
+      keys: {condition: service_completed_successfully}
+    entrypoint: ["python", "-u", "/app/hub/feature_warehouse.py", "init"]
+    networks: [warehouse]
+    environment:
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      EVENT_Z: ${EVENT_Z:-3}
+      EVENT_CONFIRM: ${EVENT_CONFIRM:-2}
+      EVENT_HORIZON: ${EVENT_HORIZON:-5}
+    volumes:
+      - prepared:/prepared:ro
+      - feature-result:/result
+      - write-keys:/write:ro
+      - read-keys:/read:ro
+      - alert-keys:/alerts:ro
+  publish-features:
+    extends: {file: docker-compose.yml, service: import-history}
+    depends_on: !override
+      replay: {condition: service_completed_successfully}
+      dashboard: {condition: service_started}
+      alert-service: {condition: service_started}
+    entrypoint: ["python", "-u", "/app/hub/feature_warehouse.py", "publish"]
+    networks: [warehouse, features]
+    volumes:
+      - prepared:/prepared:ro
+      - feature-result:/result:ro
   prepare:
     # Avoid hashing and loading the same large read-only package twice at peak startup.
     depends_on:
@@ -27,17 +69,23 @@ services:
 
   jobmanager:
     image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
-    depends_on:
-      prepare: {condition: service_completed_successfully}
+    depends_on: !override
+      init-feature-warehouse: {condition: service_completed_successfully}
+      topics: {condition: service_completed_successfully}
     environment:
       RESTORE_FROM: ""
+      WAREHOUSE_RESULT_FILE: /result/id
     volumes: !override
       - write-keys:/run/guoyuan:ro
+      - feature-result:/result:ro
       - *replay-mount
   taskmanager:
     image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
+    environment:
+      WAREHOUSE_RESULT_FILE: /result/id
     volumes: !override
       - write-keys:/run/guoyuan:ro
+      - feature-result:/result:ro
       - *replay-mount
   replay:
     image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
@@ -48,13 +96,15 @@ services:
       UNTIL_DAY: "2299-12-31"
       DAY_PAUSE_MS: "0"
       CHECK_LATE: "false"
+      JAVA_TOOL_OPTIONS: -Xmx256m
     volumes: !override
       - *replay-mount
 
   alert-service:
     image: guoyuan-alerts:${COMPOSE_PROJECT_NAME}
-    depends_on:
-      prepare: {condition: service_completed_successfully}
+    depends_on: !override
+      init-feature-warehouse: {condition: service_completed_successfully}
+      topics: {condition: service_completed_successfully}
     environment:
       REPLAY_MODE: file
       ALERT_PROFILE: balanced
@@ -68,6 +118,13 @@ services:
         volume: {subpath: rule, nocopy: true}
   dashboard:
     image: guoyuan-dashboard:${COMPOSE_PROJECT_NAME}
+    environment:
+      GUOYUAN_FEATURE_WAREHOUSE: "true"
+    depends_on: !override
+      init-feature-warehouse: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+      jobmanager: {condition: service_started}
+      taskmanager: {condition: service_started}
     volumes: !override
       - read-keys:/run/guoyuan:ro
       - type: volume
@@ -78,4 +135,9 @@ services:
   archive: !reset null
 
 volumes:
+  ch-data: !reset null
+  mysql-data: !reset null
+  seaweed-data: !reset null
   prepared:
+  feature-result:
+  hub-iam:

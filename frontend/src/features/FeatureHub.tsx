@@ -8,17 +8,17 @@ import { Research } from './Research'
 import { useState } from 'react'
 import './features.css'
 
-type Props = { selected: FeatureRow; rows: FeatureRow[]; read: Reader }
+type Props = { selected: FeatureRow; rows: FeatureRow[]; read: Reader; rangeStart?: string }
 
 const tabs = ['跨资产', '技术指标', '模型解释', '事件与预警', '特征字典', '研究回测'] as const
 
-export function FeatureHub({ selected, rows, read }: Props) {
+export function FeatureHub({ selected, rows, read, rangeStart }: Props) {
   const [tab, setTab] = useState<string>(tabs[0])
   return <section className="fh panel" aria-label="特征分析">
     <div className="fh-tabs">{tabs.map(name =>
       <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>{name}</button>)}</div>
     {tab === '跨资产' && <Groups read={read} selected={selected} key={selected.batchId}/>}
-    {tab === '技术指标' && <Technicals rows={rows} selected={selected} key={selected.batchId + selected.windCode}/>}
+    {tab === '技术指标' && <Technicals rows={rows} selected={selected} key={selected.batchId + selected.windCode + (rangeStart ?? '')}/>}
     {tab === '模型解释' && <Explanation read={read} row={selected}/>}
     {tab === '事件与预警' && <Events selected={selected} read={read} key={selected.batchId + selected.windCode}/>}
     {tab === '特征字典' && <Catalog read={read}/>}

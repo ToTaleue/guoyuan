@@ -7,10 +7,10 @@
 准备 Docker Compose 及完整历史交付包 `cleaned-data/warehouse/`。在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。首次部署、尚无 `.env` 时可用 `python deploy/hub/create_env.py` 生成随机凭据。其他位置的历史包可用 `GUOYUAN_PACKAGE_DIR` 指向。然后在根目录执行
 
 ```sh
-docker compose -f docker-compose.hub.yml up --build -d --wait
+docker compose -f docker-compose.hub.yml --profile lineage up --build -d --wait --wait-timeout 600
 ```
 
-登录[主工作台的特征分析](http://127.0.0.1:18000/features)，或直接打开[独立回放看板](http://127.0.0.1:18765/)。同一 Compose 工程会导入历史包、冻结模型和预警规则、生成研究结果、回放并验证鉴权与数据。用 `docker compose -f docker-compose.hub.yml logs verify-workbench` 查看验收摘要，停止用 `docker compose -f docker-compose.hub.yml stop`。请勿分享凭据文件。
+登录[主工作台的特征分析](http://127.0.0.1:18000/features)，或直接打开[独立回放看板](http://127.0.0.1:18765/)。同一 Compose 工程共用一套 ClickHouse、MySQL 和 SeaweedFS，导入历史包、准备模型和预警规则、回放并发布 DWS／ADS 结果。启用 `lineage` profile 后注册已发布批次的 OpenMetadata 血缘。用 `docker compose -f docker-compose.hub.yml logs verify-workbench` 查看验收摘要，停止用 `docker compose -f docker-compose.hub.yml stop`。请勿分享凭据文件。
 
 开发时也可用 `uv run --python 3.13 --no-project start.py` 在本机准备产物并启动两个隔离的工程。上述入口任选其一。旧版回放请保留原卷，换新项目名和端口。详见[启动参数、特征接口与验收结果](docs/12-任务二特征联调与验收.md)。
 

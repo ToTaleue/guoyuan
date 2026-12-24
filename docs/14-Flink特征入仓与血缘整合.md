@@ -1,12 +1,12 @@
 # Flink 特征入仓与血缘整合
 
-**讨论稿 · 2026-12-24**
+**首版实现 · 2026-12-24**
 
-正式交付共用现有仓库的 ClickHouse、MySQL 和 SeaweedFS。ClickHouse 存历史 DWD、计算特征 DWS 和状态结果 ADS，MySQL 可按服务保留业务库，SeaweedFS 按桶区分原件、归档与 Flink 检查点。Kafka 负责回放和流式传输，Flink 负责计算，Redis 缓存热数据。工作台继续通过特征 API 查询。具体表名、列和业务键待评审。 [现有联调部署](../docker-compose.hub.yml) · [目标启动方式](03-确定技术栈.md#一键启动与验收)
+正式交付共用现有仓库的 ClickHouse、MySQL 和 SeaweedFS。ClickHouse 存历史 DWD、计算特征 DWS 和状态结果 ADS，MySQL 可按服务保留业务库，SeaweedFS 按桶区分原件、归档与 Flink 检查点。Kafka 负责回放和流式传输，Flink 负责计算，Redis 缓存热数据。工作台继续通过特征 API 查询。日频查询按已发布结果批次和交易日定位。 [现有联调部署](../docker-compose.hub.yml) · [目标启动方式](03-确定技术栈.md#一键启动与验收)
 
-## 目前算了什么
+## 合并前的 Flink 产出
 
-| 产出 | 内容 | 正式入仓时要定的事 |
+| 产出 | 内容 | 正式入仓要处理的差异 |
 | --- | --- | --- |
 | 单资产日频特征 | 价格日收益率或国债收益率基点变化、滚动波动率、动量、回撤、均线、突破、MACD、RSI、布林带等。当前和状态结果共用 `guoyuan.daily`。 | DWS 的粒度、特征版本及行情关联键。离线和流式同名字段需核对口径。 |
 | 跨资产日频特征 | 四指数相关和协方差、风险偏好、国债期限利差、商品期货成交额与流动性。当前写 `guoyuan.market_group`。 | 按市场日保存，还是按权益、利率、商品各自的粒度落表。资产行情与成交额各有来源批次。 |
@@ -39,7 +39,33 @@
 2. 登记模型和规则产物及其版本。状态能追到 DWS 输入和冻结模型，预警能追到风险向量、冻结规则和 MySQL 事件。关键字段关联 `batch_id`、来源文件与行号、`feature_version`、`model_version` 或 `rule_version`。滚动特征另需记录输入窗口口径，当前观测的来源行只能定位窗口末日。先按已验收批次幂等登记并读回血缘边，再确认 Flink 运行事件的自动采集范围。
 3. 在工作台增加特征与状态的血缘入口。抽查一条日特征、一条成交额派生的流动性特征和一条状态或预警，核对页面、目标表、OpenMetadata 边和源文件一致。 [现有血缘登记与字段映射](../deploy/openmetadata/register_lineage.py#L195) · [Flink 血缘接入设计](03-确定技术栈.md#数据血缘)
 
-## 下次讨论先定两件事
+## 表与查询
 
-1. 首版要完整覆盖现有「特征分析」，还是只展示日频特征、市场状态和预警摘要？这个范围决定哪些流式字段、解释和事件证据需要正式迁入。
-2. DWS 的日频表是否沿用现有的资产 × 交易日 × 观测类型粒度，ADS 是否单独保存逐日模型输入？先定查询和追溯需求，再定列、版本键、修订策略与表名。
+| `guoyuan_data` 中的表 | 每个结果批次内的业务键 | 来源与用途 |
+| --- | --- | --- |
+| `dws_asset_daily_feature` | `asset_id`, `measure`, `trade_date` | 资产目录映射历史 `asset_id`，保存行情来源行和指标版本。 |
+| `dws_market_daily_feature` | `trade_date`, `group_version` | 一组固定四指数、国债曲线与商品成交额。保留行情和成交额各自的批次以及成交额来源单元格。 |
+| `ads_asset_daily_regime` | `asset_id`, `measure`, `trade_date` | 有效模型判定、冻结模型版本和贡献。用同批次同业务键关联 DWS，按冻结模型中的特征顺序重建模型输入。 |
+| `ads_asset_pattern_event` | `asset_id`, `measure`, `trade_date`, `event_rule_id`, `event_id` | 一行记录某日触发的多种模式，通过 `event_types` 查询。 |
+| `ads_asset_pattern_evidence` | `asset_id`, `measure`, `trade_date`, `event_rule_id`, `event_id` | 独立保存 Flink CEP 匹配证据。 |
+| `audit_flink_late_observation` | `kafka_partition`, `kafka_offset` | 回放 topic 中的迟到观测和原始定位信息。 |
+
+`batch_id` 保留上游数据批次。`result_batch_id` 由交付包、回放输入、冻结产物、事件配置和结果 schema 版本确定。Flink 写入临时接收表，ClickHouse 物化视图按用途分流。读取视图按 `feature_result_publication` 选取对应行情批次的最新已发布结果。预热期仍有日频指标，状态在模型训练截止日后且窗口有效时才产生。 [建表与查询视图](../deploy/hub/features.sql)
+
+工作台可按交易日看快照，或选择起止日期查看这段时间的技术指标。指定无交易观测的日期时页面显示空结果。区间内的摘要和模型解释使用该区间最后一个有观测的交易日。
+
+## 集成环境启动
+
+```bash
+docker compose -f docker-compose.hub.yml --profile lineage up --build -d --wait --wait-timeout 600
+```
+
+集成工程使用一个 ClickHouse、一个 MySQL 和一个 SeaweedFS。预警台账保留在同一个 MySQL 实例的 `guoyuan_alerts`。SeaweedFS 通过不同桶保留历史原件、回放参数和 Flink 检查点。启动服务 `publish-features` 等待 Kafka、Flink 检查点和预警台账追平，核对特征与状态行数，再归档模型、规则和结果清单并发布批次。首批结果由回放产生。独立演示仍可使用 `docker-compose.stream.yml`。
+
+使用 `--profile lineage` 启动血缘服务。工作台「特征分析」可进入血缘页查看 OpenMetadata 节点。登记基于已发布批次，并读回校验边与字段映射。回放从历史 Parquet 分支写 Kafka，同一 Parquet 也导入 DWD。血缘图分别记录这两条实际路径。 [血缘脚本](../deploy/openmetadata/register_lineage.py)
+
+行情末日行和成交额来源单元格可直接从表中定位。窗口来源根据对应批次与算法版本追查。单资产滚动波动用 20 个有效变动，四指数相关性用 60 个对齐收益观测，流动性以当期成交额相对前 20 个成交额观测计算。逐个输入行的窗口成员和 Flink 自动血缘采集留待后续实现。 [单资产特征](../flink-jobs/src/main/java/org/guoyuan/stream/DailyFeatures.java) · [跨资产特征](../flink-jobs/src/main/java/org/guoyuan/stream/MarketGroups.java)
+
+## 首批验收
+
+使用 v2 历史包和现有冻结参数在独立集成工程全量回放。仓库对账得到 39 个资产、314,269 条单资产日频特征、6,190 条跨资产特征、22,862 条状态、26,017 条模式事件和 223 条 CEP 证据。网关验收对照了 1,365 个历史点，覆盖精确交易日、非交易日空结果、训练预热、预警和研究查询。OpenMetadata 读回校验了 Flink 链路的 17 条血缘边及已登记的字段映射。
