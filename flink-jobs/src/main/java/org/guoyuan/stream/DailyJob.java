@@ -7,6 +7,10 @@ import org.apache.flink.api.common.eventtime.WatermarkGenerator;
 import org.apache.flink.api.common.eventtime.WatermarkOutput;
 import org.apache.flink.api.common.eventtime.WatermarkStrategy;
 import org.apache.flink.api.common.typeinfo.TypeInformation;
+import org.apache.flink.api.common.serialization.SimpleStringSchema;
+import org.apache.flink.connector.base.DeliveryGuarantee;
+import org.apache.flink.connector.kafka.sink.KafkaRecordSerializationSchema;
+import org.apache.flink.connector.kafka.sink.KafkaSink;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
 import org.apache.flink.connector.kafka.source.reader.deserializer.KafkaRecordDeserializationSchema;
@@ -18,6 +22,7 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 
 public final class DailyJob {
     static final String TOPIC = "guoyuan.market.replay.v1";
+    static final OutputTag<String> RISK = new OutputTag<>("risk-factors", TypeInformation.of(String.class));
     static final OutputTag<Observation> LATE = new OutputTag<>("after-close", TypeInformation.of(Observation.class));
 
     static class Decoder implements KafkaRecordDeserializationSchema<Observation> {
@@ -51,8 +56,9 @@ public final class DailyJob {
         var env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(1);
         env.enableCheckpointing(5000);
+        String brokers = System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092");
         var source = KafkaSource.<Observation>builder()
-                .setBootstrapServers(System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092"))
+                .setBootstrapServers(brokers)
                 .setGroupId("guoyuan-daily-v1")
                 .setTopics(TOPIC)
                 .setStartingOffsets(OffsetsInitializer.earliest())
@@ -72,6 +78,11 @@ public final class DailyJob {
         closed.getSideOutput(LATE).union(features.getSideOutput(LATE))
                 .map(o -> Observation.JSON.writeValueAsString(DailyFeatures.identity(o))).uid("late-row-v1")
                 .sinkTo(new ClickHouseSink("late")).name("Late event audit").uid("write-late-v1");
+        var riskSink = KafkaSink.<String>builder().setBootstrapServers(brokers)
+                .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
+                .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(RiskFactors.TOPIC)
+                        .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
+        features.getSideOutput(RISK).sinkTo(riskSink).name("Risk inputs").uid("risk-kafka-v1");
         env.execute("guoyuan-daily-v1");
     }
 }

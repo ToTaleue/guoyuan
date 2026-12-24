@@ -29,6 +29,9 @@ class Drill:
             DASHBOARD_PORT=str(port),
             REPLAY_MODE="demo",
             REPLAY_DIR="./data-pipelines/replay",
+            RULE_DIR="./backend/alert-service",
+            ALERT_PROFILE="balanced",
+            ALERT_PUBLISH="false",
             RESTORE_FROM="",
             FROM_DAY="1900-01-01",
             UNTIL_DAY="2026-02-06",
@@ -136,6 +139,73 @@ class Drill:
             "replay",
         )
 
+    def alerts(self, published, expected, total_inputs):
+        deadline = time.monotonic() + 150
+        last = "waiting"
+        while time.monotonic() < deadline:
+            try:
+                row = self.api("latest")["assets"][0]
+                result = self.api(
+                    f"alerts?batch={row['batch_id']}&asset={row['wind_code']}&measure={row['measure']}"
+                )
+                status, channel = result["status"], result["channel"]
+                hist = status["totals"]
+                n = hist["events"]
+                last = str((hist, channel))
+                if not (
+                    status["consuming"]
+                    and status["publishing"] == published
+                    and hist["decisions"] == 240
+                    and n > 0
+                    and hist["pending"] == (0 if published else n)
+                    and channel["connected"]
+                    and channel["received"] == (n if published else 0)
+                ):
+                    time.sleep(2)
+                    continue
+                group = "risk-" + status["ruleVersion"]
+                progress = self.compose(
+                    "exec",
+                    "-T",
+                    "kafka",
+                    "/opt/kafka/bin/kafka-consumer-groups.sh",
+                    "--bootstrap-server",
+                    "kafka:9092",
+                    "--group",
+                    group,
+                    "--describe",
+                    silent=True,
+                )
+                if not re.search(
+                    rf"guoyuan\.risk\.features\.v1\s+0\s+{total_inputs}\s+{total_inputs}\s+0\s", progress
+                ):
+                    last = "waiting for the risk consumer to commit every input"
+                    time.sleep(2)
+                    continue
+                if expected is not None:
+                    check(n == expected, "Duplicate notification in SQL")
+                offset = self.compose(
+                    "exec",
+                    "-T",
+                    "kafka",
+                    "/opt/kafka/bin/kafka-get-offsets.sh",
+                    "--bootstrap-server",
+                    "kafka:9092",
+                    "--topic",
+                    "alert.triggered",
+                    silent=True,
+                )
+                check(
+                    offset.strip() == f"alert.triggered:0:{n if published else 0}",
+                    "Duplicate or missing publication",
+                )
+                print("Verified risk inputs", total_inputs, hist, channel, flush=True)
+                return n
+            except (URLError, subprocess.CalledProcessError, IndexError, KeyError) as error:
+                last = str(error)
+            time.sleep(2)
+        raise RuntimeError("Alert recovery deadline exceeded: " + last)
+
     def exercise(self):
         print(f"Starting disposable test project {self.name} on 127.0.0.1:{self.port}", flush=True)
         self.compose("up", "--build", "-d")
@@ -177,6 +247,28 @@ class Drill:
         again = self.publish("2026-01-05", "2026-04-24")
         check("observations=0 " in again and self.accept(320, 240) == 402, "Repeat not idempotent")
 
+        # Interrupt after SQL commit and before the first publication. Recreate only the alert process.
+        events = self.alerts(False, None, 240)
+        self.env["ALERT_PUBLISH"] = "true"
+        self.compose("up", "-d", "--no-deps", "--no-build", "alert-service")
+        self.alerts(True, events, 240)
+
+        # A cold replay from earliest deliberately sends the same features through Kafka twice.
+        self.compose(
+            "up",
+            "-d",
+            "--no-deps",
+            "--no-build",
+            "--force-recreate",
+            "--wait",
+            "--wait-timeout",
+            "90",
+            "jobmanager",
+            "taskmanager",
+        )
+        self.alerts(True, events, 480)
+        check(self.accept(320, 240) == 402, "Duplicate after cold replay")
+
         normal = self.api("latest")
         try:
             self.compose("stop", "redis")
@@ -186,7 +278,7 @@ class Drill:
                 "Bad cache fallback",
             )
         finally:
-            self.compose("start", "redis")
+            self.compose("up", "-d", "--no-build", "--no-deps", "redis")
         for _ in range(30):
             try:
                 if self.api("latest") == normal:

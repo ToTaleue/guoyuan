@@ -1,0 +1,24 @@
+CREATE TABLE IF NOT EXISTS feature_version (
+    version_id VARCHAR(128) PRIMARY KEY, factors JSON NOT NULL
+);
+CREATE TABLE IF NOT EXISTS alert_rule (
+    rule_version CHAR(64) PRIMARY KEY, checksum CHAR(64) NOT NULL,
+    profile VARCHAR(16) NOT NULL, definition JSON NOT NULL, registered_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+CREATE TABLE IF NOT EXISTS model_version (
+    model_version VARCHAR(64) NOT NULL, wind_code VARCHAR(48) NOT NULL,
+    feature_version VARCHAR(128) NOT NULL, volatility_95 DOUBLE NOT NULL, train_end DATE,
+    PRIMARY KEY (model_version, wind_code)
+);
+CREATE TABLE IF NOT EXISTS risk_daily (
+    rule_version CHAR(64) NOT NULL, batch_id CHAR(64) NOT NULL, wind_code VARCHAR(48) NOT NULL,
+    measure VARCHAR(8) NOT NULL, trade_date DATE NOT NULL, input_sha CHAR(64) NOT NULL, result JSON NOT NULL,
+    PRIMARY KEY (rule_version, batch_id, wind_code, measure, trade_date)
+);
+CREATE TABLE IF NOT EXISTS alert_event (
+    seq BIGINT NOT NULL AUTO_INCREMENT PRIMARY KEY, event_id CHAR(64) NOT NULL UNIQUE,
+    rule_version CHAR(64) NOT NULL, batch_id CHAR(64) NOT NULL, wind_code VARCHAR(48) NOT NULL,
+    measure VARCHAR(8) NOT NULL, trade_date DATE NOT NULL, payload JSON NOT NULL,
+    created_at TIMESTAMP(3) DEFAULT CURRENT_TIMESTAMP(3), published_at TIMESTAMP(3),
+    KEY pending (published_at, seq), KEY history (rule_version, batch_id, wind_code, measure, trade_date)
+);

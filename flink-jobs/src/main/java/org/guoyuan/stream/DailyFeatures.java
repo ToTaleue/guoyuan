@@ -34,13 +34,17 @@ final class DailyFeatures {
     }
 
     static Map<String, Object> compute(List<Observation> window) {
+        return compute(window, new ArrayList<>(20));
+    }
+
+    static Map<String, Object> compute(List<Observation> window, List<Double> changes) {
+        Observation.require(changes.isEmpty(), "Expected an empty change buffer");
         int n = window.size();
         Observation.require(n > 0 && n <= 21, "Expected 1 to 21 observations");
         Observation current = window.get(n - 1);
         boolean bond = current.measure.equals("yield");
         var row = identity(current);
         double[] x = new double[n];
-        List<Double> changes = new ArrayList<>();
         Double last = null;
         boolean known = true, positive = true;
         Instant latest = Instant.MIN;
@@ -111,7 +115,7 @@ final class DailyFeatures {
         return v;
     }
 
-    private static double std(List<Double> x) {
+    static double std(List<Double> x) {
         double mean = x.stream().mapToDouble(Double::doubleValue).average().orElseThrow();
         double sum = x.stream().mapToDouble(v -> (v - mean) * (v - mean)).sum();
         return Math.sqrt(sum / (x.size() - 1));

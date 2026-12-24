@@ -34,6 +34,9 @@ final class FrozenModel {
         for (JsonNode center : model.get("centers")) require(center.size() == p, "Bad centroid");
     }
 
+    double volatility95() { return model.required("volatility_95").asDouble(); }
+    String trainingEnd() { return model.required("train_end").asText(); }
+
     void apply(Map<String, Object> row) throws IOException {
         for (String k : new String[]{"wind_code", "measure", "unit", "feature_version"}) {
             require(Objects.equals(row.get(k), model.required(k).asText()), "Model mismatch: " + k);

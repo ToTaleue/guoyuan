@@ -35,4 +35,4 @@ MySQL 和 ClickHouse 默认本机密码为 `guoyuan-local`。访问设置、重�
 
 在新检出的仓库根目录执行 `docker compose -f docker-compose.stream.yml --profile replay up --build -d`，打开 [市场状态看板](http://127.0.0.1:18765)。默认生成 4 条模拟序列。运行 `python test/accept_stream.py --late 0` 核对消息、日线、状态与缓存。
 
-接入任务一行情、冻结状态模型与故障演练见[任务二流式联调](docs/09-任务二流式联调.md)。
+接入任务一行情、冻结状态模型与故障演练见[任务二流式联调](docs/09-任务二流式联调.md)。预警规则、历史效果及 SeaweedFS 恢复见[高波动预警与归档](docs/11-任务二高波动预警与归档.md)。

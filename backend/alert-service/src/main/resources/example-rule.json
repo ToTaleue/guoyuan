@@ -1,0 +1,12 @@
+{
+  "version": "volatility-risk-v1",
+  "example": true,
+  "features": ["vol20","vol10","vol5","rms3","abs1","mad5","mad20","down1","down5","yield"],
+  "coefficients": [-6, 2, 1, 1, 2, 1, 1, 1, 0, 0, 0],
+  "watch": 0.24,
+  "profiles": {
+    "balanced": {"cutoff":0.35,"gate":1.25},
+    "precise": {"cutoff":0.50,"gate":1.6},
+    "sensitive": {"cutoff":0.25,"gate":1.0}
+  }
+}

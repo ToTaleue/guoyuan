@@ -1,0 +1,112 @@
+"""Synthetic checks for causality, scoring boundaries and immutable rules."""
+
+import json
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+import numpy as np
+from evaluation import digest, episode_stats, read_rule
+from risk import (
+    FEATURES,
+    TRAIN,
+    VALID,
+    Series,
+    counts,
+    factors,
+    forward,
+    logistic,
+    scores,
+    signals,
+)
+from validation import evaluate, out_of_fold
+
+
+def series():
+    rng = np.random.default_rng(622)
+    day = np.arange("2021-01-01", "2025-03-01", dtype="datetime64[D]")
+    changes = rng.standard_t(4, len(day))
+    vol = np.full(len(day), np.nan)
+    vol[19:] = np.lib.stride_tricks.sliding_window_view(changes, 20).std(axis=1, ddof=1)
+    ok = np.isfinite(vol)
+    return Series("SAMPLE", "a" * 64, "close", day, ok, factors(changes, vol, False), forward(changes, ok))
+
+
+class RiskTest(unittest.TestCase):
+    def test_factor_order_matches_java_fixture(self):
+        changes = np.r_[np.zeros(19), -2.0]
+        vol = np.full(20, changes.std(ddof=1))
+        x = factors(changes, vol, False)[-1] / 2
+        self.assertEqual(len(FEATURES), 10)
+        np.testing.assert_allclose(
+            x, [1 / np.sqrt(20), 1 / np.sqrt(10), 1 / np.sqrt(5), 1 / np.sqrt(3), 1, 0.2, 0.05, 1, 0.2, 0]
+        )
+        np.testing.assert_equal(factors(changes, vol, True)[-1, -3:], [0, 0, 1])
+
+    def test_future_labels_never_use_today_or_bridge_invalid_day(self):
+        changes = np.array([100.0, 1, 2, 3, 4, 5, 90.0, 100.0])
+        ok = np.ones(8, dtype=bool)
+        y = forward(changes, ok)
+        self.assertAlmostEqual(y[0], np.sqrt(2.5))
+        self.assertTrue(np.isnan(y[-5:]).all())
+        ok[4] = False
+        self.assertTrue(np.isnan(forward(changes, ok)).all())
+
+    def test_split_purges_five_tail_observations(self):
+        s = series()
+        keep = s.eligible(np.datetime64("2024-01-01"), VALID)
+        self.assertEqual(keep.sum(), 361)
+        self.assertEqual(str(s.days[keep][-1]), "2024-12-26")
+        with self.assertRaisesRegex(ValueError, "test period"):
+            out_of_fold([s])
+
+    def test_future_mutation_cannot_change_training_or_previous_scores(self):
+        s = series()
+        x = s.raw.copy()
+        y = s.future.copy()
+        x[s.days > TRAIN] = 1e6
+        y[s.days >= TRAIN - np.timedelta64(4, "D")] = 1e6
+        other = replace(s, raw=x, future=y)
+        self.assertEqual(s.scale(TRAIN), other.scale(TRAIN))
+        beta = logistic([s], TRAIN)
+        self.assertEqual(beta, logistic([other], TRAIN))
+        a = scores(s.normalized(s.scale(TRAIN)), beta)["pooled"]
+        b = scores(other.normalized(other.scale(TRAIN)), beta)["pooled"]
+        np.testing.assert_equal(a[s.days <= TRAIN], b[s.days <= TRAIN])
+
+    def test_warm_previous_day_and_reset_after_gap(self):
+        s = series()
+        s.ok[101] = False
+        _, _, _, values = signals(s, 1.0, np.zeros(11), s.days[100], s.days[108])
+        now, prior = values["legacy"]
+        self.assertEqual(prior[100], now[99])
+        self.assertTrue(np.isnan(prior[102]))
+
+    def test_shock_is_a_distinct_edge_and_not_repeated_while_active(self):
+        rows = np.array([[2024, 1, 0.4, 0.1], [2024, 1, 0.6, 0.4], [2024, 0, 0.1, 0.6], [2024, 0, 0.4, 0.1]])
+        stats = evaluate(rows, 0.3, np.array([True, False, False, False]))
+        self.assertEqual(stats["alerts"]["pooled"]["signals"], 2)
+        self.assertEqual(stats["alerts"]["pooled"]["hits"], 1)
+        self.assertEqual(stats["active"]["pooled"]["signals"], 3)
+        self.assertEqual(counts(np.zeros(4, dtype=bool), rows[:, 1].astype(bool))["precision"], None)
+
+    def test_overlapping_targets_and_gaps(self):
+        rows = [
+            {"wind_code": code, "ordinal": i, "outcome": True, "alarm": i == 2}
+            for code, i in [("A", 1), ("A", 2), ("A", 4), ("B", 5)]
+        ]
+        self.assertEqual(episode_stats(rows, "alarm"), {"episodes": 3, "covered": 1, "coverage": 1 / 3})
+
+    def test_rule_checksum_and_profile_identity(self):
+        self.assertNotEqual(digest("x", "balanced"), digest("x", "precise"))
+        with TemporaryDirectory() as work:
+            p = Path(work)
+            (p / "rule.json").write_text(json.dumps({}), encoding="utf8")
+            (p / "rule.sha256").write_text("a" * 64, encoding="ascii")
+            with self.assertRaisesRegex(ValueError, "checksum"):
+                read_rule(p)
+
+
+if __name__ == "__main__":
+    unittest.main()

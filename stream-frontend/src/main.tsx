@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { Button, ConfigProvider, Drawer, Input, Segmented, Spin } from 'antd'
 
 import { change, type Daily, delta, key, regime, tone, useFeed, useHistory, value } from './feed'
+import { Alerts } from './Alerts'
 import './style.css'
 
 const Chart = lazy(() => import('./Chart').then(m => ({ default: m.Chart })))
@@ -84,7 +85,9 @@ function Detail({ feed, row }: { feed: Feed; row?: Daily }) {
   </div>
 }
 
-function Analysis({ row }: { row: Daily }) {
+function Analysis({ row, feed, assets, choose }: {
+  row: Daily; feed: Feed; assets: Daily[]; choose: (a: Daily) => void
+}) {
   const [period, setPeriod] = useState<number>(60)
   const { result, reload } = useHistory(row, period)
   const bond = row.measure === 'yield'
@@ -121,6 +124,7 @@ function Analysis({ row }: { row: Daily }) {
         <span>有效变化 {row.sample_count} / 20</span>
       </div>
     </article>
+    <Alerts row={row} connected={feed.connected} alertId={feed.alertId} assets={assets} choose={choose}/>
     <article className="panel recent">
       <div className="row"><h3>近期观测</h3><span>最近 {Math.min(5, history.length)} 个交易日</span></div>
       <div className="table-scroll">
@@ -190,7 +194,8 @@ function App() {
             {!matches.length && <p className="note">未找到相关资产</p>}
           </div>
         </aside>
-        <Analysis row={row} key={key(row)}/>
+        <Analysis row={row} feed={feed} key={key(row)} assets={all}
+          choose={a => { setTerm(''); setRequested(key(a)) }}/>
       </div> : <div className="empty panel" role="status">
         <h2>{stale ? '正在重连数据服务' : !snapshot ? '正在连接' : '等待日窗口结算'}</h2>
         <p>收到 Kafka 回放数据并完成首批写入后，本页会自动更新。</p>

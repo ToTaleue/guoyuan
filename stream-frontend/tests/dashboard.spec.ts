@@ -12,7 +12,7 @@ test('snapshot, live socket, asset, date range and provenance', async ({ page, r
   const socket = page.waitForEvent('websocket', ws => ws.url().endsWith('/ws/market'))
   await page.goto('/')
   expect((await socket).isClosed()).toBe(false)
-  await expect(page.getByText('推送已连接')).toBeVisible()
+  await expect(page.getByText('推送已连接', { exact: true })).toBeVisible()
   await expect(page.locator('.chart svg')).toBeVisible()
   await expect(page.locator('tbody tr')).toHaveCount(5)
   await page.getByText('20 日', { exact: true }).click()
@@ -38,6 +38,8 @@ for (const [width, height] of [[1440, 1050], [390, 844]]) {
     await expect(page.locator('.chart svg')).toBeVisible()
     await expect(page.locator('tbody tr')).toHaveCount(5)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    await expect(page.locator('.risk')).toBeVisible()
+    await expect(page.getByText('正在读取预警记录…')).not.toBeVisible()
     await page.screenshot({ path: 'test-results/market-' + width + '.png', fullPage: true, animations: 'disabled' })
   })
 }
