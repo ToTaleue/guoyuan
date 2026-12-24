@@ -81,8 +81,12 @@ public class Observation {
         return o;
     }
 
+    boolean isMarketIndicator() {
+        return seal == null && "market_indicator".equals(kind);
+    }
+
     boolean isAsset() {
-        return seal == null && !"market_indicator".equals(kind);
+        return seal == null && !isMarketIndicator();
     }
 
     String day() {

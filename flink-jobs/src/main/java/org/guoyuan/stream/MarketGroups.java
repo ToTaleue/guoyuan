@@ -18,12 +18,12 @@ public final class MarketGroups extends ProcessWindowFunction<Observation, Strin
     static final List<String> BONDS = List.of("S0059744", "S0059747", "S0059749", "S0059752");
 
     static boolean accepts(Observation o) {
-        return o.turnover != null || EQUITY.contains(o.wind_code) || BONDS.contains(o.wind_code);
+        return o.isMarketIndicator() || o.turnover != null || EQUITY.contains(o.wind_code) || BONDS.contains(o.wind_code);
     }
 
     /** Only fixed-sized arrays are retained across days. No partially closed window enters these rings. */
     public static final class History {
-        public String lastDay, turnoverBatch;
+        public String lastDay, lastAssetBatch, turnoverBatch;
         public String[] previousDays = new String[4];
         public double[] previous = new double[4], returns = new double[240], pairs = new double[42],
                 turnover = new double[20];
@@ -46,15 +46,27 @@ public final class MarketGroups extends ProcessWindowFunction<Observation, Strin
     static Map<String, Object> reduce(String batch, String day, Iterable<Observation> observations, History h) {
         var row = new LinkedHashMap<String, Object>();
         row.put("trade_date", day);
-        row.put("batch_id", batch);
         row.put("group_version", VERSION);
         row.put("equity_codes", EQUITY);
         Double[] equities = new Double[4];
         BigDecimal[] bonds = new BigDecimal[4];
-        Observation.Turnover turnover = null;
+        Observation marketIndicator = null;
+        Observation.Turnover legacyTurnover = null;
+        String assetBatch = null;
         int stockCount = 0, bondCount = 0;
         for (var o : observations) {
-            Observation.require(day.equals(o.trade_date) && batch.equals(o.batch_id), "Different day or batch");
+            Observation.require(day.equals(o.day()), "Different day");
+            if (o.isMarketIndicator()) {
+                Observation.require(marketIndicator == null, "Multiple daily market indicators");
+                marketIndicator = o;
+                continue;
+            }
+            if (o.turnover != null) {
+                Observation.require(legacyTurnover == null, "Multiple daily turnover observations");
+                legacyTurnover = o.turnover;
+            }
+            Observation.require(assetBatch == null || assetBatch.equals(o.batch_id), "Asset batch changed");
+            assetBatch = o.batch_id;
             int e = EQUITY.indexOf(o.wind_code), b = BONDS.indexOf(o.wind_code);
             if (e >= 0) {
                 Observation.require("close".equals(o.measure) && equities[e] == null, "Invalid equity leg");
@@ -66,11 +78,11 @@ public final class MarketGroups extends ProcessWindowFunction<Observation, Strin
                 bonds[b] = new BigDecimal(o.value);
                 bondCount++;
             }
-            if (o.turnover != null) {
-                Observation.require(turnover == null, "Multiple daily turnover observations");
-                turnover = o.turnover;
-            }
         }
+        String outputBatch = assetBatch != null ? assetBatch : h.lastAssetBatch;
+        Observation.require(outputBatch != null, "Missing asset batch for market group");
+        row.put("batch_id", outputBatch);
+        if (assetBatch != null) h.lastAssetBatch = assetBatch;
         row.put("equity_count", stockCount);
         row.put("curve_count", bondCount);
         row.put("spread_10y_1y_bp", spread(bonds[2], bonds[0]));
@@ -78,7 +90,8 @@ public final class MarketGroups extends ProcessWindowFunction<Observation, Strin
         row.put("spread_30y_10y_bp", spread(bonds[3], bonds[2]));
         row.put("risk_appetite_20", appetite(equities[0], equities[2], h));
         matrix(equities, day, row, h);
-        if (turnover != null) addTurnover(turnover, row, h);
+        if (marketIndicator != null) addTurnover(marketIndicator, row, h);
+        else if (legacyTurnover != null) addTurnover(legacyTurnover, row, h);
         h.lastDay = day;
         return row;
     }
@@ -97,19 +110,29 @@ public final class MarketGroups extends ProcessWindowFunction<Observation, Strin
         return small / h.pairs[start + 1] - large / h.pairs[start];
     }
 
+    private static void addTurnover(Observation indicator, Map<String, Object> row, History h) {
+        addTurnover(indicator.batch_id, indicator.value, indicator.source_file_id, indicator.source_row,
+                indicator.source_column, indicator.source_sheet, row, h);
+    }
+
     private static void addTurnover(Observation.Turnover t, Map<String, Object> row, History h) {
-        Observation.require(h.turnoverBatch == null || h.turnoverBatch.equals(t.batch_id), "Turnover batch changed");
-        h.turnoverBatch = t.batch_id;
-        double amount = Double.parseDouble(t.trillion);
+        addTurnover(t.batch_id, t.trillion, t.source_file_id, t.source_row, t.source_column, t.source_sheet, row, h);
+    }
+
+    private static void addTurnover(String batch, String value, String sourceFile, long sourceRow,
+            String sourceColumn, String sourceSheet, Map<String, Object> row, History h) {
+        Observation.require(h.turnoverBatch == null || h.turnoverBatch.equals(batch), "Turnover batch changed");
+        h.turnoverBatch = batch;
+        double amount = Double.parseDouble(value);
         double prior = Arrays.stream(h.turnover).average().orElseThrow();
         row.put("turnover_trillion", amount);
         row.put("liquidity_samples", Math.min(20, h.turnoverCount));
         row.put("liquidity_20", h.turnoverCount >= 20 && prior > 0 ? amount / prior - 1 : null);
-        row.put("turnover_batch_id", t.batch_id);
-        row.put("turnover_source_file_id", t.source_file_id);
-        row.put("turnover_source_row", t.source_row);
-        row.put("turnover_source_column", t.source_column);
-        row.put("turnover_source_sheet", t.source_sheet);
+        row.put("turnover_batch_id", batch);
+        row.put("turnover_source_file_id", sourceFile);
+        row.put("turnover_source_row", sourceRow);
+        row.put("turnover_source_column", sourceColumn);
+        row.put("turnover_source_sheet", sourceSheet);
         h.turnover[h.turnoverCount++ % 20] = amount;
     }
 

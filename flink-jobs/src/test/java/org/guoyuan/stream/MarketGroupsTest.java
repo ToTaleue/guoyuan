@@ -50,6 +50,23 @@ class MarketGroupsTest {
         return MarketGroups.reduce("batch", date, list, history);
     }
 
+    @Test void independentIndicatorCanContinueAfterAssetDates() {
+        day(0, 4, false);
+        var indicator = new Observation();
+        indicator.kind = "market_indicator";
+        indicator.indicator_code = "commodity_futures_turnover";
+        indicator.observation_date = "2020-01-02";
+        indicator.value = "3.012345678901";
+        indicator.unit = "万亿元";
+        indicator.batch_id = "indicators";
+        indicator.source_file_id = "f".repeat(64);
+        indicator.source_row = 3;
+        var row = MarketGroups.reduce("market-groups", "2020-01-02", List.of(indicator), history);
+        assertEquals("batch", row.get("batch_id"));
+        assertEquals("indicators", row.get("turnover_batch_id"));
+        assertEquals(3.012345678901, row.get("turnover_trillion"));
+    }
+
     @Test void pairsMatureSeparatelyAndTurnoverExcludesToday() {
         for (int i = 0; i < 20; i++) {
             var row = day(i, 4, false);
