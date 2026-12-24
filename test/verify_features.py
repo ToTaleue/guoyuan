@@ -57,10 +57,10 @@ def same(name, observed, expected, *, absolute=1e-10):
         raise AssertionError(name) from e
 
 
-def compare_groups(folder, project, market_days, batch):
+def compare_groups(folder, project, batch):
     def index(name, date="trade_date"):
         table = pq.read_table(folder / ("dws_" + name + ".parquet"))
-        return {r[date]: r for r in table.to_pylist() if r[date] in market_days}
+        return {r[date]: r for r in table.to_pylist()}
 
     equity = index("cn_equity")
     curve = index("cn_curve")
@@ -256,7 +256,7 @@ def verify(folder, project, port=None):
         [("wind_code", "ascending"), ("trade_date", "ascending")]
     )
     (batch,) = set(market["batch_id"].to_pylist())
-    groups = compare_groups(folder, project, set(market["trade_date"].to_pylist()), batch)
+    groups = compare_groups(folder, project, batch)
     result = {"groups": groups, "indicators": compare_daily(market, project), "mismatches": 0}
     if port is not None:
         result["votes"] = compare_votes(folder, port, batch, groups["days"])

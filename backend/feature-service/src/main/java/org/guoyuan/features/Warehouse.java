@@ -167,7 +167,10 @@ class Warehouse {
     }
 
     private List<JsonNode> query(String sql, Map<String, String> parameters) {
-        var url = new StringBuilder("?readonly=1&wait_end_of_query=1&output_format_json_quote_decimals=1");
+        // Keep timed-out reads from accumulating behind the scheduled snapshot refresh.
+        var url = new StringBuilder("?readonly=1&wait_end_of_query=1&output_format_json_quote_decimals=1"
+                + "&max_threads=2&max_execution_time=5&timeout_before_checking_execution_speed=0"
+                + "&cancel_http_readonly_queries_on_client_close=1");
         parameters.forEach((k, v) -> url.append("&param_").append(k).append("=")
                 .append(URLEncoder.encode(v, StandardCharsets.UTF_8)));
         var request = HttpRequest.newBuilder(endpoint.resolve(url.toString())).timeout(Duration.ofSeconds(6))

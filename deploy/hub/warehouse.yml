@@ -47,8 +47,12 @@ services:
     networks: !override [warehouse, features]
   push-service:
     networks: [warehouse]
+  sentinel-dashboard:
+    networks: [warehouse]
   api-gateway:
     networks: !override [warehouse, features]
+    healthcheck:
+      start_period: 60s
 
 networks:
   warehouse:
