@@ -11,7 +11,7 @@ uv run --python 3.13 --no-project data-pipelines/modeling/build.py --warehouse c
 uv run --python 3.13 --no-project data-pipelines/replay/prepare.py --warehouse cleaned-data/warehouse --models data/task2-full/models.json --output data/task2-feed
 ```
 
-- `observations.ndjson` 每行一条原始观测，保留业务日期、单位、来源、批次及可核实的可用时间。缺少来源时间时为 `null`。商品成交额按日携带一次，独立保留自身的指标批次和来源位置。
+- `observations.ndjson` 每行一条资产原始观测，保留业务日期、单位、来源、资产行情批次及可核实的可用时间。`indicators.ndjson` 保存独立的市场指标观测，当前包含 `commodity_futures_turnover`。成交额没有资产代码，保留自身的观测日期、指标批次和来源位置。缺少来源时间时为 `null`。两个文件按业务日期合并后再发送到流式入口。
 - `input.json` 记录输入摘要、批次和行数。提供 `--models` 时，按模型摘要将冻结参数写入 `models/<model_version>.json`。未提供时仅回放行情。
 - `--dwd-file` 读取含数值资产 ID 的已入库快照，需配合 `--dictionary` 指定导出的资产字典。`--daily-file` 从日特征文件中仅取原始输入。每次只处理一个行情批次。
 
