@@ -1,0 +1,77 @@
+package org.guoyuan.stream;
+
+import java.io.IOException;
+import java.time.Duration;
+import org.apache.flink.api.common.eventtime.Watermark;
+import org.apache.flink.api.common.eventtime.WatermarkGenerator;
+import org.apache.flink.api.common.eventtime.WatermarkOutput;
+import org.apache.flink.api.common.eventtime.WatermarkStrategy;
+import org.apache.flink.api.common.typeinfo.TypeInformation;
+import org.apache.flink.connector.kafka.source.KafkaSource;
+import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
+import org.apache.flink.connector.kafka.source.reader.deserializer.KafkaRecordDeserializationSchema;
+import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
+import org.apache.flink.streaming.api.windowing.assigners.TumblingEventTimeWindows;
+import org.apache.flink.util.Collector;
+import org.apache.flink.util.OutputTag;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+
+public final class DailyJob {
+    static final String TOPIC = "guoyuan.market.replay.v1";
+    static final OutputTag<Observation> LATE = new OutputTag<>("after-close", TypeInformation.of(Observation.class));
+
+    static class Decoder implements KafkaRecordDeserializationSchema<Observation> {
+        @Override
+        public void deserialize(ConsumerRecord<byte[], byte[]> rec, Collector<Observation> out) throws IOException {
+            try {
+                out.collect(Observation.parse(rec.value(), rec.partition(), rec.offset()));
+            } catch (Exception e) {
+                throw new IOException("Invalid replay record at " + rec.partition() + "/" + rec.offset(), e);
+            }
+        }
+
+        @Override
+        public TypeInformation<Observation> getProducedType() {
+            return TypeInformation.of(Observation.class);
+        }
+    }
+
+    /** A single ordered source sends a seal only after every asset for the day has been sent. */
+    static class Seals implements WatermarkGenerator<Observation> {
+        @Override
+        public void onEvent(Observation o, long timestamp, WatermarkOutput out) {
+            if (o.seal != null) out.emitWatermark(new Watermark(timestamp + Observation.DAY - 1));
+        }
+
+        @Override
+        public void onPeriodicEmit(WatermarkOutput out) {}
+    }
+
+    public static void main(String[] args) throws Exception {
+        var env = StreamExecutionEnvironment.getExecutionEnvironment();
+        env.setParallelism(1);
+        env.enableCheckpointing(5000);
+        var source = KafkaSource.<Observation>builder()
+                .setBootstrapServers(System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092"))
+                .setGroupId("guoyuan-daily-v1")
+                .setTopics(TOPIC)
+                .setStartingOffsets(OffsetsInitializer.earliest())
+                .setDeserializer(new Decoder())
+                .build();
+        var watermarks = WatermarkStrategy.<Observation>forGenerator(ctx -> new Seals())
+                .withTimestampAssigner((o, ignored) -> o.timestamp());
+        var closed = env.fromSource(source, watermarks, "market-replay").uid("market-replay-v1")
+                .filter(o -> o.isAsset()).uid("asset-observations-v1")
+                .keyBy(Observation::key)
+                .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
+                .sideOutputLateData(LATE)
+                .reduce(Observation::resolve).name("1d event time").uid("daily-close-v1");
+        var features = closed.keyBy(Observation::key).process(new Rolling())
+                .name("20 changes + frozen model").uid("features-v1");
+        features.sinkTo(new ClickHouseSink("daily")).name("DWS daily").uid("write-daily-v1");
+        closed.getSideOutput(LATE).union(features.getSideOutput(LATE))
+                .map(o -> Observation.JSON.writeValueAsString(DailyFeatures.identity(o))).uid("late-row-v1")
+                .sinkTo(new ClickHouseSink("late")).name("Late event audit").uid("write-late-v1");
+        env.execute("guoyuan-daily-v1");
+    }
+}

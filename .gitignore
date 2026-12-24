@@ -18,10 +18,20 @@ __pycache__/
 /data/*
 !/data/samples/
 /categorized-data/*
-/cleaned-data/*
 
 # 本地生成的清洗产物
 /cleaned-data/
 
 # WebSocket 测试脚本的默认输出
 /test/tree_news_ws.jsonl
+
+# Java and frontend build products
+**/target/
+/frontend/node_modules/
+/frontend/dist/
+/frontend/playwright-report/
+/frontend/test-results/
+/stream-frontend/node_modules/
+/stream-frontend/dist/
+/stream-frontend/playwright-report/
+/stream-frontend/test-results/

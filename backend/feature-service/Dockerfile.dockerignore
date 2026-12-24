@@ -1,0 +1,17 @@
+*
+!backend/
+backend/*
+!backend/feature-service/
+backend/feature-service/*
+!backend/feature-service/pom.xml
+!backend/feature-service/src/
+!backend/feature-service/src/**
+!stream-frontend/
+stream-frontend/*
+!stream-frontend/package.json
+!stream-frontend/pnpm-lock.yaml
+!stream-frontend/tsconfig.json
+!stream-frontend/vite.config.ts
+!stream-frontend/index.html
+!stream-frontend/src/
+!stream-frontend/src/**
