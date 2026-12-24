@@ -13,7 +13,7 @@ from time import monotonic, sleep
 from urllib.parse import urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / 'data-pipelines/ingest'))
+sys.path[:0] = [str(ROOT / 'data-pipelines/ingest'), str(ROOT / 'data-pipelines/cleaning/资讯数据')]
 from extract_content import article_parts, article_payload, validate
 from history_manifest import source_object_key
 from import_content import (

@@ -234,6 +234,19 @@ def import_package(cursor, manifest):
     if cursor.fetchone()[0] != 1:
         raise RuntimeError('Could not acquire history import lock')
     apply_ddl('mysql', cursor.execute)
+    # The table definition only adds this index on fresh databases.
+    cursor.execute("""
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'dwd_content_item'
+          AND index_name = 'content_date_id'
+        LIMIT 1
+        """)
+    if cursor.fetchone() is None:
+        cursor.execute("""
+            ALTER TABLE dwd_content_item ADD INDEX content_date_id (content_date, content_id),
+            ALGORITHM=INPLACE, LOCK=NONE
+            """)
+        print('dwd_content_item: added content_date_id index')
     apply_ddl('clickhouse', clickhouse)
     cursor.execute('SELECT package_id FROM ingest_package WHERE package_id <> %s LIMIT 1', (package_id,))
     if cursor.fetchone():

@@ -35,7 +35,7 @@ rtk proxy uv run --script data-pipelines/collectors/replay_collector.py \
 已有捕获文件可先进行离线解析。命令从仓库根目录执行。
 
 ```sh
-rtk proxy uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' -- \
+rtk proxy uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --with pyarrow==26.0.1 -- \
   python data-pipelines/collectors/tree_news.py test/tree_news_ws.jsonl --dry-run
 ```
 
