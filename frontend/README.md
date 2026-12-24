@@ -21,4 +21,6 @@ rtk proxy pnpm --dir frontend dev
 
 打开 `http://127.0.0.1:5173/`，使用已初始化的账号登录后，默认进入「主页」。在「行情指标」中可以收藏资产、切换资产与日期、按日期查看经济日历及查询指标观测。在「数据目录」中查看已就绪批次与日历质量，或打开「数据血缘」。原型仍可通过 `/prototype.html` 查看。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
 
+登录后从侧栏打开「资讯」（`/content`）。右上角可切换分栏阅读、紧凑表格和资讯卡片，三种布局共用筛选、搜索和详情。关键词搜索需启动 [资讯索引](../backend/data-service/README.md#资讯查询)。
+
 开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。数据血缘页默认使用 `http://127.0.0.1:8585`，可通过 `VITE_OPENMETADATA_URL` 设置 OpenMetadata 的公开地址。

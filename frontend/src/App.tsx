@@ -1,15 +1,46 @@
-import { Alert, Button, Card, ConfigProvider, Form, Input, Result, theme } from 'antd'
+import { ConfigProvider, Result, theme } from 'antd'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { ApiError, login } from './api'
 import type { Session } from './api'
-import { MarketHistory } from './history/MarketHistory'
-import { clearMarketCache } from './history/market-data'
-import { LineagePage } from './LineagePage'
-import { DatasetCatalog, HomePage } from './DatasetCatalog'
+import { clearMarketCache, prefetchMarkets } from './history/market-data'
+import { calendarQualityPath, clearPageData, datasetPath, loadPageData, publishersPath } from './page-data'
+import { loadFirstContent } from './content/content-data'
 import { Icon, type IconName } from './WorkspaceIcon'
-import { MarketBackdrop } from './MarketBrand'
+import { LoadingSpinner, LoadingText } from './Loading'
+import './history/market.css'
 import './workspace.css'
+
+const loadCatalog = () => import('./DatasetCatalog')
+const loadHistory = () => import('./history/MarketHistory')
+const loadContent = () => import('./content/ContentWorkspace')
+const loadLineage = () => import('./LineagePage')
+
+const LoginPage = lazy(() => import('./LoginPage'))
+const HomePage = lazy(() => loadCatalog().then(module => ({ default: module.HomePage })))
+const DatasetCatalog = lazy(() => loadCatalog().then(module => ({ default: module.DatasetCatalog })))
+const MarketHistory = lazy(() => loadHistory().then(module => ({ default: module.MarketHistory })))
+const LineagePage = lazy(() => loadLineage().then(module => ({ default: module.LineagePage })))
+const ContentWorkspace = lazy(loadContent)
+
+async function prefetchPage(path: string, token: string) {
+  switch (path) {
+    case '/':
+      await Promise.allSettled([loadCatalog(), loadPageData(datasetPath, token)])
+      break
+    case '/history':
+      await Promise.allSettled([loadHistory(), import('./history/EconomicCalendar'), prefetchMarkets(token)])
+      break
+    case '/content':
+      await Promise.allSettled([loadContent(), loadPageData(publishersPath, token), loadFirstContent(token)])
+      break
+    case '/catalog':
+      await Promise.allSettled([loadCatalog(), loadPageData(datasetPath, token), loadPageData(calendarQualityPath, token)])
+      break
+    case '/lineage':
+      await Promise.allSettled([loadLineage()])
+      break
+  }
+}
 
 const sessionKey = 'guoyuan.auth.session'
 const featuresEnabled = import.meta.env.VITE_FEATURES_ENABLED === 'true'
@@ -18,6 +49,7 @@ const pages: { path: string; name: string; icon: IconName }[] = [
   { path: '/', name: '主页', icon: 'home' },
   { path: '/history', name: '行情指标', icon: 'chart' },
   ...(featuresEnabled ? [{ path: '/features', name: '特征分析', icon: 'heart' as const }] : []),
+  { path: '/content', name: '资讯', icon: 'inbox' },
   { path: '/catalog', name: '数据目录', icon: 'compass' },
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
 ]
@@ -30,40 +62,6 @@ function readSession(): Session | null {
     sessionStorage.removeItem(sessionKey)
   }
   return null
-}
-
-function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
-
-  async function submit(values: { username: string; password: string }) {
-    setLoading(true)
-    setError('')
-    try {
-      onLogin(await login(values.username, values.password))
-    } catch (error) {
-      setError(error instanceof ApiError && error.status === 401 ? '用户名或密码错误' : '暂时无法登录，请检查网关或重试')
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  return <main className="login-page">
-    <MarketBackdrop/>
-    <Card className="login-card" variant="outlined">
-      <h1>市场状态监控</h1>
-      <Form layout="vertical" onFinish={submit} requiredMark={false}>
-        {error && <Alert type="error" message={error} showIcon className="login-error"/>}
-        <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>
-          <Input autoComplete="username" autoFocus />
-        </Form.Item>
-        <Form.Item name="password" label="密码" rules={[{ required: true, message: '请输入密码' }]}>
-          <Input.Password autoComplete="current-password" />
-        </Form.Item>
-        <Button htmlType="submit" type="primary" block loading={loading}>登录</Button>
-      </Form>
-    </Card>
-  </main>
 }
 
 export function App() {
@@ -80,6 +78,7 @@ export function App() {
   const logout = useCallback(() => {
     sessionStorage.removeItem(sessionKey)
     clearMarketCache()
+    clearPageData()
     setSession(null)
     setAccountOpen(false)
   }, [])
@@ -93,15 +92,47 @@ export function App() {
     return () => window.clearTimeout(timeout)
   }, [session, logout])
 
-  return <ConfigProvider theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
-    {!session ? <LoginPage onLogin={onLogin}/> : <div className={`workspace-shell ${collapsed ? 'is-collapsed' : ''}`}>
+  useEffect(() => {
+    if (!session) return
+    const pending = ['/history', '/content', '/catalog', '/lineage']
+    let cancelled = false
+    let timer: number | undefined
+    let idle: number | undefined
+    async function preloadNext() {
+      const path = pending.shift()
+      if (cancelled || !path || !session) return
+      await prefetchPage(path, session.accessToken)
+      if (!cancelled) schedule()
+    }
+    function schedule() {
+      if (!pending.length) return
+      timer = window.setTimeout(() => {
+        if (typeof window.requestIdleCallback === 'function') {
+          idle = window.requestIdleCallback(() => void preloadNext(), { timeout: 1500 })
+        } else {
+          void preloadNext()
+        }
+      }, 300)
+    }
+    schedule()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+      if (idle !== undefined) window.cancelIdleCallback(idle)
+    }
+  }, [session])
+
+  return <ConfigProvider spin={{ indicator: <LoadingSpinner/> }} theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
+    {!session ? <Suspense fallback={<div className="event-empty"><LoadingText>正在加载登录页…</LoadingText></div>}>
+      <LoginPage onLogin={onLogin}/>
+    </Suspense> : <div className={`workspace-shell ${collapsed ? 'is-collapsed' : ''}`}>
       <aside className="workspace-sidebar">
         <div className="workspace-brand-row">
-          <Link to="/" className="workspace-brand" aria-label="果园市场状态监控"><img src="/mark.svg" width="40" height="40" alt=""/><span className="workspace-brand-text">果园<small>市场状态监控</small></span></Link>
+          <Link to="/" className="workspace-brand" aria-label="国元市场状态监控"><img src="/mark.svg" width="40" height="40" alt=""/><span className="workspace-brand-text">国元<small>市场状态监控</small></span></Link>
           <button className="workspace-icon-button" title={collapsed ? '展开导航' : '折叠导航'} aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed(value => !value)}><Icon name="panel"/></button>
         </div>
         <nav className="workspace-nav" aria-label="主导航">
-          {pages.map(page => <NavLink end={page.path === '/'} to={page.path} key={page.path} title={page.name}><Icon name={page.icon}/><span>{page.name}</span></NavLink>)}
+          {pages.map(page => <NavLink end={page.path === '/'} to={page.path} key={page.path} title={page.name} onPointerEnter={() => void prefetchPage(page.path, session.accessToken)} onFocus={() => void prefetchPage(page.path, session.accessToken)}><Icon name={page.icon}/><span>{page.name}</span></NavLink>)}
         </nav>
         <section className="workspace-account-card">
           <button className="workspace-account" aria-expanded={accountOpen} aria-label="账户菜单" onClick={() => setAccountOpen(value => !value)}>
@@ -121,17 +152,17 @@ export function App() {
       </aside>
       <main className="workspace-content">
         <div className="workspace-page" key={location.pathname}>
-          <Routes>
-            <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
-            <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
-            {featuresEnabled && <Route path="/features" element={
-              <Suspense fallback={<p role="status">正在载入特征分析…</p>}>
-                <FeaturePage token={session.accessToken} onSessionExpired={logout}/>
-              </Suspense>}/>}
-            <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
-            <Route path="/lineage" element={<LineagePage/>}/>
-            <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>
-          </Routes>
+          <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
+            <Routes>
+              <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
+              {featuresEnabled && <Route path="/features" element={<FeaturePage token={session.accessToken} onSessionExpired={logout}/>}/>}
+              <Route path="/content" element={<ContentWorkspace token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/lineage" element={<LineagePage/>}/>
+              <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>
+            </Routes>
+          </Suspense>
         </div>
       </main>
     </div>}

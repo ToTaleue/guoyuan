@@ -224,3 +224,5 @@
   .dataset-tabs { gap: 10px; flex-wrap: wrap; }
   .dataset-tabs button { white-space: nowrap; }
 }
+
+.market-content-link { padding: 10px 2px 0; font-size: 13px; }

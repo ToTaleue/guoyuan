@@ -46,6 +46,9 @@ class GatewaySecurity {
                 .authorizeExchange(auth -> auth
                         .pathMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/data/graphiql").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
+                                "/v3/api-docs/swagger-config", "/v3/api-docs/auth", "/v3/api-docs/data").permitAll()
                         .pathMatchers(HttpMethod.GET, PUSH_PATH).access((authentication, context) -> {
                             String origin = context.getExchange().getRequest().getHeaders().getOrigin();
                             return authentication

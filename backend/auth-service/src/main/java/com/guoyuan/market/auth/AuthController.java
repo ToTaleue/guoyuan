@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -48,6 +49,7 @@ class AuthController {
     }
 
     @PostMapping("/accounts")
+    @SecurityRequirement(name = "bearerAuth")
     ResponseEntity<AccountResponse> createAccount(@RequestBody Credentials request) {
         UserAccount account = accounts.createAccount(request.username(), request.password());
         return ResponseEntity.status(HttpStatus.CREATED)

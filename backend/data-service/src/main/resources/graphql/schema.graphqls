@@ -1,0 +1,12 @@
+type Query {
+    assets: [Asset!]!
+}
+
+type Asset {
+    assetId: ID!
+    windCode: String!
+    name: String!
+    assetClass: String!
+    measure: String!
+    unit: String!
+}

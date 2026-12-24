@@ -1,4 +1,5 @@
 import { Icon } from '../WorkspaceIcon'
+import { LoadingText } from '../Loading'
 import { useEffect, useState } from 'react'
 import { Table } from 'antd'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
@@ -114,7 +115,7 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
         <div className="panel-heading"><strong>{selected?.name ?? '指标观测'}</strong><span>{selected?.frequency ? frequencyLabels[selected.frequency] ?? selected.frequency : '频率未标注'}</span></div>
         {selected?.coverage && <><div className="dataset-filters"><span>观测区间</span><input type="date" aria-label="开始日期" value={range.from} min={selected.coverage.startDate} max={selected.coverage.endDate} onChange={event => setRange(old => ({ ...old, from: event.target.value }))}/><span>至</span><input type="date" aria-label="截止日期" value={range.through} min={selected.coverage.startDate} max={selected.coverage.endDate} onChange={event => setRange(old => ({ ...old, through: event.target.value }))}/><button className="dataset-button" disabled={!valid} onClick={() => setSubmitted({ ...range })}>查询</button><span className="data-status">最多十年</span></div>
         <div className="indicator-coverage">源数据覆盖 {selected.coverage.startDate} 至 {selected.coverage.endDate}</div></>}
-        {error ? <div className="event-empty">{error}<button className="retry-button" onClick={() => selected ? setSubmitted({ ...submitted }) : setAttempt(value => value + 1)}>重试</button></div> : loading ? <div className="event-empty">正在读取观测…</div> : <ObservationChart key={`${selected?.indicatorId}/${series?.from}/${series?.to}`} points={points} unit={selected?.unit ?? null}/>}
+        {error ? <div className="event-empty">{error}<button className="retry-button" onClick={() => selected ? setSubmitted({ ...submitted }) : setAttempt(value => value + 1)}>重试</button></div> : loading ? <div className="event-empty"><LoadingText>正在读取观测…</LoadingText></div> : <ObservationChart key={`${selected?.indicatorId}/${series?.from}/${series?.to}`} points={points} unit={selected?.unit ?? null}/>}
         {series && <div className="chart-footer"><span>{points.length} 条原始观测</span><a href={series.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 <Icon name="arrow" size={13}/></a></div>}
       </section>
       <section className="market-panel"><div className="panel-heading"><strong>观测明细</strong><span>{points.length} 条</span></div><Table<Observation> size="small" loading={loading} dataSource={[...points].reverse()} rowKey="date" pagination={{ pageSize: 10, showSizeChanger: false }} scroll={{ x: 510 }} columns={[

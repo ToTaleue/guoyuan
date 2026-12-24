@@ -3,6 +3,7 @@
 !deploy/init/
 !deploy/init/import_history.py
 !deploy/init/init_auth_database.py
+!deploy/init/content_delivery.py
 !deploy/init/history-requirements.txt
 !deploy/init/mysql/
 !deploy/init/mysql/*.sql

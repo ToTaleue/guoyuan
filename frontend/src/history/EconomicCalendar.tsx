@@ -1,6 +1,8 @@
 import { Icon } from '../WorkspaceIcon'
+import { LoadingText } from '../Loading'
 import { useEffect, useState } from 'react'
 import { ApiError, request } from '../api'
+import { calendarPath, loadPageData, readPageData } from '../page-data'
 import { Table } from 'antd'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 
@@ -27,9 +29,9 @@ function clockText(seconds: number) {
 export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
   date: string; setDate: (date: string) => void; token: string; onSessionExpired: () => void
 }) {
-  const [data, setData] = useState<Day>()
+  const [data, setData] = useState(() => readPageData<Day>(calendarPath(date), token))
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(data === undefined)
   const [query, setQuery] = useState('')
   const [location, setLocation] = useState<SourceLocation>()
   const [sourceLoading, setSourceLoading] = useState('')
@@ -37,12 +39,15 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
   const [region, setRegion] = useState('')
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
-    const controller = new AbortController()
-    setLoading(true)
+    const path = calendarPath(date)
+    const cached = readPageData<Day>(path, token)
+    setLoading(cached === undefined)
     setError('')
-    setData(undefined)
+    setData(cached)
     setRegion('')
-    request<Day>(date ? `/api/data/calendar?date=${encodeURIComponent(date)}` : '/api/data/calendar', { signal: controller.signal }, token)
+    if (cached !== undefined) return
+    const controller = new AbortController()
+    loadPageData<Day>(path, token)
       .then(result => { if (!controller.signal.aborted) setData(result) })
       .catch(error => {
         if (controller.signal.aborted) return
@@ -85,7 +90,7 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
       { title: '预测值', render: (_, { release }) => valueText(release.forecastValue, release.forecastStatus, release.forecastDetail) },
       { title: '实际值', render: (_, { release }) => valueText(release.actualValue, release.actualStatus, release.actualDetail) },
       { title: '单位', render: (_, event) => event.definition?.unit ?? '—' },
-      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? '读取中…' : <>查看 <Icon name="arrow" size={13}/></>}</button> },
+      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? <LoadingText>读取中…</LoadingText> : <>查看 <Icon name="arrow" size={13}/></>}</button> },
     ]}/>}
     {sourceError && <div role="alert" className="event-empty">{sourceError}</div>}
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>

@@ -1,4 +1,5 @@
 import { request } from '../api'
+import { calendarPath, createSessionCache, loadPageData } from '../page-data'
 
 type SummaryPoint = { date: string; value: number }
 export type Point = SummaryPoint & { sourceFileId: string; sourceLine: number }
@@ -24,26 +25,15 @@ type SummaryResponse = {
 }
 type DailySeries = { from: string; points: { tradeDate: string; value: number; sourceFileId: string; sourceLine: number }[]; lineageUrl: string; batchId: string }
 
-type Cached<T> = { value: T; expiresAt: number }
-const cacheDuration = 60_000
-const maxSeries = 64
-let sessionCache: {
-  token: string
-  summaries?: Cached<MarketSummary[]>
-  daily: Map<string, Cached<Market>>
-} | undefined
+export const defaultMarketCode = '000300.SH'
+const preferred = ['沪深300', '标普500', '纳斯达克100', '恒生指数', 'COMEX黄金期货', 'Brent原油', '美元指数DXY', '中国10年国债收益率', '美国10年期国债收益率', '比特币BTC']
+const summaries = createSessionCache<MarketSummary[]>(1, markets => markets.length > 0)
+const dailySeries = createSessionCache<Market>(64, market => market.points.length > 0)
+const summaryPath = '/api/data/assets/summary'
 
 export function clearMarketCache() {
-  sessionCache = undefined
-}
-
-function cacheFor(token: string) {
-  if (sessionCache?.token !== token) sessionCache = { token, daily: new Map() }
-  return sessionCache
-}
-
-function cached<T>(entry?: Cached<T>): T | undefined {
-  return entry && entry.expiresAt > Date.now() ? entry.value : undefined
+  summaries.clear()
+  dailySeries.clear()
 }
 
 function seriesKey(market: MarketSummary) {
@@ -51,49 +41,52 @@ function seriesKey(market: MarketSummary) {
 }
 
 export function cachedMarkets(token: string) {
-  return sessionCache?.token === token ? cached(sessionCache.summaries) : undefined
+  return summaries.read(token, summaryPath)
 }
 
 export function cachedMarket(market: MarketSummary, token: string) {
-  return sessionCache?.token === token ? cached(sessionCache.daily.get(seriesKey(market))) : undefined
+  return dailySeries.read(token, seriesKey(market))
 }
 
-export async function loadMarkets(token: string, signal: AbortSignal): Promise<MarketSummary[]> {
-  const existing = cachedMarkets(token)
-  if (existing) return existing
-  const cache = cacheFor(token)
-  const response = await request<SummaryResponse>('/api/data/assets/summary', { signal }, token)
-  const markets = response.assets.map(({ asset, points }) => ({
-    assetId: asset.assetId,
-    startDate: asset.startDate,
-    name: asset.name,
-    code: asset.windCode,
-    category: asset.assetClass,
-    measure: asset.measure,
-    unit: asset.unit,
-    points: points.map(point => ({ date: point.tradeDate, value: point.value })),
-    lineageUrl: response.lineageUrl,
-    batchId: response.batchId,
-  }))
-  if (!signal.aborted && markets.length > 0) cache.summaries = { value: markets, expiresAt: Date.now() + cacheDuration }
-  return markets
+export function sortMarkets(markets: MarketSummary[]) {
+  const rank = (market: MarketSummary) => preferred.includes(market.name) ? preferred.indexOf(market.name) : 999
+  return [...markets].sort((a, b) => rank(a) - rank(b))
 }
 
-export async function loadMarket(market: MarketSummary, token: string, signal: AbortSignal): Promise<Market> {
-  const existing = cachedMarket(market, token)
-  if (existing) return existing
-  const cache = cacheFor(token)
-  const params = new URLSearchParams({ batchId: market.batchId })
-  const daily = await request<DailySeries>(`/api/data/assets/${market.assetId}/daily?${params}`, { signal }, token)
-  const result = { ...market, loadedFrom: daily.from, points: daily.points.map(toPoint) }
-  if (!signal.aborted && result.points.length > 0) {
-    const key = seriesKey(market)
-    cache.daily.delete(key)
-    cache.daily.set(key, { value: result, expiresAt: Date.now() + cacheDuration })
-    const oldest = cache.daily.keys().next().value
-    if (cache.daily.size > maxSeries && oldest !== undefined) cache.daily.delete(oldest)
+export function loadMarkets(token: string) {
+  return summaries.load(token, summaryPath, async signal => {
+    const response = await request<SummaryResponse>(summaryPath, { signal }, token)
+    return response.assets.map(({ asset, points }) => ({
+      assetId: asset.assetId,
+      startDate: asset.startDate,
+      name: asset.name,
+      code: asset.windCode,
+      category: asset.assetClass,
+      measure: asset.measure,
+      unit: asset.unit,
+      points: points.map(point => ({ date: point.tradeDate, value: point.value })),
+      lineageUrl: response.lineageUrl,
+      batchId: response.batchId,
+    }))
+  })
+}
+
+export function loadMarket(market: MarketSummary, token: string) {
+  return dailySeries.load(token, seriesKey(market), async signal => {
+    const params = new URLSearchParams({ batchId: market.batchId })
+    const daily = await request<DailySeries>(`/api/data/assets/${market.assetId}/daily?${params}`, { signal }, token)
+    return { ...market, loadedFrom: daily.from, points: daily.points.map(toPoint) }
+  })
+}
+
+export async function prefetchMarkets(token: string) {
+  const markets = await loadMarkets(token)
+  if (cachedMarkets(token) !== markets) return
+  const selected = markets.find(market => market.code === defaultMarketCode) ?? sortMarkets(markets)[0]
+  if (selected) {
+    const date = selected.points.at(-1)?.date
+    await Promise.allSettled([loadMarket(selected, token), ...(date ? [loadPageData(calendarPath(date), token)] : [])])
   }
-  return result
 }
 
 function toPoint(point: DailySeries['points'][number]): Point {

@@ -1,0 +1,139 @@
+package com.guoyuan.market.gateway;
+
+import java.io.IOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
+
+import com.alibaba.csp.sentinel.adapter.gateway.common.rule.GatewayFlowRule;
+import com.alibaba.csp.sentinel.adapter.gateway.common.rule.GatewayRuleManager;
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpServer;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.BadJwtException;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
+import org.springframework.test.context.DynamicPropertyRegistrar;
+import org.springframework.test.context.bean.override.convention.TestBean;
+import org.springframework.test.web.reactive.server.WebTestClient;
+import reactor.core.publisher.Mono;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
+        "server.address=127.0.0.1",
+        "spring.cloud.nacos.discovery.enabled=false",
+        "spring.cloud.service-registry.auto-registration.enabled=false"
+})
+@Import(GatewayAuthenticationTest.FixtureConfiguration.class)
+class GatewayAuthenticationTest {
+
+    private static final String ACCESS_TOKEN = "fixture-access-token";
+
+    @LocalServerPort
+    private int port;
+
+    @TestBean(name = "gatewayJwtDecoder", methodName = "fixtureJwtDecoder", enforceOverride = true)
+    private ReactiveJwtDecoder jwtDecoder;
+
+    private static ReactiveJwtDecoder fixtureJwtDecoder() {
+        return token -> {
+            if (!ACCESS_TOKEN.equals(token)) {
+                return Mono.error(new BadJwtException("Unknown fixture token"));
+            }
+            return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("fixture-user").build());
+        };
+    }
+
+    private WebTestClient gateway;
+
+    @BeforeEach
+    void setUp() {
+        gateway = WebTestClient.bindToServer().baseUrl("http://127.0.0.1:" + port).build();
+    }
+
+    @Test
+    void queryingAssetsWithoutLoggingInReturnsUnauthorized() {
+        gateway.get().uri("/api/data/assets").exchange().expectStatus().isUnauthorized();
+    }
+
+    @Test
+    void bearerTokenReturnedByLoginLetsTheUserQueryAssets() {
+        LoginResponse login = gateway.post().uri("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                .bodyValue(new Credentials("fixture-user", "fixture-password"))
+                .exchange().expectStatus().isOk().expectBody(LoginResponse.class).returnResult().getResponseBody();
+        assertThat(login).isNotNull();
+
+        gateway.get().uri("/api/data/assets").headers(headers -> headers.setBearerAuth(login.accessToken()))
+                .exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$[0].assetId").isEqualTo("1");
+    }
+
+    @Test
+    void loginReturnsTooManyRequestsWhenSentinelBlocksTheRoute() {
+        Set<GatewayFlowRule> originalRules = GatewayRuleManager.getRules();
+        try {
+            GatewayRuleManager.loadRules(Set.of(new GatewayFlowRule("auth-login").setCount(0)));
+            gateway.post().uri("/api/auth/login").contentType(MediaType.APPLICATION_JSON)
+                    .bodyValue(new Credentials("fixture-user", "fixture-password"))
+                    .exchange().expectStatus().isEqualTo(429)
+                    .expectBody().jsonPath("$.message").isEqualTo("Too many requests");
+        } finally {
+            GatewayRuleManager.loadRules(originalRules);
+        }
+    }
+
+    private record Credentials(String username, String password) {}
+
+    private record LoginResponse(String accessToken) {}
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class FixtureConfiguration {
+
+        @Bean
+        Upstream upstream() throws IOException {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/api/auth/login", request ->
+                    respond(request, "{\"accessToken\":\"" + ACCESS_TOKEN + "\"}"));
+            server.createContext("/api/data/assets", request -> respond(request, "[{\"assetId\":\"1\"}]"));
+            server.start();
+            return new Upstream(server);
+        }
+
+        @Bean
+        DynamicPropertyRegistrar serviceDiscovery(Upstream upstream) {
+            return registry -> {
+                registry.add("spring.cloud.discovery.client.simple.instances.auth-service[0].uri", upstream::url);
+                registry.add("spring.cloud.discovery.client.simple.instances.data-service[0].uri", upstream::url);
+            };
+        }
+
+        private static void respond(HttpExchange request, String json) throws IOException {
+            try (request) {
+                request.getRequestBody().readAllBytes();
+                byte[] bytes = json.getBytes(StandardCharsets.UTF_8);
+                request.getResponseHeaders().set("Content-Type", "application/json");
+                request.sendResponseHeaders(200, bytes.length);
+                request.getResponseBody().write(bytes);
+            }
+        }
+    }
+
+    private record Upstream(HttpServer server) implements AutoCloseable {
+        String url() {
+            return "http://127.0.0.1:" + server.getAddress().getPort();
+        }
+
+        @Override
+        public void close() {
+            server.stop(0);
+        }
+    }
+}
