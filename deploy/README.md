@@ -2,6 +2,8 @@
 
 根目录 `docker-compose.yml` 默认启动历史数据仓库、Nacos、后端微服务、API 网关和 Nginx 前端。`lineage` profile 提供 OpenMetadata 及历史血缘初始化。
 
+[任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
+
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。
 

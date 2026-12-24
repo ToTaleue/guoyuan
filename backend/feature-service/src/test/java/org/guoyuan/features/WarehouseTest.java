@@ -1,0 +1,67 @@
+package org.guoyuan.features;
+
+import com.sun.net.httpserver.HttpServer;
+import java.net.InetSocketAddress;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.Test;
+import tools.jackson.databind.ObjectMapper;
+import static org.junit.jupiter.api.Assertions.*;
+
+class WarehouseTest {
+    @Test
+    void parameterizedHistoryAndReadOnlyLatest() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        AtomicInteger calls = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            String query = exchange.getRequestURI().getQuery();
+            String sql = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            boolean valid = "stream_reader".equals(exchange.getRequestHeaders().getFirst("X-ClickHouse-User"))
+                    && query.contains("readonly=1") && sql.contains("guoyuan.daily FINAL");
+            if (calls.getAndIncrement() == 0) {
+                valid &= sql.contains("max(trade_date) AS last_date") && sql.contains("guoyuan.late FINAL")
+                        && sql.contains("count() AS observations") && sql.contains("GROUP BY")
+                        && sql.contains("batch_id, wind_code, measure, trade_date) IN");
+            } else {
+                valid &= sql.contains("{asset:String}") && !sql.contains("000300.SH") &&
+                        query.contains("param_asset=000300.SH") && query.contains("param_size=20") &&
+                        query.contains("param_before=2026-05-01");
+            }
+            byte[] bytes = "{\"value\":\"1.200000000000\"}\n".getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(valid ? 200 : 400, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        var warehouse = new Warehouse(new ObjectMapper(),
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()), "test-only");
+        try {
+            assertEquals("1.200000000000", warehouse.latest().getFirst().get("value").asString());
+            assertEquals(1, warehouse.history("a".repeat(64), "000300.SH", "close", 20,
+                    LocalDate.of(2026, 5, 1)).size());
+            assertEquals(2, calls.get());
+        } finally {
+            server.stop(0);
+        }
+        assertThrows(IllegalStateException.class, warehouse::latest);
+    }
+
+    @Test
+    void rejectsUnexpectedKeysAndUnboundedQueries() {
+        var db = new Warehouse(new ObjectMapper(), URI.create("http://127.0.0.1:1/"), "test-only");
+        var batch = "a".repeat(64);
+        var before = LocalDate.of(2026, 5, 1);
+        assertThrows(IllegalArgumentException.class, () -> db.history(batch, "A' OR 1", "close", 10, before));
+        assertThrows(IllegalArgumentException.class, () -> db.history("empty", "X", "close", 10, before));
+        assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "bad", 10, before));
+        assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "yield", 0, before));
+        assertThrows(IllegalArgumentException.class, () -> db.history(batch, "X", "yield", 601, before));
+        assertThrows(IllegalArgumentException.class, () -> db.groups("not-batch", 20, before, false));
+        assertThrows(IllegalArgumentException.class, () -> db.groups(batch, 0, before, true));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "X' OR 1", 1, before, ""));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 10, before, "unknown"));
+        assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 101, before, ""));
+    }
+}

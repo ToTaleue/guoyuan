@@ -1,0 +1,30 @@
+# Native full-history stack. Keep the standalone deployment contracts in their own files.
+name: guoyuan-integrated
+include:
+  - path: [docker-compose.yml, docker-compose.features.yml, deploy/hub/warehouse.yml]
+  - path: [docker-compose.stream.yml, deploy/hub/stream.yml]
+
+services:
+  verify-workbench:
+    image: guoyuan-prepare:${COMPOSE_PROJECT_NAME}
+    pull_policy: never
+    command: ["verify.py"]
+    networks: [features]
+    depends_on:
+      api-gateway: {condition: service_healthy}
+      prepare: {condition: service_completed_successfully}
+      replay: {condition: service_completed_successfully}
+      dashboard: {condition: service_started}
+      alert-service: {condition: service_started}
+    volumes: [prepared:/prepared:ro]
+    environment:
+      GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-admin}
+      GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:?Set the local administrator password in .env}
+  frontend:
+    extends: {file: docker-compose.yml, service: frontend}
+    networks: [warehouse]
+    depends_on:
+      verify-workbench: {condition: service_completed_successfully}
+    build:
+      args:
+        VITE_FEATURES_ENABLED: "true"

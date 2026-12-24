@@ -1,0 +1,59 @@
+# Keep the same DNS names on the warehouse bridge without colliding with the stream stores.
+services:
+  mysql: !reset null
+  clickhouse: !reset null
+  seaweedfs: !reset null
+  adminer: !reset null
+  frontend: !reset null
+  openmetadata-search: !reset null
+  openmetadata-db-init: !reset null
+  openmetadata-migrate: !reset null
+  openmetadata-server: !reset null
+  lineage-init: !reset null
+  history-mysql:
+    extends: {file: docker-compose.yml, service: mysql}
+    ports: !reset []
+    networks:
+      warehouse: {aliases: [mysql]}
+    volumes: !override [history-mysql:/var/lib/mysql]
+  history-clickhouse:
+    extends: {file: docker-compose.yml, service: clickhouse}
+    ports: !reset []
+    networks:
+      warehouse: {aliases: [clickhouse]}
+  history-seaweedfs:
+    extends: {file: docker-compose.yml, service: seaweedfs}
+    ports: !reset []
+    networks:
+      warehouse: {aliases: [seaweedfs]}
+  import-history:
+    networks: [warehouse]
+    depends_on: !override
+      history-mysql: {condition: service_healthy}
+      history-clickhouse: {condition: service_healthy}
+      history-seaweedfs: {condition: service_healthy}
+  auth-db-init:
+    networks: [warehouse]
+    depends_on: !override
+      history-mysql: {condition: service_healthy}
+  auth-service:
+    environment:
+      GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-admin}
+      GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:?Set the local administrator password in .env}
+    networks: [warehouse]
+  nacos:
+    networks: [warehouse]
+  data-service:
+    networks: !override [warehouse, features]
+  push-service:
+    networks: [warehouse]
+  api-gateway:
+    networks: !override [warehouse, features]
+
+networks:
+  warehouse:
+  features: !override {}
+
+volumes:
+  mysql-data: !reset null
+  history-mysql:

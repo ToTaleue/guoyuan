@@ -1,0 +1,520 @@
+openapi: 3.1.0
+info:
+  title: 国元多资产市场特征查询
+  version: 1.2.0
+  description: |
+    通过已有网关使用登录令牌。响应 JSON 属性名采用 camelCase。特征键、事件类型及版本号保留原标识。
+    先调用 latest 读取 batchId、assetId、windCode 和 measure。资产 ID 始终使用字符串。
+    带批次的请求只接受任务一当前就绪的 dwd_asset_daily 批次。发生 409 时重新读取 latest。
+    tradeDate 是源业务日期。指定 tradeDate 时按该日精确匹配，缺失返回空数组。不可同时传 before。
+    未指定 tradeDate 时按日期降序分页，用本页最后一天作为下一页 before 值。预热不足和缺数返回 null。
+servers:
+  - url: /api/features/v1
+security:
+  - bearerAuth: []
+paths:
+  /latest:
+    get:
+      operationId: getFeatureLatest
+      summary: 当前行情批次的资产快照
+      description: 只返回当前就绪批次的真实历史回放。Redis 未命中时回源 ClickHouse。
+      parameters:
+        - {$ref: '#/components/parameters/OptionalBatch'}
+      responses:
+        '200':
+          description: 当前行情批次的资产快照
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Snapshot'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /history:
+    get:
+      operationId: getFeatureHistory
+      summary: 单资产日线、指标、状态与解释
+      description: assetId 和 windCode 至少传一个。两者同时传入时必须与 measure 指向同一条字典记录。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - {$ref: '#/components/parameters/Asset'}
+        - {$ref: '#/components/parameters/Code'}
+        - {$ref: '#/components/parameters/Measure'}
+        - {$ref: '#/components/parameters/Date'}
+        - {$ref: '#/components/parameters/Before'}
+        - {$ref: '#/components/parameters/DailyLimit'}
+      responses:
+        '200':
+          description: 单资产日线、指标、状态与解释
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Daily'}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/UnknownAsset'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /importance:
+    get:
+      operationId: getGlobalFeatureImportance
+      summary: 按特征版本统计全局判别贡献
+      description: 每次模型判别按贡献绝对值归一化，先在每个资产内平均，再给每个资产相同权重。未参与某模型的字段按零贡献计。只统计有效的历史判别，空样本返回空数组。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - name: asOf
+          in: query
+          description: 包含本日在内的交易日上限，缺省为整个就绪批次。该日期不代表源数据可用时间。
+          schema: {type: string, format: date}
+      responses:
+        '200':
+          description: 各版本按贡献降序排列，版本内总和为 1
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Importance'}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /groups:
+    get:
+      operationId: getFeatureGroups
+      summary: 跨资产矩阵、利差、风险偏好和流动性
+      description: 矩阵按 equityCodes 的顺序逐行展开。votes=true 时附带各指数的同日参考投票和模型状态。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - {$ref: '#/components/parameters/Votes'}
+        - {$ref: '#/components/parameters/Date'}
+        - {$ref: '#/components/parameters/Before'}
+        - {$ref: '#/components/parameters/DailyLimit'}
+      responses:
+        '200':
+          description: 跨资产矩阵、利差、风险偏好和流动性
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Group'}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /events:
+    get:
+      operationId: getFeatureEvents
+      summary: 技术交叉、异常、状态切换和复合事件
+      description: 省略资产标识及 measure 时覆盖全市场。limit 按有事件的日期计数，同日事件不拆页。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - {$ref: '#/components/parameters/Asset'}
+        - {$ref: '#/components/parameters/Code'}
+        - {$ref: '#/components/parameters/OptionalMeasure'}
+        - {$ref: '#/components/parameters/Date'}
+        - {$ref: '#/components/parameters/Before'}
+        - {$ref: '#/components/parameters/EventLimit'}
+        - name: eventType
+          in: query
+          description: 指定单个事件类型，在按日期分页前筛选
+          schema: {type: string, enum: [macd_bullish, macd_bearish, shock_up, shock_down, regime_switch, shock_then_switch]}
+      responses:
+        '200':
+          description: 技术交叉、异常、状态切换和复合事件
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Event'}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/UnknownAsset'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /catalog:
+    get:
+      operationId: getFeatureCatalog
+      summary: 特征字典及版本
+      description: definition.key 是固定的存储标识，apiField 是接口中的字段名。内部风险因子没有独立 HTTP 字段。
+      responses:
+        '200':
+          description: 特征字典及版本
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Definition'}}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /alerts:
+    get:
+      operationId: getFeatureAlerts
+      summary: 正式高波动预警记录
+      description: 指定 assetId 或 windCode。before 和 limit 只对 history.events 生效，recent 和 overview 是同批次全市场摘要。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - {$ref: '#/components/parameters/Asset'}
+        - {$ref: '#/components/parameters/Code'}
+        - {$ref: '#/components/parameters/Measure'}
+        - {$ref: '#/components/parameters/Before'}
+        - {$ref: '#/components/parameters/AlertLimit'}
+      responses:
+        '200':
+          description: 正式高波动预警记录
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Alerts'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '404': {$ref: '#/components/responses/UnknownAsset'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /research:
+    get:
+      operationId: getFeatureResearch
+      summary: 离线研究汇总
+      description: 本批次未挂载研究结果时返回 available=false。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+      responses:
+        '200':
+          description: 离线研究汇总
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Research'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /health:
+    get:
+      operationId: getFeatureHealth
+      summary: 计算与存储链路状态
+      responses:
+        '200':
+          description: 计算与存储链路状态
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Health'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  parameters:
+    OptionalBatch:
+      name: batchId
+      in: query
+      schema: {$ref: '#/components/schemas/BatchId'}
+    Batch:
+      name: batchId
+      in: query
+      required: true
+      schema: {$ref: '#/components/schemas/BatchId'}
+    Asset:
+      name: assetId
+      in: query
+      schema: {$ref: '#/components/schemas/AssetId'}
+    Code:
+      name: windCode
+      in: query
+      schema: {$ref: '#/components/schemas/WindCode'}
+    Measure:
+      name: measure
+      in: query
+      required: true
+      schema: {$ref: '#/components/schemas/Measure'}
+    OptionalMeasure:
+      name: measure
+      in: query
+      description: 仅在指定资产时使用
+      schema: {$ref: '#/components/schemas/Measure'}
+    Date:
+      name: tradeDate
+      in: query
+      description: 精确查单日，与 before 互斥
+      schema: {type: string, format: date}
+    Before:
+      name: before
+      in: query
+      description: 只返回严格早于该日期的记录
+      schema: {type: string, format: date}
+    Votes:
+      name: votes
+      in: query
+      schema: {type: boolean, default: false}
+    DailyLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 600, default: 120}
+    EventLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+    AlertLimit:
+      name: limit
+      in: query
+      schema: {type: integer, minimum: 1, maximum: 100, default: 10}
+  responses:
+    Invalid: {description: 参数无效、重复、空白、未知或标识不一致}
+    Unauthorized: {description: 缺少有效的登录令牌}
+    UnknownAsset: {description: 资产不在当前就绪字典中}
+    NewBatch: {description: 行情批次已变化，请刷新快照}
+    Unavailable: {description: 依赖服务不可用、映射不一致或就绪批次尚无特征快照}
+  schemas:
+    BatchId:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+      description: 已就绪的行情数据集批次，区别于交付包编号和成交额数据集批次
+    AssetId:
+      type: string
+      pattern: '^[1-9][0-9]{0,19}$'
+      description: dim_asset 主键的十进制字符串。范围为 1 至 18446744073709551615
+    WindCode: {type: string, pattern: '^[A-Za-z0-9._-]{1,48}$', examples: ['000300.SH']}
+    Measure: {type: string, enum: [close, yield]}
+    Scalar: {type: [number, 'null']}
+    Time: {type: [string, 'null'], format: date-time}
+    Identity:
+      type: object
+      required: [batchId, assetId, windCode, measure, tradeDate]
+      properties:
+        batchId: {$ref: '#/components/schemas/BatchId'}
+        assetId: {$ref: '#/components/schemas/AssetId'}
+        windCode: {$ref: '#/components/schemas/WindCode'}
+        measure: {$ref: '#/components/schemas/Measure'}
+        tradeDate: {type: string, format: date}
+        displayName: {type: string}
+    ModelWindow:
+      type: object
+      required: [sourceAvailableAt, availableAt, qualityStatus, sampleCount, featureVersion, modelVersion]
+      properties:
+        sourceAvailableAt:
+          $ref: '#/components/schemas/Time'
+          description: 当前原始观测的可核实可用时间
+        availableAt:
+          $ref: '#/components/schemas/Time'
+          description: 模型窗口全部来源时间的最大值，任一未知则为空
+        sampleCount: {type: integer, minimum: 0, maximum: 20, description: 窗口中的有效单日变动数}
+        qualityStatus: {type: string, enum: [ok, warmup, nonpositive_price]}
+        windowStatus: {type: string, description: 原窗口质量标记，取值同 qualityStatus}
+        featureVersion: {type: string, examples: [guoyuan-daily-v1]}
+        modelVersion: {type: [string, 'null']}
+        stateName: {type: [string, 'null']}
+        sourceFileId: {type: string}
+        sourceLine: {type: integer}
+        simulated: {const: false}
+    Snapshot:
+      type: object
+      required: [batchId, source, assets]
+      properties:
+        batchId: {$ref: '#/components/schemas/BatchId'}
+        source: {type: string, enum: [redis, clickhouse]}
+        assets:
+          type: array
+          items:
+            allOf:
+              - {$ref: '#/components/schemas/Daily'}
+              - type: object
+                required: [observations]
+                properties:
+                  observations: {type: [integer, string]}
+                  lateCount: {type: [integer, string]}
+    Daily:
+      allOf:
+        - {$ref: '#/components/schemas/Identity'}
+        - {$ref: '#/components/schemas/ModelWindow'}
+        - type: object
+          required: [value, unit, changeUnit, indicatorVersion, eventVersion, writtenAt, modelFields, featureContributions]
+          properties:
+            value: {type: [string, number], description: 十进制原值，收益率点位按百分数}
+            unit: {type: string}
+            changeUnit: {type: string, enum: [ratio, bp]}
+            writtenAt: {type: string, format: date-time, description: 本次写库时间，不能作为历史可用时间}
+            indicatorVersion: {type: string}
+            indicatorSamples: {type: [integer, 'null']}
+            state: {type: [integer, 'null']}
+            distance: {$ref: '#/components/schemas/Scalar'}
+            separation: {$ref: '#/components/schemas/Scalar'}
+            distanceMarginSq: {$ref: '#/components/schemas/Scalar'}
+            runnerUpName: {type: [string, 'null']}
+            modelTrainEnd: {type: [string, 'null'], format: date}
+            modelFeatures: {type: array, items: {type: string}, description: 模型原始特征标识}
+            modelFields: {type: array, items: {type: string}, description: 与贡献值同序的 HTTP 字段名}
+            featureContributions: {type: array, items: {type: number}}
+            eventVersion: {type: string}
+            eventRuleId: {type: string}
+            eventId: {type: [string, 'null']}
+            eventTypes: {type: array, items: {type: string}}
+            macdCross: {type: [integer, 'null'], enum: [-1, 0, 1, null], description: 死叉、无交叉、金叉、未就绪}
+            return1d: {$ref: '#/components/schemas/Scalar'}
+            yieldChange1dBp: {$ref: '#/components/schemas/Scalar'}
+            volatility20: {$ref: '#/components/schemas/Scalar'}
+            momentum20: {$ref: '#/components/schemas/Scalar'}
+            drawdown20: {$ref: '#/components/schemas/Scalar'}
+            reversal5: {$ref: '#/components/schemas/Scalar'}
+            ma20: {$ref: '#/components/schemas/Scalar'}
+            trend20: {$ref: '#/components/schemas/Scalar'}
+            upper20: {$ref: '#/components/schemas/Scalar'}
+            lower20: {$ref: '#/components/schemas/Scalar'}
+            breakout: {$ref: '#/components/schemas/Scalar'}
+            ema12: {$ref: '#/components/schemas/Scalar'}
+            ema26: {$ref: '#/components/schemas/Scalar'}
+            ema50: {$ref: '#/components/schemas/Scalar'}
+            macdDif: {$ref: '#/components/schemas/Scalar'}
+            macdDea: {$ref: '#/components/schemas/Scalar'}
+            macdHist2x: {$ref: '#/components/schemas/Scalar'}
+            rsi14: {$ref: '#/components/schemas/Scalar'}
+            bollingerLower20: {$ref: '#/components/schemas/Scalar'}
+            bollingerMid20: {$ref: '#/components/schemas/Scalar'}
+            bollingerUpper20: {$ref: '#/components/schemas/Scalar'}
+            downsideVolatility20: {$ref: '#/components/schemas/Scalar'}
+            volatilityPercentile252: {$ref: '#/components/schemas/Scalar'}
+            anomalyZ20: {$ref: '#/components/schemas/Scalar'}
+    Group:
+      type: object
+      required: [batchId, tradeDate, groupVersion, equityCodes, equityAssetIds, aligned, sampleCount, matrixQualityStatus, availableAt]
+      properties:
+        batchId: {$ref: '#/components/schemas/BatchId'}
+        tradeDate: {type: string, format: date}
+        groupVersion: {type: string}
+        equityCodes: {type: array, items: {$ref: '#/components/schemas/WindCode'}}
+        equityAssetIds: {type: array, items: {$ref: '#/components/schemas/AssetId'}}
+        aligned: {type: boolean}
+        sampleCount: {type: integer, minimum: 0, maximum: 60}
+        matrixQualityStatus: {type: string, enum: [ok, warmup, unaligned]}
+        availableAt: {$ref: '#/components/schemas/Time'}
+        writtenAt: {type: string, format: date-time}
+        covariance60: {type: array, items: {$ref: '#/components/schemas/Scalar'}}
+        correlation60: {type: array, items: {$ref: '#/components/schemas/Scalar'}}
+        meanCorrelation60: {$ref: '#/components/schemas/Scalar'}
+        riskAppetite20: {$ref: '#/components/schemas/Scalar'}
+        spread10y1yBp: {$ref: '#/components/schemas/Scalar'}
+        spread5y1yBp: {$ref: '#/components/schemas/Scalar'}
+        spread30y10yBp: {$ref: '#/components/schemas/Scalar'}
+        turnoverBatchId: {type: [string, 'null']}
+        turnoverTrillion: {$ref: '#/components/schemas/Scalar'}
+        liquiditySamples: {type: [integer, 'null']}
+        liquidity20: {$ref: '#/components/schemas/Scalar'}
+        equityVotes:
+          type: object
+          required: [members, referenceLabel, modelLabel]
+          properties:
+            referenceLabel: {type: [string, 'null']}
+            modelLabel: {type: [string, 'null']}
+            members:
+              type: array
+              items:
+                type: object
+                required: [assetId, windCode, measure, availableAt, sampleCount, qualityStatus, referenceVote, state]
+                properties:
+                  assetId: {$ref: '#/components/schemas/AssetId'}
+                  windCode: {$ref: '#/components/schemas/WindCode'}
+                  measure: {const: close}
+                  referenceVote: {type: [integer, 'null']}
+                  state: {type: [integer, 'null']}
+                  sampleCount: {type: [integer, 'null']}
+                  qualityStatus: {type: [string, 'null']}
+                  availableAt: {$ref: '#/components/schemas/Time'}
+    Event:
+      allOf:
+        - {$ref: '#/components/schemas/Identity'}
+        - {$ref: '#/components/schemas/ModelWindow'}
+        - type: object
+          required: [eventId, eventVersion, eventTypes, eventRuleId]
+          properties:
+            eventId: {type: string}
+            eventVersion: {type: string}
+            eventRuleId: {type: string}
+            eventTypes:
+              type: array
+              minItems: 1
+              items: {type: string, enum: [macd_bullish, macd_bearish, shock_up, shock_down, regime_switch, shock_then_switch]}
+            indicatorVersion: {type: string}
+            anomalyZ20: {$ref: '#/components/schemas/Scalar'}
+            macdDif: {$ref: '#/components/schemas/Scalar'}
+            macdDea: {$ref: '#/components/schemas/Scalar'}
+            switchStart: {type: [string, 'null'], format: date}
+            cepStart: {type: [string, 'null'], format: date}
+            cepVerified: {type: [boolean, 'null'], description: 复合事件与原生 Flink CEP 证据是否一致，其他事件为空}
+            cepGap: {type: [integer, 'null'], minimum: 1, maximum: 60, description: 原生匹配间隔的有效观测数}
+            previousStateName: {type: [string, 'null']}
+    Importance:
+      type: object
+      additionalProperties: false
+      required: [batchId, featureVersion, firstTradeDate, lastTradeDate, assetCount, modelCount, sampleCount, featureKey, importanceShare]
+      properties:
+        batchId: {$ref: '#/components/schemas/BatchId'}
+        featureVersion: {type: string}
+        firstTradeDate: {type: string, format: date}
+        lastTradeDate: {type: string, format: date}
+        assetCount: {type: integer, minimum: 1}
+        modelCount: {type: integer, minimum: 1}
+        sampleCount: {type: integer, minimum: 1}
+        featureKey: {type: string, description: 特征定义中的原始标识}
+        importanceShare: {type: number, minimum: 0, maximum: 1}
+    Definition:
+      type: object
+      required: [versionId, apiField, definition, checksum, listed]
+      properties:
+        versionId: {type: string}
+        apiField: {type: [string, 'null']}
+        checksum: {type: string}
+        listed: {type: boolean}
+        listingRevision: {type: integer, minimum: 0, description: 当前定义的上下架修订号，重复操作不计数}
+        listingChangedAt: {type: [string, 'null'], format: date-time, description: 最近上下架时间，未发生变更时为空}
+        definition:
+          type: object
+          required: [key, label, family, unit, scope, warmup, formula]
+          properties:
+            key: {type: string}
+            label: {type: string}
+            family: {type: string}
+            scope: {type: string}
+            unit: {type: string}
+            warmup: {type: integer}
+            formula: {type: string}
+    Alerts:
+      type: object
+      required: [status, channel, history]
+      properties:
+        status:
+          type: object
+          properties:
+            ruleVersion: {type: [string, 'null']}
+            consuming: {type: boolean}
+            publishing: {type: boolean}
+            totals: {type: object}
+        history:
+          type: object
+          required: [latest, events, recent, overview]
+          properties:
+            latest: {type: array, items: {$ref: '#/components/schemas/Alert'}}
+            events: {type: array, items: {$ref: '#/components/schemas/Alert'}}
+            recent: {type: array, items: {$ref: '#/components/schemas/Alert'}}
+            overview: {type: array, items: {$ref: '#/components/schemas/Identity'}}
+        channel: {type: object}
+    Alert:
+      allOf:
+        - {$ref: '#/components/schemas/Identity'}
+        - type: object
+          properties:
+            ruleVersion: {type: string}
+            score: {type: number}
+            modelVersion: {type: string}
+            featureVersion: {type: string}
+            availableAt: {$ref: '#/components/schemas/Time'}
+            eventId: {type: [string, 'null']}
+            crossing: {type: boolean}
+            newShock: {type: boolean}
+    Research:
+      type: object
+      required: [available]
+      properties:
+        available: {type: boolean}
+        batchId: {$ref: '#/components/schemas/BatchId'}
+        version: {type: string}
+        checksum: {type: string}
+        allocation: {type: object}
+        alerts: {type: object}
+    Health:
+      type: object
+      required: [kafka, flink, clickhouse, redis, refreshedAt]
+      properties:
+        kafka: {type: object}
+        flink: {type: object}
+        clickhouse: {type: boolean}
+        redis: {type: boolean}
+        refreshedAt: {$ref: '#/components/schemas/Time'}
