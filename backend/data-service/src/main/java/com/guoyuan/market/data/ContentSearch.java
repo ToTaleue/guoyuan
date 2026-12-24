@@ -26,6 +26,7 @@ class ContentSearch {
     private static final String ALIAS = "guoyuan-content";
     private static final String PERSISTENCE = "2m";
     private static final int RESULT_WINDOW = 10_000;
+    private static final String SEARCH_TIMEOUT = "5s";
     private static final char OPEN_MARK = '\uE000';
     private static final char CLOSE_MARK = '\uE001';
     private static final List<String> FIELDS = List.of("title", "summary", "body", "ocr_text");
@@ -35,7 +36,7 @@ class ContentSearch {
     ContentSearch(JdbcClient mysql, @Value("${guoyuan.content-search.url}") String url) {
         this.mysql = mysql;
         var requests = new JdkClientHttpRequestFactory(HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build());
-        requests.setReadTimeout(Duration.ofSeconds(2));
+        requests.setReadTimeout(Duration.ofSeconds(8));
         this.elastic = RestClient.builder().baseUrl(url).requestFactory(requests).build();
     }
 
@@ -208,7 +209,7 @@ class ContentSearch {
         request.put("pit", snapshot(pit));
         request.put("sort", order);
         request.put("size", size);
-        request.put("timeout", "900ms");
+        request.put("timeout", SEARCH_TIMEOUT);
         request.put("track_total_hits", trackTotal);
         request.put("_source", List.of("detail_revision"));
         if (values != null) request.put("search_after", values);

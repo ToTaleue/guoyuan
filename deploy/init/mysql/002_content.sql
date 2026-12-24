@@ -28,6 +28,7 @@ CREATE TABLE IF NOT EXISTS dwd_content_item (
     context_status VARCHAR(24),
     extraction_version CHAR(64) CHARACTER SET ascii,
     UNIQUE KEY item_identity (source_type, source_record_key),
+    KEY content_date_id (content_date, content_id),
     KEY publisher_date (publisher_id, content_date, content_id),
     KEY author_date (author_id, content_date, content_id),
     FOREIGN KEY (source_file_id) REFERENCES source_file(source_file_id),
