@@ -21,7 +21,7 @@ import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from ingest.warehouse import Warehouse
-from modeling.regime.inputs import artifact_path, turnover_observations
+from modeling.regime.inputs import TURNOVER, artifact_path, turnover_observations
 
 
 def check(value, why):
@@ -100,7 +100,6 @@ def prepare(args, target):
     expected = None
     warehouse = None
     turnover = {}
-    turnover_count = 0
     if args.warehouse:
         warehouse = Warehouse(args.warehouse)
         table, catalog = warehouse.market()
@@ -197,6 +196,7 @@ def prepare(args, target):
                     check(code in models, f"{code} missing model")
                     versions[code] = export_model(models[code], code, measure, unit, target / "models")
                 message = {
+                    "kind": "asset",
                     "wind_code": code,
                     "display_name": display_name,
                     "measure": measure,
@@ -210,36 +210,46 @@ def prepare(args, target):
                     "revision": 0,
                     "model_version": versions.get(code),
                 }
-                # Carry the independent raw fact once on the first envelope of its day.
-                # It belongs to the batch, never to the carrier asset or its model.
-                if day in turnover:
-                    amount, source = turnover.pop(day)
-                    message["turnover"] = {
-                        "trillion": format(amount if amount else Decimal(0), "f"),
-                        "batch_id": warehouse.datasets["dwd_indicator_value"]["batch_id"],
-                        "source_file_id": digest(source["source_file_id"]),
-                        "source_row": int(source["source_row"]),
-                        "source_column": source["source_column"],
-                        "source_sheet": source["source_sheet"],
-                    }
-                    turnover_count += 1
                 out.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
     if args.batch_dir:
         check(
             all(counts.get(k, 0) == item["accepted_rows"] for k, item in catalog.items()),
             "Manifest row counts differ",
         )
+    indicator_path = target / "indicators.ndjson"
+    with indicator_path.open("w", encoding="utf8", newline="\n") as out:
+        for day, (amount, source) in sorted(turnover.items()):
+            timestamp = source.get("available_at")
+            if timestamp is not None:
+                check(timestamp.utcoffset() is not None, "Indicator available_at must include a time zone")
+                timestamp = timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+            message = {
+                "kind": "market_indicator",
+                "indicator_code": TURNOVER,
+                "observation_date": day.isoformat(),
+                "value": format(amount, "f"),
+                "unit": "万亿元",
+                "batch_id": warehouse.datasets["dwd_indicator_value"]["batch_id"] if warehouse else None,
+                "source_file_id": digest(source["source_file_id"]),
+                "source_row": int(source["source_row"]),
+                "source_column": source["source_column"],
+                "source_sheet": source["source_sheet"],
+                "available_at": timestamp,
+            }
+            out.write(json.dumps(message, ensure_ascii=False, separators=(",", ":")) + "\n")
+
     summary = {
         "batch_id": expected,
         "assets": len(counts),
         "rows": sum(counts.values()),
         "models": len(versions),
         "sha256": sha(target / "observations.ndjson"),
+        "indicator_rows": len(turnover),
+        "indicators_sha256": sha(indicator_path),
     }
     if warehouse is not None:
         summary["package_id"] = warehouse.package_id
-        summary["turnover_rows"] = turnover_count
-        summary["turnover_outside_market_dates"] = len(turnover)
+        summary["turnover_rows"] = len(turnover)
     (target / "input.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
     return summary
 

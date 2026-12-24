@@ -57,6 +57,24 @@ class DailyJobTest {
     }
 
     @Test
+    void marketIndicatorIsIndependentFromAssetIdentity() throws Exception {
+        var indicator = new Observation();
+        indicator.kind = "market_indicator";
+        indicator.indicator_code = "commodity_futures_turnover";
+        indicator.observation_date = "2026-10-09";
+        indicator.value = "2.626090805505";
+        indicator.unit = "万亿元";
+        indicator.batch_id = "a".repeat(64);
+        indicator.source_file_id = "b".repeat(64);
+        indicator.source_row = 108;
+        var decoded = decode(indicator);
+        assertFalse(decoded.isAsset());
+        assertEquals("2026-10-09", decoded.day());
+        assertEquals("a".repeat(64) + "/indicator/commodity_futures_turnover", decoded.key());
+        assertEquals(LocalDate.of(2026, 10, 9), Replay.boundary(decoded));
+    }
+
+    @Test
     void warmupAndSimpleReturns() throws Exception {
         var history = prices();
         var first = DailyFeatures.compute(history.subList(0, 1));

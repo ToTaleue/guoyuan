@@ -112,8 +112,13 @@ def aligned(stream, table):
 def inputs(temp):
     info = json.loads((FEED / "input.json").read_text())
     obs = FEED / "observations.ndjson"
+    indicators = FEED / "indicators.ndjson"
     require(info["sha256"] == file_hash(obs), "Snapshot corrupted")
     require(re.fullmatch(SHA, info["batch_id"]), "Invalid batch")
+    indicator_rows = int(info.get("indicator_rows", 0))
+    if indicator_rows:
+        require(indicators.is_file(), "Missing market indicator feed")
+        require(info["indicators_sha256"] == file_hash(indicators), "Market indicator snapshot corrupted")
     dws = DAILY / "dws_asset_daily.parquet"
     manifest = json.loads((DAILY / "manifest.json").read_text())
     require(file_hash(dws) == manifest["files"][dws.name]["sha256"], "DWS checksum mismatch")
@@ -135,6 +140,8 @@ def inputs(temp):
         "DWS snapshot mismatch",
     )
     files = {"feed/input.json": FEED / "input.json", "feed/observations.ndjson": obs}
+    if indicator_rows:
+        files["feed/indicators.ndjson"] = indicators
     versions, sources, codes = {}, set(), {}
     with obs.open(encoding="utf8") as stream:
         for row in aligned(stream, original):
@@ -144,6 +151,27 @@ def inputs(temp):
             require(codes.setdefault(key[0], (key, v)) == (key, v), "Changed series identity or model")
             if v:
                 require(versions.setdefault(v, key) == key, "Reused model across assets")
+    if indicator_rows:
+        previous = None
+        count = 0
+        with indicators.open(encoding="utf8") as stream:
+            for line in stream:
+                row = json.loads(line)
+                require(
+                    row.get("kind") == "market_indicator"
+                    and row.get("indicator_code") == "commodity_futures_turnover"
+                    and re.fullmatch(SHA, row["batch_id"])
+                    and re.fullmatch(SHA, row["source_file_id"])
+                    and row["unit"] == "万亿元"
+                    and isinstance(row["source_row"], int)
+                    and row["source_row"] >= 2,
+                    "Invalid market indicator feed",
+                )
+                day = row["observation_date"]
+                require(previous is None or day > previous, "Unsorted or duplicate market indicator")
+                previous = day
+                count += 1
+        require(count == indicator_rows, "Market indicator count mismatch")
     require(len(versions) == info["models"] and len(codes) == info["assets"], "Invalid snapshot summary")
     for v, key in sorted(versions.items()):
         require(re.fullmatch(SHA, v), "Bad model ID")
@@ -223,9 +251,11 @@ def load(s3, version):
 def verify(s3, doc, target=None):
     known = set(objects(s3))
     names = doc["files"]
-    allowed = rf"(?:feed/(?:input\.json|observations\.ndjson|models/{SHA}\.json)|rules/rule\.(?:json|sha256))"
+    allowed = rf"(?:feed/(?:input\.json|observations\.ndjson|indicators\.ndjson|models/{SHA}\.json)|rules/rule\.(?:json|sha256))"
     multipart = 0
     require("feed/input.json" in names and "feed/observations.ndjson" in names, "Missing feed")
+    if int(doc["input"].get("indicator_rows", 0)):
+        require("feed/indicators.ndjson" in names, "Missing market indicator feed")
     for name, entry in names.items():
         sha = entry["sha256"]
         require(re.fullmatch(SHA, sha) and "blobs/" + sha in known, "Missing object")
