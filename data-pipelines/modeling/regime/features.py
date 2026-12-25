@@ -8,6 +8,8 @@ import numpy as np
 from . import inputs
 
 VERSION = "guoyuan-daily-v1"
+EQUITY_VERSION = "guoyuan-equity-inputs-v1"
+EQUITY_WARMUP = 25  # The first usable DIF needs 26 closes.
 TURNOVER = inputs.TURNOVER
 EQUITIES = ("000300.SH", "000905.SH", "000852.SH", "399006.SZ")
 BONDS = ("S0059744", "S0059747", "S0059749", "S0059752")
@@ -115,6 +117,39 @@ def ema(values, period):
         for i in range(period, len(values)):
             result[i] = result[i - 1] + (values[i] - result[i - 1]) * (2 / (period + 1))
     return result
+
+
+def equity_inputs(rows):
+    """Rebuild model inputs from the full ordered price history, including all warm-up days."""
+    values = np.array([float(r["value"]) for r in rows])
+    dif = ema(values, 12) - ema(values, 26)
+    gain = loss = 0.0
+    changes = deque(maxlen=20)
+    for i, row in enumerate(rows):
+        if i:
+            delta = values[i] - values[i - 1]
+            up, down = max(delta, 0), max(-delta, 0)
+            if i <= 14:
+                gain += up
+                loss += down
+                if i == 14:
+                    gain /= 14
+                    loss /= 14
+            else:
+                gain = (13 * gain + up) / 14
+                loss = (13 * loss + down) / 14
+            changes.append(row["return_1d"])
+        if i >= 14:
+            row["rsi_14"] = 100 * (gain / (gain + loss)) if gain + loss else 50.0
+        if row["window_status"] != "ok":
+            continue
+        inputs.check(len(changes) == 20 and None not in changes, "Incomplete equity history")
+        sigma = max(row["volatility_20"], 0.0001)
+        downside = math.sqrt(sum(x * x for x in changes if x < 0) / 20)
+        row["momentum_scaled_20"] = row["momentum_20"] / sigma
+        row["downside_ratio_20"] = downside / sigma
+        if i >= EQUITY_WARMUP:
+            row["macd_scaled_dif"] = dif[i] / values[i] / sigma
 
 
 def equity_observations(rows):

@@ -10,7 +10,7 @@ type Score = { eligible: number; outcomes: number; signals: number; hits: number
 type Report = { available: false } | {
   available: true; version: string; checksum: string
   allocation: { results: Record<string, Record<string, Record<string, Performance>>> }
-  alerts: { selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
+  alerts: { scoreDesign?: string; selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
     test: { first: string; lastEligible: string; balanced: Score; proposed: Score; legacy: Score
       monthBlockBootstrap: { delta95: { precision: number[]; recall: number[]; f1: number[] } } | null } }
 }
@@ -59,7 +59,8 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
       <strong>高波动预警回测</strong>
       <small>{test.first} 至 {test.lastEligible} · 仅测试期</small>
     </div>
-    <p className="fh-note">可评估 {test.balanced.eligible.toLocaleString()} 个资产日，其中 {test.balanced.outcomes.toLocaleString()} 个未来 5 期波动率超过训练期阈值。</p>
+    <p className="fh-note">可评估 {test.balanced.eligible.toLocaleString()} 个资产日，其中 {test.balanced.outcomes.toLocaleString()} 个未来 5 期波动率超过训练期阈值。
+      {data.alerts.scoreDesign === 'excess-v1' && '增强评分还会计算 7 个波动与冲击指标超出该资产训练期阈值的幅度。'}</p>
     <div className="fh-results fh-backtest">
       <div><b>规则</b><b>提醒</b><b>命中</b><b>误报</b><b>精确率</b><b>召回率</b><b>F1</b></div>
       {profiles.map(([key, label]) => {

@@ -74,6 +74,8 @@ services:
       dockerfile: deploy/hub/prepare.Dockerfile
     pull_policy: never
     network_mode: none
+    environment:
+      GUOYUAN_SIGNAL_PROFILE: ${GUOYUAN_SIGNAL_PROFILE:-classic}
     volumes:
       - type: bind
         source: ${GUOYUAN_PACKAGE_DIR:-./cleaned-data/warehouse}

@@ -72,6 +72,24 @@ class FeatureApiTest {
         assertFalse(view.has("wind_code"));
     }
 
+    @Test void modelFieldsReconstructEquityInputsAndKeepRawValues() {
+        var raw = json.readTree("""
+            {"wind_code":"A.SH","measure":"close","value":"120.0","volatility_20":0.01,
+             "momentum_20":-0.04,"downside_volatility_20":0.005,"macd_dif":-1.2,"rsi_14":40,
+             "model_features":["momentum_scaled_20","volatility_20","rsi_14","downside_ratio_20","macd_scaled_dif"]}
+            """);
+        var view = FeaturePayload.convert(raw, market);
+        assertEquals(-4., view.get("momentumScaled20").asDouble());
+        assertEquals(0.5, view.get("downsideRatio20").asDouble());
+        assertEquals(-1., view.get("macdScaledDif").asDouble(), 1e-12);
+        assertEquals(-1.2, view.get("macdDif").asDouble());
+        for (var field : view.get("modelFields")) assertTrue(view.get(field.asString()).isNumber());
+        var floor = json.readTree(raw.toString().replace("0.01", "0.0"));
+        assertEquals(-400., FeaturePayload.convert(floor, market).get("momentumScaled20").asDouble());
+        var missing = json.readTree(raw.toString().replace("macd_dif", "no_dif"));
+        assertThrows(IllegalStateException.class, () -> FeaturePayload.convert(missing, market));
+    }
+
     @Test void retainKnownAvailabilityWithoutReinterpretingTheBusinessDate() {
         var view = FeaturePayload.convert(json.readTree("""
             {"wind_code":"B.SH","measure":"yield","trade_date":"2026-04-24","unit":"percent",

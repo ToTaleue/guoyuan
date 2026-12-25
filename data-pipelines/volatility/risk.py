@@ -10,6 +10,10 @@ import pyarrow.parquet as pq
 from numpy.lib.stride_tricks import sliding_window_view
 
 FEATURES = ("vol20", "vol10", "vol5", "rms3", "abs1", "mad5", "mad20", "down1", "down5", "yield")
+# The wire format stays at ten factors. Extra coefficients apply to the first
+# seven (unsigned) magnitudes, in their existing order, after the intercept and base terms.
+EXCESS = FEATURES[:7]
+DESIGNS = {"base": 1 + len(FEATURES), "excess-v1": 1 + len(FEATURES) + len(EXCESS)}
 START = np.datetime64("2010-01-01")
 TRAIN = np.datetime64("2023-12-31")
 VALID = np.datetime64("2024-12-31")
@@ -122,13 +126,19 @@ def load(path: Path, through=VALID):
     return series
 
 
-def design(x):
+def design(x, design_name="base"):
+    require(design_name in DESIGNS, "Unknown risk design")
     features = np.log1p(np.minimum(x, 10.0))
     features[:, -1] = x[:, -1]
-    return np.column_stack((np.ones(len(x)), features))
+    columns = [np.ones(len(x)), features]
+    if design_name == "excess-v1":
+        # One unit is the asset's training-only P95 of 20-day volatility.
+        # Above it the fitted response can change slope, including in the tail.
+        columns.append(np.log1p(np.maximum(x[:, : len(EXCESS)] - 1.0, 0.0)))
+    return np.column_stack(columns)
 
 
-def logistic(series, end, *, l2=10.0, lookback_years=None):
+def logistic(series, end, *, l2=10.0, lookback_years=None, design_name="base"):
     """Pooled ridge logistic fit. Never use targets whose fifth observation is after end."""
     require(np.isfinite(l2) and l2 > 0, "Positive finite regularization required")
     start = START
@@ -143,7 +153,7 @@ def logistic(series, end, *, l2=10.0, lookback_years=None):
         if high is None:
             continue
         mask = s.eligible(start, end)
-        xs.append(design(s.normalized(high)[mask]))
+        xs.append(design(s.normalized(high)[mask], design_name))
         ys.append(s.future[mask] > high)
     require(ys and sum(len(y) for y in ys) >= 200, "Insufficient history")
     x, y = np.vstack(xs), np.concatenate(ys).astype(float)
@@ -165,8 +175,8 @@ def sigmoid(x):
     return 1.0 / (1.0 + np.exp(-np.clip(x, -40, 40)))
 
 
-def scores(x, weights):
-    pooled = sigmoid(design(x) @ weights)
+def scores(x, weights, *, design_name="base"):
+    pooled = sigmoid(design(x, design_name) @ weights)
     result = {
         "legacy": x[:, 0],
         "fast": x[:, 2],
@@ -179,9 +189,26 @@ def scores(x, weights):
     return result
 
 
-def signals(s, high, weights, first, last):
+def score_metrics(truth, score):
+    """Threshold-free evaluation. Group equal scores before computing average precision."""
+    y, p = np.asarray(truth, dtype=bool), np.asarray(score, dtype=float)
+    require(y.shape == p.shape and y.ndim == 1 and np.isfinite(p).all(), "Invalid score pairs")
+    ap = None
+    if y.any():
+        order = np.argsort(-p)
+        end = np.flatnonzero(np.r_[np.diff(p[order]) != 0, True])
+        hits = np.cumsum(y[order])[end]
+        ap = float(np.sum(np.diff(np.r_[0, hits]) * hits / (end + 1)) / y.sum())
+    return {
+        "eligible": len(y),
+        "average_precision": ap,
+        "brier": float(np.mean((p - y) ** 2)) if len(y) else None,
+    }
+
+
+def signals(s, high, weights, first, last, *, design_name="base"):
     active = s.ok & (s.days >= first) & (s.days <= last)
-    estimates = scores(s.normalized(high), weights)
+    estimates = scores(s.normalized(high), weights, design_name=design_name)
     result = {}
     for name, score in estimates.items():
         prior = np.r_[np.nan, np.where(s.ok, score, np.nan)[:-1]]

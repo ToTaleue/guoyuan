@@ -33,6 +33,45 @@ class PolicyTest {
         return Policy.load(json,profile,true,Path.of("."));
     }
 
+    private Policy frozen(Path root, String design, double[] weights) throws Exception {
+        var rule = json.createObjectNode().put("version", Policy.VERSION).put("train_end", "2023-12-31")
+                .put("validation_end", "2024-12-31").put("watch", .24);
+        if (design != null) rule.put("design", design);
+        rule.set("features", json.valueToTree(Policy.FIELDS));
+        rule.set("coefficients", json.valueToTree(weights));
+        rule.putObject("profiles").putObject("balanced").put("gate", 1.5).put("cutoff", .5);
+        byte[] bytes = json.writeValueAsBytes(rule);
+        Files.write(root.resolve("rule.json"), bytes);
+        Files.writeString(root.resolve("rule.sha256"), Policy.sha(bytes));
+        return Policy.load(json, "balanced", false, root);
+    }
+
+    @Test
+    void excessDesignKeepsBaseTermsAndAddsUncappedMagnitudesInOrder(@TempDir Path root) throws Exception {
+        double[] base = {-2, .4, 0, 0, 0, 0, 0, 0, 0, 0, .2};
+        double[] x = {20, .25, 1, 1.5, 2, 3, 4, 0, 0, 1};
+        var legacy = frozen(root, null, base);
+        double z = -2 + .4 * Math.log(11) + .2;
+        assertEquals(1 / (1 + Math.exp(-z)), legacy.score(x), 1e-14);
+        assertEquals(legacy.score(x), frozen(root, "base", base).score(x));
+        double[] weights = java.util.Arrays.copyOf(base, 18);
+        for (int i = 0; i < 7; i++) weights[11+i] = .1 * (i+1);
+        var enhanced = frozen(root, "excess-v1", weights);
+        z += .1 * Math.log(20) + .4 * Math.log(1.5) + .5 * Math.log(2)
+                + .6 * Math.log(3) + .7 * Math.log(4);
+        assertEquals(1 / (1 + Math.exp(-z)), enhanced.score(x), 1e-14);
+        assertNotEquals(legacy.version(), enhanced.version());
+        assertThrows(IllegalArgumentException.class, () -> enhanced.score(new double[17]));
+    }
+
+    @Test
+    void rejectUnknownDesignAndMismatchedCoefficients(@TempDir Path root) {
+        assertThrows(IllegalArgumentException.class, () -> frozen(root, "unknown", new double[11]));
+        assertThrows(IllegalArgumentException.class, () -> frozen(root, "excess-v1", new double[11]));
+        assertThrows(IllegalArgumentException.class, () -> frozen(root, "base", new double[18]));
+        assertThrows(IllegalArgumentException.class, () -> frozen(root, null, new double[18]));
+    }
+
     @Test
     void baselineAndNewShockBecomeOneStableEvent() throws Exception {
         var rule = example("balanced");

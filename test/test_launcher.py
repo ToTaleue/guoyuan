@@ -15,6 +15,23 @@ from deploy.hub.create_env import NAMES, create
 
 
 class LauncherTest(unittest.TestCase):
+    def test_cached_signals_cannot_silently_change_profile(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            daily = path / "daily"
+            daily.mkdir()
+            (daily / "models.json").write_text('{"000300.SH":{}}', encoding="utf8")
+            with self.assertRaisesRegex(SystemExit, "Equity models differ"):
+                start.prepare(path, "example", path, signal_profile="enhanced")
+            (daily / "report.json").write_text('{"package_id":"example"}', encoding="utf8")
+            (daily / "manifest.json").write_text('{"files":{}}', encoding="utf8")
+            rule = path / "rule"
+            rule.mkdir()
+            (rule / "rule.json").write_text('{"design":"excess-v1"}', encoding="utf8")
+            (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
+            with self.assertRaisesRegex(SystemExit, "Risk rule differs"):
+                start.prepare(path, "example", path)
+
     def test_locked_models_require_intact_files_and_the_same_package(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)

@@ -48,14 +48,25 @@ def frozen_models(reference, package):
     return reference / "models.json"
 
 
-def prepare(warehouse, package, folder, frozen_daily=None):
+def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="classic"):
+    from modeling.regime.features import EQUITIES, EQUITY_VERSION
+
     daily, rule, replay = (folder / name for name in ("daily", "rule", "replay"))
+    require(signal_profile in ("classic", "enhanced"), "Unknown signal profile")
+    enhanced = signal_profile == "enhanced"
+    design = "excess-v1" if enhanced else "base"
     pinned = frozen_models(frozen_daily, package) if frozen_daily is not None else None
     if not daily.exists():
-        options = ["--models", pinned] if pinned else []
+        options = ["--models", pinned] if pinned else (["--equity-signals"] if enhanced else [])
         compute("modeling/build.py", "--warehouse", warehouse, "--output", daily, *options)
+    models = load(daily / "models.json")
+    require(
+        {code for code, m in models.items() if m.get("input_version")} == (set(EQUITIES) if enhanced else set())
+        and all(m.get("input_version") in (None, EQUITY_VERSION) for m in models.values()),
+        "Equity models differ from --signal-profile. Choose matching models and a new --name.",
+    )
     if pinned:
-        require(load(daily / "models.json") == load(pinned), "Frozen models differ. Choose a new --name.")
+        require(models == load(pinned), "Frozen models differ. Choose a new --name.")
     require(load(daily / "report.json")["package_id"] == package, "Different warehouse. Choose a new --name.")
     manifest = load(daily / "manifest.json")
     for name, item in manifest["files"].items():
@@ -64,9 +75,12 @@ def prepare(warehouse, package, folder, frozen_daily=None):
         )
     if not rule.exists():
         compute(
-            "volatility/run.py", "freeze", "--daily-file", daily / "dws_asset_daily.parquet", "--output", rule
+            "volatility/run.py", "freeze", "--daily-file", daily / "dws_asset_daily.parquet",
+            "--output", rule, "--design", design,
         )
     require(digest(rule / "rule.json") == (rule / "rule.sha256").read_text().strip(), "Damaged risk rule")
+    require(load(rule / "rule.json").get("design", "base") == design,
+            "Risk rule differs from --signal-profile. Choose a new --name.")
     study = folder / "research"
     if not study.exists():
         compute("research/run.py", "--daily-dir", daily, "--rule-dir", rule, "--output", study)
@@ -100,7 +114,7 @@ def prepare(warehouse, package, folder, frozen_daily=None):
     )
     require(summary["sha256"] == digest(replay / "observations.ndjson"), "Damaged replay")
     require(summary["indicators_sha256"] == digest(replay / "indicators.ndjson"), "Damaged indicator replay")
-    for model in load(daily / "models.json").values():
+    for model in models.values():
         version = model["model_version"]
         require(
             re.fullmatch("[0-9a-f]{64}", version)
@@ -210,6 +224,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--warehouse", type=Path, default=ROOT / "cleaned-data" / "warehouse")
     parser.add_argument("--frozen-daily", type=Path, help="Reuse verified models from the same package")
+    parser.add_argument("--signal-profile", choices=("classic", "enhanced"),
+                        default=os.getenv("GUOYUAN_SIGNAL_PROFILE", "classic"),
+                        help="Select the four-index regime inputs and volatility scoring design")
     parser.add_argument("--name", default="guoyuan-hub")
     parser.add_argument("--frontend-port", type=int, default=18000)
     parser.add_argument("--gateway-port", type=int, default=18080)
@@ -271,7 +288,7 @@ def main():
         )
     folder.mkdir(parents=True, exist_ok=True)
     reference = args.frozen_daily.resolve() if args.frozen_daily else None
-    expected, states = prepare(warehouse, package, folder, reference)
+    expected, states = prepare(warehouse, package, folder, reference, args.signal_profile)
     if args.prepare_only:
         print(f"已准备 {expected['assets']} 个资产、{expected['rows']} 条日线。")
         return

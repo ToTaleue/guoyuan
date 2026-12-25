@@ -361,6 +361,9 @@ components:
             bollingerMid20: {$ref: '#/components/schemas/Scalar'}
             bollingerUpper20: {$ref: '#/components/schemas/Scalar'}
             downsideVolatility20: {$ref: '#/components/schemas/Scalar'}
+            momentumScaled20: {$ref: '#/components/schemas/Scalar'}
+            downsideRatio20: {$ref: '#/components/schemas/Scalar'}
+            macdScaledDif: {$ref: '#/components/schemas/Scalar'}
             volatilityPercentile252: {$ref: '#/components/schemas/Scalar'}
             anomalyZ20: {$ref: '#/components/schemas/Scalar'}
     Group:

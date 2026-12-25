@@ -214,6 +214,34 @@ class DailyJobTest {
     }
 
     @Test
+    void equityModelUsesScaledInputsWithFloorAndReportsContributions(@TempDir Path folder) throws Exception {
+        String text = """
+            {"algorithm":"daily-pca-kmeans-v1","feature_version":"guoyuan-daily-v1","wind_code":"EXAMPLE.1",
+             "input_version":"guoyuan-equity-inputs-v1","measure":"close","unit":"index_points",
+             "features":["momentum_scaled_20","volatility_20","rsi_14","downside_ratio_20","macd_scaled_dif"],
+             "mean":[0,0,0,0,0],"scale":[1,1,50,1,1],"axes":[[1,0,0,0,0],[0,0,0,0,1]],
+             "centers":[[-2,-1],[0,0],[2,1]],"profiles":[{"name":"A"},{"name":"B"},{"name":"C"}],
+             "volatility_95":0.1,"train_end":"2025-12-31"}
+            """;
+        String version = Replay.hash(text);
+        Files.writeString(folder.resolve(version + ".json"), text);
+        var model = new FrozenModel(folder, version);
+        var row = DailyFeatures.compute(prices());
+        row.put("momentum_20", -0.0002);
+        row.put("volatility_20", 0.);
+        row.put("downside_volatility_20", 0.);
+        row.put("macd_dif", -0.012);
+        row.put("rsi_14", 50.);
+        assertThrows(IllegalArgumentException.class, () -> model.apply(row));
+        row.put("indicator_version", Indicators.VERSION);
+        model.apply(row);
+        assertEquals("A", row.get("state_name"));
+        assertEquals(0., (double) row.get("distance"), 1e-12);
+        assertArrayEquals(new double[]{4,0,0,0,1}, (double[]) row.get("feature_contributions"), 1e-12);
+        assertEquals(-0.012, row.get("macd_dif"));
+    }
+
+    @Test
     void replayResumesAfterSealButRetriesPartialDay(@TempDir Path folder) throws Exception {
         var partial = prices().get(0);
         assertEquals(LocalDate.MIN, Replay.boundary(null));

@@ -17,6 +17,8 @@ record Policy(String profile, String version, String checksum, String source, do
     static final String VERSION = "volatility-risk-v1";
     static final List<String> FIELDS = List.of("vol20", "vol10", "vol5", "rms3", "abs1", "mad5", "mad20",
             "down1", "down5", "yield");
+    private static final int BASE_WIDTH = 1 + FIELDS.size();
+    private static final int EXCESS_TERMS = 7;
 
     static void require(boolean condition, String error) {
         if (!condition) throw new IllegalArgumentException(error);
@@ -57,7 +59,14 @@ record Policy(String profile, String version, String checksum, String source, do
                 && "2024-12-31".equals(root.path("validation_end").asString()), "Incompatible training period");
         require(FIELDS.equals(root.path("features").valueStream().map(JsonNode::asString).toList()),
                 "Wrong factor order");
-        double[] weights = vector(root.path("coefficients"), FIELDS.size()+1, false);
+        require(!root.has("design") || root.get("design").isString(), "Invalid scoring design");
+        String design = root.has("design") ? root.get("design").asString() : "base";
+        int width = switch (design) {
+            case "base" -> BASE_WIDTH;
+            case "excess-v1" -> BASE_WIDTH + EXCESS_TERMS;
+            default -> throw new IllegalArgumentException("Unknown scoring design");
+        };
+        double[] weights = vector(root.path("coefficients"), width, false);
         var choice = root.path("profiles").path(profile);
         double gate = number(choice.path("gate")), cut = number(choice.path("cutoff"));
         double watch = number(root.path("watch"));
@@ -82,10 +91,17 @@ record Policy(String profile, String version, String checksum, String source, do
     }
 
     double score(double[] x) {
+        require(x.length == FIELDS.size(), "Bad feature width");
         double z = weights[0];
         for (int i=0; i < x.length; i++) {
             double value = i == x.length-1 ? x[i] : Math.log1p(Math.min(10, x[i]));
             z += weights[i+1] * value;
+        }
+        // The frozen design adds uncapped excess terms for vol20 through mad20.
+        if (weights.length == BASE_WIDTH + EXCESS_TERMS) {
+            for (int i = 0; i < EXCESS_TERMS; i++) {
+                z += weights[BASE_WIDTH + i] * Math.log1p(Math.max(0.0, x[i] - 1.0));
+            }
         }
         return 1.0 / (1.0 + Math.exp(-Math.clamp(z, -40., 40.)));
     }

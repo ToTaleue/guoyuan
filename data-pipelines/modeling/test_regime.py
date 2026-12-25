@@ -17,7 +17,7 @@ from regime import features
 from regime.alerts import metrics, replay, rules, totals
 from regime.batch import DAILY, build, dws_groups
 from regime.inputs import Series, audited_csv, dwd_export, sha256, staged_batch
-from regime.model import fit, predict
+from regime.model import EQUITY, fit, predict
 
 DAY = date(2022, 1, 1)
 END = DAY + timedelta(days=129)
@@ -116,6 +116,26 @@ class ModelTest(unittest.TestCase):
     def setUp(self):
         self.rows = list(features.daily(make(prices())))
         self.fitted = fit(self.rows, END)
+
+    def test_scaled_equity_is_causal_and_preserves_alert_threshold(self):
+        features.equity_inputs(self.rows)
+        changed = list(features.daily(make(prices(130) + [9000] * 70)))
+        features.equity_inputs(changed)
+        self.assertEqual(self.rows[:130], changed[:130])
+        self.assertNotIn("rsi_14", self.rows[13])
+        self.assertNotIn("macd_scaled_dif", self.rows[24])
+        self.assertEqual(self.rows[24]["window_status"], "ok")
+        self.assertTrue(all(k in self.rows[25] for k in EQUITY))
+        new = fit(self.rows, END, names=EQUITY)
+        self.assertEqual(new, fit(changed, END, names=EQUITY))
+        self.assertEqual(new["volatility_95"], self.fitted["volatility_95"])
+        self.assertEqual(new["train_rows"], self.fitted["train_rows"] - 5)
+        self.assertNotEqual(new["model_version"], self.fitted["model_version"])
+        self.assertEqual(new["input_version"], features.EQUITY_VERSION)
+        self.assertEqual(len(replay(self.rows, new, rules(), END, VALID)[0]), 70)
+        flat = list(features.daily(make([100] * 40)))
+        features.equity_inputs(flat)
+        self.assertEqual([flat[-1][k] for k in EQUITY], [0, 0, 50, 0, 0])
 
     def test_fit_is_frozen_and_pointwise_replay_matches(self):
         changed = list(features.daily(make(prices(130) + [9000] * 70)))
@@ -335,6 +355,21 @@ class InputTest(unittest.TestCase):
         self.assertEqual(len(result), 21)
         self.assertIsNone(result[-2]["liquidity_20"])
         self.assertAlmostEqual(result[-1]["liquidity_20"], 0.2)
+
+    def test_equity_refit_from_old_dws_and_frozen_replay(self):
+        samples = [make(prices(), code=k) for k in (*features.EQUITIES, "ALT")]
+        options = {"source": "synthetic", "train_end": END, "validation_end": VALID}
+        old, new, replayed = (self.root / name for name in ("base", "signals", "replayed"))
+        build((list(features.daily(s)) for s in samples), old, **options)
+        build(dws_groups(old / "dws_asset_daily.parquet"), new, equity_signals=True, **options)
+        original = json.loads((old / "models.json").read_bytes())
+        frozen = json.loads((new / "models.json").read_bytes())
+        self.assertEqual(original["ALT"], frozen["ALT"])
+        for code in features.EQUITIES:
+            self.assertEqual(frozen[code]["input_version"], features.EQUITY_VERSION)
+            self.assertEqual(original[code]["volatility_95"], frozen[code]["volatility_95"])
+        build(dws_groups(new / "dws_asset_daily.parquet"), replayed, frozen=frozen, **options)
+        self.assertEqual((new / "manifest.json").read_bytes(), (replayed / "manifest.json").read_bytes())
 
     def test_end_to_end_frozen_reuse_atomicity_and_counts(self):
         def inputs():

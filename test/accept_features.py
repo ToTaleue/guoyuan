@@ -54,6 +54,15 @@ def compare_history(feature, summary, by_code, field_names):
                 check(row["qualityStatus"] == "ok" and row["sampleCount"] == 20, "Invalid model window")
                 check(row["modelFields"] == [field_names[k] for k in row["modelFeatures"]], "Model field mismatch")
                 check(all(row[k] is not None for k in row["modelFields"]), "Missing model input")
+                if "momentumScaled20" in row["modelFields"]:
+                    sigma = max(row["volatility20"], 0.0001)
+                    for field, value in (
+                        ("momentumScaled20", row["momentum20"]),
+                        ("downsideRatio20", row["downsideVolatility20"]),
+                        ("macdScaledDif", row["macdDif"] / float(row["value"])),
+                    ):
+                        if field in row["modelFields"]:
+                            check(math.isclose(row[field], value / sigma, abs_tol=1e-10), f"Bad input {field}")
             checked += 1
     return checked, unknown
 

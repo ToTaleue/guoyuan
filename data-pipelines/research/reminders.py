@@ -24,13 +24,15 @@ class Block:
     previous: np.ndarray
 
 
-def blocks(series, coefficients, cutoff, first, last, profile):
+def blocks(series, coefficients, cutoff, first, last, profile, design_name="base"):
     results = []
     for s in series:
         scale = s.scale(cutoff)
         if scale is None:
             continue
-        active, eligible, truth, predictions = signals(s, scale, coefficients, first, last)
+        active, eligible, truth, predictions = signals(
+            s, scale, coefficients, first, last, design_name=design_name
+        )
         now, yesterday = predictions["legacy"]
         base = (now > 1) & (yesterday <= 1)
         peak, before = predictions[f"shock-{profile['gate']}"]
@@ -73,18 +75,19 @@ def evaluate(parts, setting=None, legacy=False):
     return counts(predicted, y)
 
 
-def calibrate(series, profile):
+def calibrate(series, profile, design_name="base"):
     require(all(s.days.max() <= VALID for s in series), "Never calibrate with the final period")
     pooled = []
     for year in range(2019, 2025):
         until = np.datetime64(f"{year - 1}-12-31")
         annual = blocks(
             series,
-            logistic(series, until),
+            logistic(series, until, design_name=design_name),
             until,
             np.datetime64(f"{year}-01-01"),
             np.datetime64(f"{year}-12-31"),
             profile,
+            design_name,
         )
         pooled.extend(annual)
     base, recent = evaluate(pooled), evaluate(annual)
@@ -146,7 +149,8 @@ def research(daily, rules, path):
     rule, sha = read_rule(rules)
     source = daily / "dws_asset_daily.parquet"
     profile = rule["profiles"]["balanced"]
-    selection = calibrate(load(source, through=VALID), profile)
+    design_name = rule.get("design", "base")
+    selection = calibrate(load(source, through=VALID), profile, design_name)
     # Persist the selection trace before opening any post-validation rows.
     path.write_text(json.dumps(selection, indent=2, allow_nan=False), encoding="utf8")
     choice = selection.pop("selected")
@@ -159,9 +163,11 @@ def research(daily, rules, path):
         VALID + np.timedelta64(1, "D"),
         max(s.days[-1] for s in series),
         profile,
+        design_name,
     )
     return {
         "rule_sha256": sha,
+        "score_design": design_name,
         "calibration_end": str(VALID),
         "selected": choice,
         "baseline_validation": selection["validation_base"],

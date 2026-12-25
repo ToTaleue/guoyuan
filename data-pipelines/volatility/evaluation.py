@@ -8,7 +8,17 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
-from risk import FEATURES, TRAIN, VALID, VERSION, counts, require, signals
+from risk import (
+    DESIGNS,
+    FEATURES,
+    TRAIN,
+    VALID,
+    VERSION,
+    counts,
+    require,
+    score_metrics,
+    signals,
+)
 
 ONE_DAY = np.timedelta64(1, "D")
 
@@ -29,8 +39,11 @@ def read_rule(path):
         and rule["validation_end"] == str(VALID),
         "Incompatible rule",
     )
+    design_name = rule.get("design", "base")
+    require(isinstance(design_name, str) and design_name in DESIGNS, "Unknown risk design")
     require(
-        len(rule["coefficients"]) == 1 + len(FEATURES) and np.isfinite(rule["coefficients"]).all(),
+        np.shape(rule["coefficients"]) == (DESIGNS[design_name],)
+        and np.isfinite(rule["coefficients"]).all(),
         "Invalid coefficients",
     )
     require(0 < rule["watch"] < 1, "Invalid watch level")
@@ -52,7 +65,8 @@ def decisions(series, model, rule, sha, profile):
     high = model["volatility_95"]
     require(high == series.scale(TRAIN), f"{code}: baseline threshold changed")
     active, eligible, truth, levels = signals(
-        series, high, rule["coefficients"], TRAIN + ONE_DAY, series.days[-1]
+        series, high, rule["coefficients"], TRAIN + ONE_DAY, series.days[-1],
+        design_name=rule.get("design", "base"),
     )
     first_test = VALID + ONE_DAY
     test = series.eligible(first_test, series.days[-1])
@@ -186,8 +200,11 @@ def audit(series, folder, selected, profile, out):
         for field in ("eligible", "outcomes", "hits", "signals"):
             require(groups["baseline"][field] == earlier[name][field], f"Baseline mismatch: {name} {field}")
     test = [r for r in rows if r["split"] == "test"]
+    scored = [r for r in test if r["outcome"] is not None]
     report = {
         "profile": profile,
+        "design": rule.get("design", "base"),
+        "test_scores": score_metrics([r["outcome"] for r in scored], [r["score"] for r in scored]),
         "sha256": sha,
         "rule_version": digest(sha, profile),
         "assets": len(series),
@@ -219,6 +236,7 @@ def render(report, rows, rule, target):
         }
     payload = {
         "stats": stats,
+        "design": report["design"],
         "profiles": rule["profiles"],
         "watch": rule["watch"],
         "sha": report["sha256"],

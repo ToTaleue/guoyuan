@@ -16,6 +16,7 @@ import pyarrow.parquet as pq
 from . import features
 from .alerts import metrics, replay, rules, totals
 from .inputs import artifact_path, check, sha256, validate_observation
+from .model import EQUITY as EQUITY_FIELDS
 from .model import PRICE, TRAIN_START, YIELD, fit
 
 TEXT, NUMBER, DAY = pa.string(), pa.float64(), pa.date32()
@@ -54,6 +55,8 @@ DAILY = pa.schema(
         "breakout": pa.int8(),
     }
 )
+# Optional model-only columns. Old DWS exports remain valid inputs to a refit.
+EQUITY_DAILY = pa.schema([*DAILY, *(pa.field(k, NUMBER) for k in EQUITY_FIELDS if k not in DAILY.names)])
 PREDICTION = {
     **KEY,
     "measure": TEXT,
@@ -243,8 +246,12 @@ def build(
     validation_end=date(2024, 12, 31),
     options=None,
     frozen=None,
+    equity_signals=False,
 ):
     check(TRAIN_START <= train_end < validation_end, "Invalid train/validation dates")
+    if frozen is not None:
+        check(not equity_signals, "Frozen models determine the equity input version")
+        equity_signals = any(m.get("input_version") == features.EQUITY_VERSION for m in frozen.values())
     output = artifact_path(output)
     check(not output.exists(), f"Choose a new output directory: {output}")
     config = rules(options)
@@ -272,20 +279,24 @@ def build(
                     pq.ParquetWriter(directory / name, schema=schema, compression="zstd")
                 )
 
-            dws = writer("dws_asset_daily.parquet", DAILY)
+            schema = EQUITY_DAILY if equity_signals else DAILY
+            dws = writer("dws_asset_daily.parquet", schema)
             ads = writer("ads_market_regime.parquet", STATES)
             alerts = writer("ads_alert_candidate.parquet", ALERTS)
             for rows in groups:
                 first = rows[0]
                 code = first["wind_code"]
                 check(code not in reports, f"Duplicate asset {code}")
-                dws.write_table(pa.Table.from_pylist(rows, schema=DAILY))
                 if code in features.EQUITIES + features.BONDS:
                     check(
                         first["measure"] == ("yield" if code in features.BONDS else "close"),
                         f"Unexpected measure for {code}",
                     )
                     group_rows[code] = rows
+                enhanced = equity_signals and code in features.EQUITIES
+                if enhanced:
+                    features.equity_inputs(rows)
+                dws.write_table(pa.Table.from_pylist(rows, schema=schema))
                 summary = reports[code] = {
                     "rows": len(rows),
                     "unit": first["unit"],
@@ -295,13 +306,17 @@ def build(
                     "windows": dict(Counter(r["window_status"] for r in rows)),
                 }
                 if frozen is None:
-                    model = fit(rows, train_end)
+                    model = fit(rows, train_end, names=EQUITY_FIELDS if enhanced else None)
                 else:
                     check(
                         code in frozen and frozen[code]["train_end"] == train_end.isoformat(),
                         f"{code}: missing frozen model or train date mismatch",
                     )
                     model = frozen[code]
+                    check(
+                        model.get("input_version") == (features.EQUITY_VERSION if enhanced else None),
+                        f"{code}: inconsistent frozen input version",
+                    )
                     check(
                         any(
                             r["trade_date"].isoformat() == model["train_last"] and r["window_status"] == "ok"
@@ -319,6 +334,8 @@ def build(
                 ads.write_table(pa.Table.from_pylist(states, schema=STATES))
                 alerts.write_table(pa.Table.from_pylist(events, schema=ALERTS))
                 summary["model_version"] = model["model_version"]
+                if enhanced:
+                    summary["input_version"] = features.EQUITY_VERSION
                 for split in SPLITS:
                     summary[split] = metrics(rows, states, events, model, split)
 

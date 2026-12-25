@@ -147,7 +147,7 @@ function render(){
   const range = v => v ? v.map(x=>(x*100).toFixed(2)).join(' 至 ')+' 个百分点' : '—'
   el('bands').textContent=mode==='test' && key==='balanced' && boot ?
     '按 '+boot.months+' 个自然月成对重采样 '+fmt(boot.repetitions)+' 次。均衡档相对原规则的差值 95% 分位区间为精确率 '+range(boot.delta_95.precision)+'，召回率 '+range(boot.delta_95.recall)+'。月份有限，区间仅作稳定性参考。':''
-  el('hash').textContent='规则文件 SHA-256　'+d.sha
+  el('hash').textContent=(d.design==='excess-v1'?'超阈值特征模型':'基础模型')+'　规则文件 SHA-256　'+d.sha
 }
 el('profile').value=d.profile
 for(const key of ['period','profile','filter'])el(key).addEventListener('input',render)

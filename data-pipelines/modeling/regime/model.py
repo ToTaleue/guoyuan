@@ -6,12 +6,13 @@ from datetime import date
 
 import numpy as np
 
-from .features import VERSION
+from .features import EQUITIES, EQUITY_VERSION, EQUITY_WARMUP, VERSION
 from .inputs import check
 
 TRAIN_START = date(2010, 1, 1)
 MODEL = "daily-pca-kmeans-v1"
 PRICE = ("momentum_20", "volatility_20", "return_1d", "drawdown_20", "reversal_5", "trend_20")
+EQUITY = ("momentum_scaled_20", "volatility_20", "rsi_14", "downside_ratio_20", "macd_scaled_dif")
 YIELD = ("momentum_20", "volatility_20", "yield_change_1d_bp", "drawdown_20")
 
 
@@ -53,13 +54,31 @@ def kmeans(x):
     return best
 
 
-def fit(rows, train_end):
+def fit(rows, train_end, *, names=None):
     training = [r for r in rows if TRAIN_START <= r["trade_date"] <= train_end and r["window_status"] == "ok"]
     if len(training) < 60:
         return None
     first = training[0]
     bond = first["measure"] == "yield"
-    names = YIELD if bond else PRICE
+    default = YIELD if bond else PRICE
+    names = default if names is None else tuple(names)
+    enhanced = names != default
+    # The alert scale must use every eligible daily window, including pre-DIF days.
+    high = float(np.quantile([r["volatility_20"] for r in training], 0.95))
+    if enhanced:
+        check(
+            not bond and first["wind_code"] in EQUITIES
+            and names[:2] == EQUITY[:2] and names == tuple(k for k in EQUITY if k in names),
+            "Invalid equity model features",
+        )
+        # All ablations use the full model's warm-up, even when DIF is held out.
+        training = [
+            r for r in rows[EQUITY_WARMUP:]
+            if TRAIN_START <= r["trade_date"] <= train_end and r["window_status"] == "ok"
+        ]
+        if len(training) < 60:
+            return None
+        check(all(r.get("macd_scaled_dif") is not None for r in training), "Missing equity input history")
     raw = np.array([[r[k] for k in names] for r in training], dtype=float)
     check(np.isfinite(raw).all(), "Invalid training feature")
     mean, scale = raw.mean(axis=0), raw.std(axis=0)
@@ -107,8 +126,10 @@ def fit(rows, train_end):
         "centers": centers[order].tolist(),
         "inertia": inertia,
         "profiles": profiles,
-        "volatility_95": float(np.quantile(raw[:, 1], 0.95)),
+        "volatility_95": high,
     }
+    if enhanced:
+        model["input_version"] = EQUITY_VERSION
     model["model_version"] = digest(model)
     return model
 
@@ -118,6 +139,7 @@ def predict(model, rows):
     check(
         model["algorithm"] == MODEL
         and model["feature_version"] == VERSION
+        and model.get("input_version") in (None, EQUITY_VERSION)
         and model["model_version"] == digest({k: v for k, v in model.items() if k != "model_version"}),
         "Wrong or damaged model version",
     )

@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import numpy as np
-from compare_models import paired_test, select_candidate
+from compare_models import paired_test, rule_sha, select_candidate
 from evaluation import digest, episode_stats, read_rule
 from risk import (
     FEATURES,
@@ -15,9 +15,11 @@ from risk import (
     VALID,
     Series,
     counts,
+    design,
     factors,
     forward,
     logistic,
+    score_metrics,
     scores,
     signals,
 )
@@ -35,6 +37,58 @@ def series():
 
 
 class RiskTest(unittest.TestCase):
+    def test_tail_terms_follow_wire_order_and_preserve_original_columns(self):
+        x = np.array([[0.0, 0.7, 1.0, 2.0, 4.0, 10.0, 20.0, 3.0, 2.0, 1.0]])
+        expanded = design(x, "excess-v1")
+        self.assertEqual(expanded.shape, (1, 18))
+        np.testing.assert_equal(expanded[:, :11], design(x))
+        np.testing.assert_allclose(expanded[0, 11:], np.log([1, 1, 1, 2, 4, 10, 20]))
+        beta = np.zeros(18)
+        beta[15] = 1.0
+        self.assertAlmostEqual(scores(x, beta, design_name="excess-v1")["pooled"][0], 0.8)
+        with self.assertRaisesRegex(ValueError, "Unknown risk design"):
+            design(x, "unknown")
+
+    def test_tail_fit_excludes_boundary_and_post_training_labels(self):
+        s = series()
+        changed = s.future.copy()
+        changed[s.days >= TRAIN - np.timedelta64(4, "D")] = 1e6
+        beta = logistic([s], TRAIN, design_name="excess-v1")
+        self.assertEqual(len(beta), 18)
+        self.assertEqual(beta, logistic([replace(s, future=changed)], TRAIN, design_name="excess-v1"))
+
+    def test_rule_includes_design_and_matching_weights(self):
+        rule = {
+            "version": "volatility-risk-v1", "train_end": str(TRAIN), "validation_end": str(VALID),
+            "features": list(FEATURES), "coefficients": [0] * 11, "watch": 0.2,
+            "profiles": {k: {"gate": 1.0, "cutoff": 0.3} for k in ("balanced", "precise", "sensitive")},
+        }
+        with TemporaryDirectory() as work:
+            p = Path(work)
+
+            def load_rule():
+                (p / "rule.json").write_bytes(json.dumps(rule, sort_keys=True, separators=(",", ":")).encode())
+                (p / "rule.sha256").write_text(rule_sha(rule), encoding="ascii")
+                return read_rule(p)
+
+            _, original = load_rule()
+            rule["design"] = "excess-v1"
+            with self.assertRaisesRegex(ValueError, "coefficients"):
+                load_rule()
+            rule["coefficients"] += [0] * 7
+            self.assertNotEqual(original, load_rule()[1])
+            rule["design"] = "unrecognized"
+            with self.assertRaisesRegex(ValueError, "Unknown risk design"):
+                load_rule()
+
+    def test_score_metrics_group_ties_and_ignore_order(self):
+        expected = score_metrics([1, 0, 1], [0.8, 0.8, 0.2])
+        self.assertAlmostEqual(expected["average_precision"], (0.5 + 2 / 3) / 2)
+        self.assertAlmostEqual(expected["brier"], 0.44)
+        self.assertEqual(expected, score_metrics([0, 1, 1], [0.8, 0.8, 0.2]))
+        self.assertIsNone(score_metrics([0], [0.8])["average_precision"])
+        self.assertIsNone(score_metrics([], [])["brier"])
+
     def test_default_fit_is_unchanged_and_candidates_do_not_use_later_labels(self):
         original = series()
         target = logistic([original], TRAIN)

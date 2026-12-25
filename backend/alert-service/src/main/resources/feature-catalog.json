@@ -12,6 +12,11 @@
     {"key":"lower_20","label":"前期下界","family":"趋势","scope":"价格","unit":"价格","warmup":21,"formula":"前 20 期最低价，不含当日。"},
     {"key":"breakout","label":"区间突破","family":"趋势","scope":"价格","unit":"方向","warmup":21,"formula":"超过上界记 1，低于下界记 −1，其余为 0。"}
   ],
+  "guoyuan-equity-inputs-v1": [
+    {"key":"momentum_scaled_20","label":"波动调整动量","family":"趋势","scope":"四指数模型","unit":"倍","warmup":21,"formula":"20 期动量除以日波动率，分母取 20 期样本标准差与 0.0001 的较大值。"},
+    {"key":"downside_ratio_20","label":"下行波动比","family":"风险","scope":"四指数模型","unit":"倍","warmup":21,"formula":"20 期下行波动率除以同期日波动率，分母下限 0.0001。该比值可以大于 1。"},
+    {"key":"macd_scaled_dif","label":"波动调整 DIF","family":"技术","scope":"四指数模型","unit":"倍","warmup":26,"formula":"MACD 快线 DIF 除以当日正收盘价，再除以 20 期日波动率，波动率下限 0.0001。"}
+  ],
   "guoyuan-indicators-v1": [
     {"key":"ema_12","label":"指数均线 EMA12","family":"技术","scope":"价格","unit":"价格","warmup":12,"formula":"前 12 期算术均值初始化，递推权重 2/13。"},
     {"key":"ema_26","label":"指数均线 EMA26","family":"技术","scope":"价格","unit":"价格","warmup":26,"formula":"前 26 期算术均值初始化，递推权重 2/27。"},
