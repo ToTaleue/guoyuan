@@ -2,7 +2,7 @@
 
 **首版实现 · 2026-12-24**
 
-正式交付共用现有仓库的 ClickHouse、MySQL 和 SeaweedFS。ClickHouse 存历史 DWD、计算特征 DWS 和状态结果 ADS，MySQL 可按服务保留业务库，SeaweedFS 按桶区分原件、归档与 Flink 检查点。Kafka 负责回放和流式传输，Flink 负责计算，Redis 缓存热数据。工作台继续通过特征 API 查询。日频查询按已发布结果批次和交易日定位。 [现有联调部署](../docker-compose.hub.yml) · [目标启动方式](03-确定技术栈.md#一键启动与验收)
+正式交付共用现有仓库的 ClickHouse、MySQL 和 SeaweedFS。ClickHouse 存历史 DWD、计算特征 DWS 和状态结果 ADS，MySQL 可按服务保留业务库，SeaweedFS 按桶区分原件、归档与 Flink 检查点。Kafka 负责回放和流式传输，Flink 负责计算，Redis 缓存热数据。工作台继续通过特征 API 查询。日频查询按已发布结果批次和交易日定位。 [交付入口](../docker-compose.yml) · [目标启动方式](03-确定技术栈.md#一键启动与验收)
 
 ## 合并前的 Flink 产出
 
@@ -56,10 +56,10 @@
 
 ## 启动与导出
 
-评审默认使用预计算结果包。把 `warehouse/` 和 `feature-package/` 两个交付目录放在 `cleaned-data/` 下，设置管理员账号后，从仓库根目录执行。
+评审默认在同一个项目加载清洗后的历史数据、资讯和预计算结果。按根目录 README 准备 `warehouse/`、`feature-package/`、`content-delivery/release/` 三个交付目录与管理员账号，从仓库根目录执行。
 
 ```bash
-docker compose -f docker-compose.hub.yml --profile lineage up --build -d --wait --wait-timeout 600
+docker compose up --build -d --wait --wait-timeout 1800
 ```
 
 启动先导入 DWD，校验历史包 ID、行情与指标批次，以及结果包的模型、规则、文件摘要，再把六张 DWS、ADS 和审计表装载到同一个 ClickHouse。按业务键排序读回行数和内容摘要后发布。用原卷再次启动会核对同一批次。工作台可查看冻结特征、状态与模式事件，实时预警消费和推送在评审环境暂停。OpenMetadata 登记这些结果原有的 Flink 计算路径和源文件。评审环境的网关通过 Compose 网络连接单副本服务。
@@ -79,6 +79,8 @@ docker compose -f docker-compose.hub-replay.yml run --rm --no-deps --build expor
 使用 v2 历史包和现有冻结参数在独立集成工程全量回放。仓库对账得到 39 个资产、314,269 条单资产日频特征、6,190 条跨资产特征、22,862 条状态、26,017 条模式事件和 223 条 CEP 证据。网关验收对照了 1,365 个历史点，覆盖精确交易日、非交易日空结果、训练预热、预警和研究查询。OpenMetadata 读回校验了 Flink 链路的 17 条血缘边及已登记的字段映射。
 
 ## 预计算交付验收
+
+统一入口从空卷恢复三个交付包，资讯恢复 950,335 条记录，本机用时约 18 分钟。在同一前端登录后，行情页显示历史价格，特征页能查询沪深 300 在 2026 年 4 月 13 日的状态与事件，资讯页能全文搜索。重启后资讯包标识、特征结果批次及各自的行数一致，日频特征仍为 314,269 条。
 
 2026 年 12 月 24 日从已发布结果导出 `93064f51…`。空卷导入后核对 314,269 条日频特征、6,190 条跨资产特征、22,862 条状态、26,017 条事件、223 条 CEP 证据和 0 条迟到审计。重启后六表行数一致，发布记录为一条。
 

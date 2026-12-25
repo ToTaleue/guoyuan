@@ -164,7 +164,7 @@ def check_project(project, known, ports):
 def compose(project, env, *args, team=False):
     command = ["docker", "compose", "-p", project]
     if team:
-        command += ["-f", "docker-compose.yml", "-f", "docker-compose.features.yml"]
+        command += ["-f", "docker-compose.warehouse.yml", "-f", "docker-compose.features.yml"]
     else:
         command += ["-f", "docker-compose.stream.yml"]
     subprocess.run(command + list(args), cwd=ROOT, env=env, check=True)

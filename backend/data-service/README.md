@@ -29,7 +29,7 @@ rtk proxy curl -fsS 'http://127.0.0.1:18081/api/data/calendar/quality'
 有已导入的资讯数据时，可以单独启用业务搜索，无需启动 OpenMetadata。
 
 ```sh
-rtk proxy docker compose --profile content up -d --wait openmetadata-search
+rtk proxy docker compose -f docker-compose.warehouse.yml --profile content up -d --wait openmetadata-search
 ```
 
 本机 Data Service 默认访问 `127.0.0.1:19200`，Compose 访问 `openmetadata-search:9200`。可用 `GUOYUAN_CONTENT_SEARCH_URL` 配置搜索地址。MySQL 和 SeaweedFS 提供列表与详情，搜索服务暂不可用时仍可浏览。通过网关登录后打开前端 `/content`。接口见 [资讯查询与搜索](../../docs/backend/07-资讯查询与搜索.md#页面与接口)。

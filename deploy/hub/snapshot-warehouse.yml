@@ -1,6 +1,17 @@
-# The review stack has one replica per service on the Compose network.
+# The workbench restores the content package and uses Compose service discovery.
 services:
   nacos: !reset null
+  openmetadata-search:
+    profiles: !reset []
+    volumes:
+      - type: bind
+        source: ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}
+        target: /snapshots
+        read_only: true
+        bind: {create_host_path: false}
+  import-content:
+    profiles: !reset []
+    networks: [warehouse]
   auth-service:
     depends_on:
       nacos: !reset null
@@ -11,6 +22,9 @@ services:
   data-service:
     depends_on:
       nacos: !reset null
+      import-content:
+        condition: service_completed_successfully
+        required: true
     environment:
       GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
     healthcheck:

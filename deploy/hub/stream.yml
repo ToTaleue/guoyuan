@@ -11,7 +11,7 @@ services:
   mysql: !reset null
   seaweedfs: !reset null
   init-object-store:
-    extends: {file: docker-compose.yml, service: import-history}
+    extends: {file: docker-compose.warehouse.yml, service: import-history}
     depends_on: !override
       keys: {condition: service_completed_successfully}
     entrypoint: ["python", "-u", "/app/hub/feature_warehouse.py", "object-store"]
@@ -21,7 +21,7 @@ services:
       - archive-keys:/archive:ro
       - hub-iam:/iam
   init-feature-warehouse:
-    extends: {file: docker-compose.yml, service: import-history}
+    extends: {file: docker-compose.warehouse.yml, service: import-history}
     depends_on: !override
       prepare: {condition: service_completed_successfully}
       keys: {condition: service_completed_successfully}
@@ -39,7 +39,7 @@ services:
       - read-keys:/read:ro
       - alert-keys:/alerts:ro
   publish-features:
-    extends: {file: docker-compose.yml, service: import-history}
+    extends: {file: docker-compose.warehouse.yml, service: import-history}
     depends_on: !override
       replay: {condition: service_completed_successfully}
       dashboard: {condition: service_started}
@@ -50,7 +50,7 @@ services:
       - prepared:/prepared:ro
       - feature-result:/result:ro
   export-features:
-    extends: {file: docker-compose.yml, service: import-history}
+    extends: {file: docker-compose.warehouse.yml, service: import-history}
     profiles: [feature-export]
     entrypoint: ["python", "-u", "/app/hub/feature_package.py", "export", "/delivery/feature-package"]
     depends_on: !override

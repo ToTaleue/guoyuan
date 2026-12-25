@@ -2,45 +2,27 @@
 
 多资产市场状态监控平台。
 
-## 一键启动含任务二的工作台
+## 一键启动
 
-准备 Docker Compose、历史交付包 `cleaned-data/warehouse/` 和对应的预计算结果包 `cleaned-data/feature-package/`。在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。首次部署、尚无 `.env` 时可用 `python deploy/hub/create_env.py` 生成随机凭据。可用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定交付包目录。然后在根目录执行
+将三个交付包放到以下目录。
 
-```sh
-docker compose -f docker-compose.hub.yml --profile lineage up --build -d --wait --wait-timeout 600
-```
+| 目录 | 内容 |
+| --- | --- |
+| `cleaned-data/warehouse/` | 清洗后的历史行情、指标和经济日历 |
+| `cleaned-data/feature-package/` | 对应历史批次的预计算特征、市场状态和事件 |
+| `cleaned-data/content-delivery/release/` | 资讯记录、正文和全文搜索快照 |
 
-登录[主工作台的特征分析](http://127.0.0.1:18000/features)，选择资产和交易日查看行情、特征、状态与模式事件。部署把历史和预计算结果导入同一个 ClickHouse，并在发布前按清单核对六张表的行数和摘要。启用 `lineage` profile 可在工作台打开 OpenMetadata 血缘。需要核对整套特征查询时，运行 `docker compose -f docker-compose.hub.yml run --rm --no-deps --build verify-workbench`。
-
-完整历史回放使用独立的 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放环境与评审环境同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
-
-## 单独启动历史数据工作台
-
-本地交付包默认在 `cleaned-data/warehouse/`。首次启动前，在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（密码至少 15 个字符）。数据包已就位时，执行以下命令。
+在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。尚无 `.env` 时可执行 `python deploy/hub/create_env.py` 生成随机凭据。在仓库根目录执行以下命令。
 
 ```sh
-docker compose up --build -d --wait
+docker compose up --build -d --wait --wait-timeout 1800
 ```
 
-打开 [市场状态监控平台](http://127.0.0.1:18000/)，使用管理员账号登录。Compose 自动启动存储、导入历史数据、注册发现、后端微服务及 Nginx 前端。需要同时启动 OpenMetadata 时，添加 `--profile lineage`。
+打开 [市场状态监控平台](http://127.0.0.1:18000/)，登录后可在同一个工作台查看清洗后的行情、指标和日历，查询历史特征、状态与事件，并搜索资讯。首次启动会导入三个交付包，检查完成后再启动前端。可用 `docker compose logs import-history import-content publish-features` 查看导入进度。
 
-交付环境可同时恢复资讯数据和全文索引。将资讯交付包放在 `cleaned-data/content-delivery/release/` 后启动。
+在 `docker compose` 后添加 `--profile lineage` 可在同一个项目启用 OpenMetadata 血缘。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
 
-```sh
-docker compose --profile content-delivery up --build -d --wait import-content frontend adminer
-```
-
-启动时导入结构化历史数据，再从资讯交付包恢复数据库、正文和预建索引。交付包生成、恢复和耗时日志见[资讯数据交付](deploy/README.md#资讯数据交付)。
-
-导入完成后 Compose 启动 MySQL 的浏览器入口。`docker compose logs import-history` 可查看导入结果。MySQL 和 ClickHouse 使用数据库 `guoyuan_data`。SeaweedFS 的 `guoyuan-ods` 桶保存原件和对账材料。
-
-| 服务 | 本机入口 | 可查看内容 |
-| --- | --- | --- |
-| MySQL | [Adminer](http://127.0.0.1:18090/)，服务器 `mysql`，用户名 `guoyuan`，库名 `guoyuan_data` | 资产、指标和经济日历字典，来源及导入状态 |
-| ClickHouse | [查询页面](http://127.0.0.1:18123/play)，用户名 `guoyuan`，库名 `guoyuan_data` | `dwd_asset_daily`、`dwd_indicator_value`、`dwd_calendar_release` |
-| SeaweedFS | [对象浏览器](http://127.0.0.1:18888/buckets/guoyuan-ods/) | `raw/` 原件、`batches/` 对账材料、`packages/` 交付包清单 |
-
-MySQL 和 ClickHouse 默认本机密码为 `guoyuan-local`。访问设置、重新生成数据包和校验命令见[部署说明](deploy/README.md#结构化历史数据启动)。
+完整历史回放使用 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放与工作台同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
 
 - [后端](backend/README.md) · API 网关、认证、查询、预警和实时推送。
 - [前端](frontend/README.md) · 历史行情、指标和数据血缘。

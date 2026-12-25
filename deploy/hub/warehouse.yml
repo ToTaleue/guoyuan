@@ -6,20 +6,20 @@ services:
   adminer: !reset null
   frontend: !reset null
   history-mysql:
-    extends: {file: docker-compose.yml, service: mysql}
+    extends: {file: docker-compose.warehouse.yml, service: mysql}
     ports: !reset []
     networks:
       warehouse: {aliases: [mysql]}
       default: {aliases: [mysql]}
     volumes: !override [history-mysql:/var/lib/mysql]
   history-clickhouse:
-    extends: {file: docker-compose.yml, service: clickhouse}
+    extends: {file: docker-compose.warehouse.yml, service: clickhouse}
     ports: !reset []
     networks:
       warehouse: {aliases: [clickhouse]}
       default: {aliases: [clickhouse]}
   history-seaweedfs:
-    extends: {file: docker-compose.yml, service: seaweedfs}
+    extends: {file: docker-compose.warehouse.yml, service: seaweedfs}
     ports: !reset []
     networks:
       warehouse: {aliases: [seaweedfs]}

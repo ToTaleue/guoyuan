@@ -1,7 +1,7 @@
 # Native full-history stack. Keep the standalone deployment contracts in their own files.
 name: guoyuan-integrated-replay
 include:
-  - path: [docker-compose.yml, docker-compose.features.yml, deploy/hub/warehouse.yml]
+  - path: [docker-compose.warehouse.yml, docker-compose.features.yml, deploy/hub/warehouse.yml]
   - path: [docker-compose.stream.yml, deploy/hub/stream.yml]
 
 services:
@@ -22,7 +22,7 @@ services:
       GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-admin}
       GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:?Set the local administrator password in .env}
   frontend:
-    extends: {file: docker-compose.yml, service: frontend}
+    extends: {file: docker-compose.warehouse.yml, service: frontend}
     networks: [warehouse]
     depends_on:
       verify-workbench: {condition: service_completed_successfully}
