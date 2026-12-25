@@ -67,7 +67,9 @@ class EquityComparisonTest(unittest.TestCase):
         with patch("compare_equity.fit", side_effect=train) as fit, patch("compare_equity.predict", side_effect=infer):
             report = compare(series)
         self.assertEqual(fit.call_count, 6 * 4 * len(VARIANTS))
-        self.assertEqual(set(report["test"]["results"]), {"v1", "equity"})
+        self.assertEqual(set(report["test"]["results"]), {"v1", "equity", "context"})
+        self.assertIn("without_correlation", report["validation"]["pooled"])
+        self.assertEqual(report["test"]["results"]["context"]["bull_recall"], 1)
         self.assertEqual(len(report["validation"]["years"]), 6)
         for result in report["validation"]["pooled"].values():
             self.assertEqual(result["days"], 42)

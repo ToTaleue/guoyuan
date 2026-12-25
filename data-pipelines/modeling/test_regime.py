@@ -50,6 +50,22 @@ def write_csv(path, header, rows):
 
 
 class FeaturesTest(unittest.TestCase):
+    def test_cross_asset_confirmation_is_conservative_and_ignores_reference(self):
+        g = {"positive_momentum_count": 3, "strong_rsi_count": 3,
+             "mean_correlation_60": 0.70, "risk_appetite_20": 0}
+        confirm = features.confirm_equity
+        self.assertEqual(confirm([2, 1, 1, 1], g), ("偏多", "risk_on"))
+        self.assertEqual(confirm([2, 1, 1, 1], dict(g, reference_label="偏空")), ("偏多", "risk_on"))
+        for field, lower in (("positive_momentum_count", 2), ("strong_rsi_count", 2),
+                             ("mean_correlation_60", 0.69), ("risk_appetite_20", -0.001)):
+            self.assertEqual(confirm([1, 1, 2, 1], {**g, field: lower}), ("震荡／分化", "unchanged"))
+            self.assertEqual(confirm([2, 1, 2, 1], {**g, field: None}), ("震荡／分化", "incomplete"))
+        weak = dict(g, mean_correlation_60=0.3, risk_appetite_20=-0.01)
+        self.assertEqual(confirm([2, 2, 1, 1], weak), ("偏多", "two_votes"))
+        self.assertEqual(confirm([2, 2, 1, 0], g), ("震荡／分化", "unchanged"))
+        self.assertEqual(confirm([2, 0, 0, 0], g)[0], "偏空")
+        self.assertIsNone(confirm([2, 2, 1, None], g)[0])
+
     def test_daily_simple_not_annualized_and_causal(self):
         source = list(range(100, 121))
         rows = list(features.daily(make(source)))

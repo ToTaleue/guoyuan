@@ -14,7 +14,7 @@ type Report = { available: false } | {
     test: { first: string; lastEligible: string; balanced: Score; proposed: Score; legacy: Score
       monthBlockBootstrap: { delta95: { precision: number[]; recall: number[]; f1: number[] } } | null } }
 }
-const strategies = [['equal', '等权'], ['inverse', '逆波动'], ['regime', '逆波动 + 状态']] as const
+const strategies = [['equal', '等权'], ['inverse', '逆波动'], ['regime', '逆波动 + 状态'], ['context', '逆波动 + 跨资产确认']] as const
 const profiles = [['legacy', '原始上穿'], ['balanced', '现行平衡'], ['proposed', '候选补发']] as const
 
 export function Research({ batch, read }: { batch: string; read: Reader }) {
@@ -42,7 +42,7 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
     <p className="fh-note">{period.start} 至 {period.end} · {period.days} 个共同交易日 · 每 5 期调仓，信号生成后下一期收盘执行</p>
     <div className="fh-results fh-portfolios">
       <div><b>策略</b><b>累计净收益</b><b>年化波动</b><b>最大回撤</b><b>总交易额 / 净值</b></div>
-      {strategies.map(([key, label]) => {
+      {strategies.filter(([key]) => data.allocation.results[key]).map(([key, label]) => {
         const result = data.allocation.results[key][fee][split]
         return <div key={key}>
           <span>{label}</span>

@@ -126,6 +126,12 @@ COMPARISON = pa.schema(
         "model_versions": pa.list_(TEXT),
     }
 )
+EQUITY_CONTEXT = pa.schema(
+    [*EQUITY, pa.field("positive_momentum_count", pa.int8()), pa.field("strong_rsi_count", pa.int8())]
+)
+CONTEXT_COMPARISON = pa.schema(
+    [*COMPARISON, pa.field("context_label", TEXT), pa.field("context_reason", TEXT), pa.field("context_version", TEXT)]
+)
 LIQUIDITY = pa.schema(
     {
         **GROUP,
@@ -214,6 +220,7 @@ def compare_equities(group, states, validation_end):
             if None not in members:
                 votes = [s["state"] for s in members]
                 label = "偏多" if votes.count(2) >= 3 else "偏空" if votes.count(0) >= 3 else "震荡／分化"
+                context, reason = features.confirm_equity(votes, row)
                 split = "validation" if day <= validation_end else "test"
                 agreement[split].update(compared=1, agreed=int(label == row["reference_label"]))
                 comparisons.append(
@@ -222,6 +229,9 @@ def compare_equities(group, states, validation_end):
                         "split": split,
                         "reference_label": row["reference_label"],
                         "model_label": label,
+                        "context_label": context,
+                        "context_reason": reason,
+                        "context_version": features.CONTEXT_VERSION,
                         "states": votes,
                         "model_versions": [s["model_version"] for s in members],
                     }
@@ -345,8 +355,12 @@ def build(
         if set(features.EQUITIES) <= group_rows.keys():
             group = list(features.equity_group(group_rows))
             comparisons, report["cn_equity"] = compare_equities(group, group_states, validation_end)
-            write_group(directory, "dws_cn_equity.parquet", EQUITY, group)
-            write_group(directory, "ads_cn_equity_regime.parquet", COMPARISON, comparisons)
+            if equity_signals:
+                report["cn_equity"]["context_version"] = features.CONTEXT_VERSION
+                report["cn_equity"]["context_reasons"] = dict(Counter(r["context_reason"] for r in comparisons))
+            write_group(directory, "dws_cn_equity.parquet", EQUITY_CONTEXT if equity_signals else EQUITY, group)
+            write_group(directory, "ads_cn_equity_regime.parquet",
+                        CONTEXT_COMPARISON if equity_signals else COMPARISON, comparisons)
         if warehouse is not None:
             report["package_id"] = warehouse.package_id
             report["indicator_observations_sha256"] = warehouse.datasets["dwd_indicator_value"]["facts"][

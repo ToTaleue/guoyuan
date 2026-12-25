@@ -43,6 +43,11 @@
     {"key":"turnover_trillion","label":"商品期货成交额","family":"流动性","scope":"商品市场","unit":"万亿元","warmup":1,"formula":"取已核验的商品期货日成交额，同一批次和日期仅接收一条。"},
     {"key":"liquidity_20","label":"成交额相对强度","family":"流动性","scope":"商品市场","unit":"比例","warmup":21,"formula":"当日成交额除以前 20 期均值再减一，基准为零时留空。"}
   ],
+  "guoyuan-equity-context-v1": [
+    {"key":"positive_momentum_count","label":"正动量指数数","family":"市场宽度","scope":"四指数","unit":"个","warmup":21,"formula":"沪深300、中证500、中证1000和创业板指中，20 期动量大于零的指数数量。四指数当期收益区间必须对齐。"},
+    {"key":"strong_rsi_count","label":"强势指数数","family":"市场宽度","scope":"四指数","unit":"个","warmup":21,"formula":"四个日频窗口均有效且收益区间对齐时，RSI14 严格大于 50 的指数数量。"},
+    {"key":"context_label","label":"跨资产确认状态","family":"状态识别","scope":"四指数","unit":"方向","warmup":61,"formula":"保留三票方向。无防御票、两项宽度均至少 3 且相关性与风险偏好齐备时，两张进攻票可确认偏多。一张进攻票还须六组平均相关性至少 0.70 且风险偏好非负。"}
+  ],
   "guoyuan-daily-v1/volatility-risk-v1": [
     {"key":"vol20","label":"20 期波动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"20 期样本标准差，再除以训练期波动率 P95。"},
     {"key":"vol10","label":"10 期波动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"10 期样本标准差，再除以训练期波动率 P95。"},

@@ -54,7 +54,7 @@ uv run --python 3.13 --no-project data-pipelines/modeling/build.py --dws-file da
 | `dws_cn_equity.parquet` | 四指数日特征，60 个起止日期相同的收益区间、4×4 相关和协方差矩阵、均值、大小盘相对收益、DIF、EMA50、投票和规则标签。矩阵按行展开，顺序见 `report.json` 的 `cn_equity.order`。 |
 | `dws_commodity_liquidity.parquet` | 成交额及相对前 20 次均值的变化，保留工作簿定位。 |
 | `ads_market_regime.parquet` | 每个有效留出资产日的状态、连续长度、距离、几何分离度及偏离所属训练簇均值最大的特征和标准化偏差。分离度不表示概率。与候选预警表一起保留输入的 `measure`、`source_available_at`、`available_at`、`sample_count` 和 `window_status`。 |
-| `ads_cn_equity_regime.parquet` | 四指数各自的模型状态、模型版本、三票表决结果与规则标签的逐日对照。 |
+| `ads_cn_equity_regime.parquet` | 四指数模型状态、版本、三票表决和技术规则。增强版另存跨资产确认结果、原因与版本，保留原投票。 |
 | `ads_alert_candidate.parquet` | 仅历史候选，含前值、实际值、阈值、单位及版本。事件 ID 由 Wind 代码、交易日、类型及模型、特征、规则版本确定。修订时按快照替换受影响结果，避免把旧事件追加回来。 |
 | `models.json`、`report.json`、`manifest.json` | 冻结模型及画像、逐资产和分期统计、输出摘要与行数。成功后才发布完整目录。 |
 

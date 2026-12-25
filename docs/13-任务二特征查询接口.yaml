@@ -397,6 +397,11 @@ components:
           properties:
             referenceLabel: {type: [string, 'null']}
             modelLabel: {type: [string, 'null']}
+            positiveMomentumCount: {type: [integer, 'null'], minimum: 0, maximum: 4}
+            strongRsiCount: {type: [integer, 'null'], minimum: 0, maximum: 4}
+            contextVersion: {type: string, description: 增强版四指数确认规则版本}
+            contextLabel: {type: string, enum: [偏多, 偏空, 震荡／分化]}
+            contextReason: {type: string, enum: [unchanged, incomplete, two_votes, risk_on]}
             members:
               type: array
               items:
@@ -407,6 +412,8 @@ components:
                   windCode: {$ref: '#/components/schemas/WindCode'}
                   measure: {const: close}
                   referenceVote: {type: [integer, 'null']}
+                  momentum20: {$ref: '#/components/schemas/Scalar'}
+                  rsi14: {$ref: '#/components/schemas/Scalar'}
                   state: {type: [integer, 'null']}
                   sampleCount: {type: [integer, 'null']}
                   qualityStatus: {type: [string, 'null']}
