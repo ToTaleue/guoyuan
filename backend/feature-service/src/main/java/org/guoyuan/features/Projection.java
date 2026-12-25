@@ -58,7 +58,7 @@ class Projection {
             redisUp = false;
         }
         if (!payload.equals(published)) {
-            updates.publish(payload);
+            updates.publish(payload, rows);
             published = payload;
         }
         return payload;

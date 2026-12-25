@@ -1,7 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 if [ "$1" = replay ]; then
-  exec java -cp '/opt/flink/usrlib/*:/opt/flink/lib/*' org.guoyuan.stream.Replay
+  shift
+  exec java -cp '/opt/flink/usrlib/*:/opt/flink/lib/*' org.guoyuan.stream.Replay "$@"
 fi
 export AWS_ACCESS_KEY_ID=guoyuan-state
 export AWS_SECRET_ACCESS_KEY="$(cat /run/guoyuan/s3)"

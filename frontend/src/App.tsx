@@ -14,6 +14,7 @@ const loadCatalog = () => import('./DatasetCatalog')
 const loadHistory = () => import('./history/MarketHistory')
 const loadContent = () => import('./content/ContentWorkspace')
 const loadLineage = () => import('./LineagePage')
+const loadReplay = () => import('./ReplayPage')
 
 const LoginPage = lazy(() => import('./LoginPage'))
 const HomePage = lazy(() => loadCatalog().then(module => ({ default: module.HomePage })))
@@ -21,6 +22,7 @@ const DatasetCatalog = lazy(() => loadCatalog().then(module => ({ default: modul
 const MarketHistory = lazy(() => loadHistory().then(module => ({ default: module.MarketHistory })))
 const LineagePage = lazy(() => loadLineage().then(module => ({ default: module.LineagePage })))
 const ContentWorkspace = lazy(loadContent)
+const ReplayPage = lazy(loadReplay)
 
 async function prefetchPage(path: string, token: string) {
   switch (path) {
@@ -39,6 +41,9 @@ async function prefetchPage(path: string, token: string) {
     case '/lineage':
       await Promise.allSettled([loadLineage()])
       break
+    case '/replay':
+      await Promise.allSettled([loadReplay()])
+      break
   }
 }
 
@@ -48,7 +53,10 @@ const FeaturePage = lazy(() => import('./FeaturePage').then(module => ({ default
 const pages: { path: string; name: string; icon: IconName }[] = [
   { path: '/', name: '主页', icon: 'home' },
   { path: '/history', name: '行情指标', icon: 'chart' },
-  ...(featuresEnabled ? [{ path: '/features', name: '特征分析', icon: 'heart' as const }] : []),
+  ...(featuresEnabled ? [
+    { path: '/features', name: '特征分析', icon: 'heart' as const },
+    { path: '/replay', name: '实时回放', icon: 'reset' as const },
+  ] : []),
   { path: '/content', name: '资讯', icon: 'inbox' },
   { path: '/catalog', name: '数据目录', icon: 'compass' },
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
@@ -157,6 +165,7 @@ export function App() {
               <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
               {featuresEnabled && <Route path="/features" element={<FeaturePage token={session.accessToken} onSessionExpired={logout}/>}/>}
+              {featuresEnabled && <Route path="/replay" element={<ReplayPage session={session} onSessionExpired={logout}/>}/>}
               <Route path="/content" element={<ContentWorkspace token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/lineage" element={<LineagePage/>}/>

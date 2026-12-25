@@ -41,7 +41,16 @@ class AlertBridge {
 
     @GetMapping(value="/api/stream/catalog", produces="application/json")
     ResponseEntity<?> catalog() {
-        var req = HttpRequest.newBuilder(URI.create("http://alert-service:8080/catalog"))
+        return readAlertService("/catalog", "catalog unavailable");
+    }
+
+    @GetMapping(value="/api/stream/alerts/recent", produces="application/json")
+    ResponseEntity<?> recentPublished() {
+        return readAlertService("/alerts/recent", "alert service unavailable");
+    }
+
+    private ResponseEntity<?> readAlertService(String path, String error) {
+        var req = HttpRequest.newBuilder(URI.create("http://alert-service:8080" + path))
                 .timeout(Duration.ofSeconds(4)).GET().build();
         try {
             var response = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -51,7 +60,7 @@ class AlertBridge {
         } catch (Exception ignored) {
             // Never represent a failed metadata read as an empty registry.
         }
-        return ResponseEntity.status(503).body(Map.of("error", "catalog unavailable"));
+        return ResponseEntity.status(503).body(Map.of("error", error));
     }
 
     @GetMapping(value="/api/stream/alerts", produces="application/json")

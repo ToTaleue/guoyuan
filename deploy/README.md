@@ -4,6 +4,40 @@
 
 [任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
 
+## 实时回放与预警
+
+先按根目录 README 启动工作台。本机通过 HTTP 打开工作台时，在 `.env` 设置 `GUOYUAN_SECURE_COOKIE=false`。通过 HTTPS 部署时使用默认值。回放连接到工作台的 `features` 网络，工作台用了自定义 Compose 工程名时，把该名称传给 `GUOYUAN_WORKBENCH_PROJECT`。
+
+下面的命令从赛题历史包准备日行情输入，复用特征交付包的冻结模型与预警规则，并以每个业务日间隔 250 毫秒回放。首次准备时指定一个新输出目录，后续可复用。
+
+```sh
+uv run --python 3.13 --script data-pipelines/replay/prepare.py \
+  --warehouse cleaned-data/warehouse --models cleaned-data/feature-package/models.json \
+  --output data/workbench-alert-replay
+
+REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay \
+  RULE_DIR=./cleaned-data/feature-package/rule FROM_DAY=2025-10-01 UNTIL_DAY=2026-04-30 \
+  docker compose -p guoyuan-workbench-real-replay -f docker-compose.stream.yml \
+    -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+```
+
+管理员登录后打开「实时回放」，等推送连接后点击「开始回放」。展开预警可查看触发值、阈值和规则版本。重连后页面补读最近 30 条已发送预警，并按事件 ID 合并。所有已登录账号可查看本次回放。
+
+需要模拟输入时，先用当前回放的 Compose 工程名和配置文件执行 `down`，再使用以下命令。每个回放工程执行一次完整回放，中断后可从 Kafka 已发送位置继续。需要从头播放时，用 `down` 关闭当前回放工程，再使用新的项目名启动。同一工作台一次连接一个回放工程。
+
+```sh
+REPLAY_MODE=demo docker compose -p guoyuan-workbench-demo-replay \
+  -f docker-compose.stream.yml -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+```
+
+浏览器验收使用待开始的回放工程。以下命令验证真实行情模式收到 WebSocket 预警和重连补读。验收模拟模式时，将 `REPLAY_MODE` 改为 `demo`。
+
+```sh
+WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file \
+  node --env-file=.env stream-frontend/node_modules/@playwright/test/cli.js \
+  test -c stream-frontend/playwright.config.ts workbench-replay.spec.ts
+```
+
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。
 

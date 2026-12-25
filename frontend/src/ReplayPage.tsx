@@ -1,0 +1,176 @@
+import { Alert, Button, Empty, Table, Tag } from 'antd'
+import { useEffect, useState } from 'react'
+import { ApiError, request, type Session } from './api'
+
+type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'FAILED' }
+type Quote = {
+  wind_code: string; trade_date: string; display_name: string; value: string | number
+  measure: 'yield' | 'close'; volatility_20: number | null; change_unit: 'bp' | 'ratio'
+}
+type Warning = {
+  event_id: string; display_name: string; wind_code: string; trade_date: string; rule_version: string
+  change_unit: 'bp' | 'ratio'; volatility_20: number; volatility_95: number; crossing: boolean
+  new_shock: boolean; score: number; score_threshold: number; shock: number; shock_gate: number
+}
+type Frame = { type: 'ready' | 'heartbeat' } | { type: 'snapshot'; assets: Quote[] } | { type: 'alert.triggered'; event: Warning }
+
+const phaseLabel = {
+  READY: '等待开始', RUNNING: '正在回放', SENT: '行情已发送，预警随计算结果送达', FAILED: '回放中断，可继续',
+}
+
+function mergeWarnings(current: Warning[], incoming: Warning[]) {
+  const byId = new Map(incoming.map(item => [item.event_id, item]))
+  for (const item of current) {
+    if (!byId.has(item.event_id)) byId.set(item.event_id, item)
+  }
+  return Array.from(byId.values()).sort((a, b) => b.trade_date.localeCompare(a.trade_date)).slice(0, 30)
+}
+
+function volatility(value: number | null, unit: Quote['change_unit']) {
+  if (value == null) return '—'
+  return unit === 'bp' ? `${value.toFixed(2)} bp` : `${(100 * value).toFixed(2)}%`
+}
+
+export default function ReplayPage({ session, onSessionExpired }: { session: Session; onSessionExpired: () => void }) {
+  const [status, setStatus] = useState<ReplayStatus | null>()
+  const [connected, setConnected] = useState(false)
+  const [quotes, setQuotes] = useState<Quote[]>([])
+  const [warnings, setWarnings] = useState<Warning[]>([])
+  const [historyError, setHistoryError] = useState(false)
+  const [starting, setStarting] = useState(false)
+  const [startError, setStartError] = useState('')
+  const mode = status?.mode
+  const token = session.accessToken
+
+  useEffect(() => {
+    const controller = new AbortController()
+    async function checkStatus() {
+      try {
+        setStatus(await request<ReplayStatus>('/api/replay/status', { signal: controller.signal, cache: 'no-store' }, token))
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else setStatus(null)
+      }
+    }
+    void checkStatus()
+    const poll = window.setInterval(() => void checkStatus(), 2000)
+    return () => { controller.abort(); window.clearInterval(poll) }
+  }, [token, onSessionExpired])
+
+  useEffect(() => {
+    if (!mode) return
+    setQuotes([])
+    setWarnings([])
+    setHistoryError(false)
+    const controller = new AbortController()
+    let socket: WebSocket
+    let retry: number | undefined
+    let snapshotVersion = 0
+    let ready = false
+    const options = { signal: controller.signal, cache: 'no-store' as const }
+    function refresh() {
+      const version = snapshotVersion
+      request<{ assets: Quote[] }>('/api/replay/latest', options, token).then(data => {
+        if (!controller.signal.aborted && version === snapshotVersion) setQuotes(data.assets)
+      }).catch(error => {
+        if (!controller.signal.aborted && error instanceof ApiError && error.status === 401) onSessionExpired()
+      })
+      request<Warning[]>('/api/replay/alerts/recent', options, token).then(data => {
+        if (controller.signal.aborted) return
+        setWarnings(current => mergeWarnings(current, data))
+        setHistoryError(false)
+      }).catch(error => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else setHistoryError(true)
+      })
+    }
+    function connect() {
+      const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
+      socket = new WebSocket(`${scheme}//${location.host}/ws/replay`)
+      socket.onmessage = message => {
+        if (controller.signal.aborted) return
+        const data = JSON.parse(message.data) as Frame
+        if (data.type === 'ready') {
+          ready = true
+          setConnected(true)
+          refresh()
+        } else if (data.type === 'snapshot') {
+          snapshotVersion++
+          setQuotes(data.assets)
+        } else if (data.type === 'alert.triggered') {
+          setWarnings(current => mergeWarnings(current, [data.event]))
+        }
+      }
+      socket.onclose = () => {
+        if (controller.signal.aborted) return
+        ready = false
+        setConnected(false)
+        retry = window.setTimeout(connect, 2000 + Math.random() * 1000)
+      }
+    }
+    connect()
+    refresh()
+    const poll = window.setInterval(() => { if (!ready) refresh() }, 5000)
+    return () => {
+      controller.abort()
+      window.clearInterval(poll)
+      window.clearTimeout(retry)
+      setConnected(false)
+      socket.close()
+    }
+  }, [mode, token, onSessionExpired])
+
+  async function start() {
+    setStartError('')
+    setStarting(true)
+    try {
+      setStatus(await request<ReplayStatus>('/api/replay/start', { method: 'POST' }, token))
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSessionExpired()
+      else setStartError(error instanceof ApiError && error.status === 403 ? '仅管理员可以启动回放。' : '启动回放失败，请重试。')
+    } finally {
+      setStarting(false)
+    }
+  }
+
+  return <div className="market-page">
+    <header className="market-page-heading"><h1>实时回放</h1>
+      {status && <Tag color={status.mode === 'file' ? 'blue' : 'gold'}>{status.mode === 'file' ? '赛题历史行情' : '模拟日行情'}</Tag>}
+    </header>
+    {status === undefined && <p role="status">正在连接回放服务…</p>}
+    {status === null && <Alert type="info" showIcon message="回放服务未启动或暂时不可用"/>}
+    {status && <>
+      <section className="market-panel" style={{ padding: 20, marginBottom: 16 }}>
+        <p role="status"><Tag color={connected ? 'green' : undefined}>{connected ? '推送已连接' : '正在重连'}</Tag>{phaseLabel[status.phase]}</p>
+        {(status.phase === 'READY' || status.phase === 'FAILED') && (session.roles?.includes('ADMIN') ?? true) &&
+          <Button type="primary" disabled={!connected} loading={starting} onClick={() => void start()}>
+            {status.phase === 'FAILED' ? '继续回放' : '开始回放'}
+          </Button>}
+        {startError && <p role="alert">{startError}</p>}
+      </section>
+      <section className="market-panel" style={{ padding: 20, marginBottom: 16 }}>
+        <h2>高波动预警</h2>
+        {historyError && <Alert type="warning" showIcon message="暂时无法读取最近的已发送预警"/>}
+        {!warnings.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预警"/>}
+        {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id} style={{ padding: '10px 0' }}>
+          <summary><time>{item.trade_date}</time>　<strong>{item.display_name}</strong>　{item.crossing ? '波动上穿' : '冲击触发'}{item.crossing && item.new_shock ? ' / 冲击触发' : ''}</summary>
+          {item.crossing && <p>20 日波动率 {volatility(item.volatility_20, item.change_unit)}，阈值 {volatility(item.volatility_95, item.change_unit)}</p>}
+          {item.new_shock && <p>风险评分 {volatility(item.score, 'ratio')}，阈值 {volatility(item.score_threshold, 'ratio')}。冲击值 {item.shock.toFixed(2)}，门槛 {item.shock_gate.toFixed(2)}</p>}
+          <p>规则版本 <code style={{ overflowWrap: 'anywhere' }}>{item.rule_version}</code></p>
+        </details>)}
+      </section>
+      <section className="market-panel" style={{ padding: 20 }}>
+        <h2>最新日行情</h2>
+        <Table size="small" rowKey="wind_code" dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 540 }} columns={[
+            { title: '资产', dataIndex: 'display_name' },
+            { title: '交易日', dataIndex: 'trade_date' },
+            { title: '收盘价或收益率', render: (_, row) => `${Number(row.value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })}${row.measure === 'yield' ? '%' : ''}` },
+            { title: '20 日波动率', render: (_, row) => volatility(row.volatility_20, row.change_unit) },
+          ]}/>
+      </section>
+    </>}
+  </div>
+}

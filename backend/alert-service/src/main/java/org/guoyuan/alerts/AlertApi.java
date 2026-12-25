@@ -7,6 +7,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
 
 @RestController
 class AlertApi {
@@ -28,6 +29,11 @@ class AlertApi {
     Status status() {
         return new Status(rule.profile(), rule.version(), rule.disabled(), rule.example(), worker.consuming,
                 worker.sending, ledger.stats());
+    }
+
+    @GetMapping("/alerts/recent")
+    List<JsonNode> recentPublished() {
+        return ledger.recentPublished();
     }
 
     @GetMapping("/alerts")

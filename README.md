@@ -22,6 +22,8 @@ docker compose up --build -d --wait --wait-timeout 1800
 
 在 `docker compose` 后添加 `--profile lineage` 可在同一个项目启用 OpenMetadata 血缘。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
 
+工作台的「实时回放」支持启动赛题历史行情回放，查看日行情更新和高波动预警。启用方式见 [实时回放与预警](deploy/README.md#实时回放与预警)。
+
 完整历史回放使用 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放与工作台同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
 
 - [后端](backend/README.md) · API 网关、认证、查询、预警和实时推送。

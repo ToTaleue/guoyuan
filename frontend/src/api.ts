@@ -15,13 +15,13 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
   return response.json() as Promise<T>
 }
 
-export type Session = { accessToken: string; expiresAt: number; username: string }
+export type Session = { accessToken: string; expiresAt: number; username: string; roles?: string[] }
 
 export async function login(username: string, password: string): Promise<Session> {
-  const result = await request<{ accessToken: string; expiresIn: number }>('/api/auth/login', {
+  const result = await request<{ accessToken: string; expiresIn: number; roles: string[] }>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   })
-  return { accessToken: result.accessToken, expiresAt: Date.now() + result.expiresIn * 1000, username }
+  return { accessToken: result.accessToken, expiresAt: Date.now() + result.expiresIn * 1000, username, roles: result.roles }
 }

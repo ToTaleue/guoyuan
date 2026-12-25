@@ -194,6 +194,14 @@ public final class Replay implements AutoCloseable {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 1 && args[0].equals("serve")) {
+            ReplayControl.serve();
+        } else {
+            run();
+        }
+    }
+
+    static void run() throws Exception {
         String mode = System.getenv().getOrDefault("REPLAY_MODE", "demo");
         Path path = Path.of("/replay/observations.ndjson");
         String id = mode.equals("file") ? fingerprint(path) : hash("guoyuan.synthetic.v1");
