@@ -1,0 +1,79 @@
+x-feature-package: &feature-package
+  type: bind
+  source: ${GUOYUAN_FEATURE_PACKAGE_DIR:-./cleaned-data/feature-package}
+  target: /feature-package
+  read_only: true
+  bind: {create_host_path: false}
+
+services:
+  prepare: !reset null
+  export-features: !reset null
+  init-feature-warehouse: !reset null
+  jobmanager: !reset null
+  taskmanager: !reset null
+  kafka: !reset null
+  topics: !reset null
+  replay: !reset null
+  publish-features:
+    entrypoint: ["python", "-u", "/app/hub/feature_package.py", "restore"]
+    depends_on: !override
+      import-history: {condition: service_completed_successfully}
+      keys: {condition: service_completed_successfully}
+    environment:
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+    volumes: !override
+      - type: bind
+        source: ${GUOYUAN_PACKAGE_DIR:-./cleaned-data/warehouse}
+        target: /package
+        read_only: true
+        bind: {create_host_path: false}
+      - *feature-package
+      - feature-result:/result
+      - write-keys:/write:ro
+      - read-keys:/read:ro
+      - alert-keys:/alerts:ro
+  alert-service:
+    depends_on: !override
+      publish-features: {condition: service_completed_successfully}
+    environment:
+      GUOYUAN_PRECOMPUTED_FEATURES: "true"
+      ALERT_PUBLISH: "false"
+    volumes: !override
+      - alert-keys:/run/guoyuan:ro
+      - type: bind
+        source: ${GUOYUAN_FEATURE_PACKAGE_DIR:-./cleaned-data/feature-package}/rule
+        target: /rules
+        read_only: true
+        bind: {create_host_path: false}
+  dashboard:
+    depends_on: !override
+      publish-features: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+    environment:
+      GUOYUAN_PRECOMPUTED_FEATURES: "true"
+    ports: !reset []
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /api/stream/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r status <&3
+          [[ "$$status" == *" 200 "* ]]
+      interval: 4s
+      timeout: 4s
+      start_period: 120s
+      retries: 30
+    volumes: !override
+      - read-keys:/run/guoyuan:ro
+      - type: bind
+        source: ${GUOYUAN_FEATURE_PACKAGE_DIR:-./cleaned-data/feature-package}/research
+        target: /research
+        read_only: true
+        bind: {create_host_path: false}
+
+volumes:
+  prepared: !reset null
+  kafka-data: !reset null

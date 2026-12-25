@@ -6,6 +6,7 @@ export type FeatureRow = {
   assetId?: string; availableAt: string | null; sourceAvailableAt: string | null
   qualityStatus: 'ok' | 'warmup' | 'nonpositive_price'; sampleCount: number
   measure: 'close' | 'yield'; value: string | number; featureVersion: string
+  sourceFileId: string; sourceLine: number; eventTypes: string[]
   modelVersion: string | null; stateName: string | null; simulated: boolean; writtenAt: string
   volatility20: Num; momentum20: Num; drawdown20: Num; separation: Num
   indicatorVersion?: string; indicatorSamples?: Num
@@ -42,7 +43,7 @@ export function useRefresh() {
 }
 
 // Keep a successful same-scope snapshot visible while fetching a newer one.
-export function useQuery<T>(read: Reader, path: string, revision = '') {
+export function useQuery<T>(read: (path: string, signal: AbortSignal) => Promise<T>, path: string, revision = '') {
   const panelRevision = useContext(PanelRevision)
   const [result, setResult] = useState<{ path: string; data?: T; error?: boolean }>()
   const [retry, setRetry] = useState(0)
@@ -50,7 +51,7 @@ export function useQuery<T>(read: Reader, path: string, revision = '') {
     if (!path) return
     const controller = new AbortController()
     const { signal } = controller
-    read<T>(path, signal).then(data => {
+    read(path, signal).then(data => {
       if (!signal.aborted) setResult({ path, data })
     }).catch(() => {
       if (!signal.aborted) setResult({ path, error: true })

@@ -1,6 +1,7 @@
 from base64 import b64encode
 import json
 import os
+from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -19,6 +20,7 @@ DISPLAY_NAMES = {
 }
 COLUMN_TYPES = {
     'UInt64': 'BIGINT', 'UInt32': 'INT', 'Date32': 'DATE', 'DateTime64': 'DATETIME',
+    'Float64': 'DOUBLE', 'UInt8': 'TINYINT', 'Int8': 'TINYINT', 'Bool': 'BOOLEAN', 'Array': 'ARRAY',
     'String': 'STRING', 'FixedString': 'STRING', 'Decimal': 'DECIMAL', 'Tuple': 'TUPLE',
     'bigint': 'BIGINT', 'char': 'CHAR', 'varchar': 'VARCHAR', 'date': 'DATE',
     'int': 'INT', 'text': 'TEXT', 'datetime': 'DATETIME', 'json': 'JSON',
@@ -83,21 +85,32 @@ def column(name, native):
         base = base.split('(', 1)[1][:-1]
     base = base.split('(', 1)[0].split()[0]
     result = {'name': name, 'dataType': COLUMN_TYPES.get(base, 'UNKNOWN'), 'dataTypeDisplay': native}
+    if base == 'Array':
+        element = native[native.index('Array(') + len('Array('):-1]
+        result['arrayDataType'] = column(name, element)['dataType']
     if base in ('char', 'varchar'):
         result['dataLength'] = int(native.split('(', 1)[1].split(')', 1)[0])
     return result
 
 
-def table_columns(cursor, facts, dictionary):
-    tables = clickhouse('SELECT name, type FROM system.columns '
-                        f"WHERE database = '{DATABASE}' AND table = '{facts}' ORDER BY position FORMAT JSONEachRow")
+def clickhouse_columns(table):
+    response = clickhouse('SELECT name, type FROM system.columns '
+                          f"WHERE database = '{DATABASE}' AND table = '{table}' ORDER BY position FORMAT JSONEachRow")
+    return [column(item['name'], item['type']) for item in map(json.loads, response.splitlines())]
+
+
+def mysql_columns(cursor, table, database=DATABASE):
     cursor.execute('SELECT COLUMN_NAME, COLUMN_TYPE FROM information_schema.COLUMNS '
-                   'WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION', (DATABASE, dictionary))
-    fact_columns = [column(item['name'], item['type']) for item in map(json.loads, tables.splitlines())]
-    dictionary_columns = [column(name, native) for name, native in cursor.fetchall()]
-    if not fact_columns or not dictionary_columns:
+                   'WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s ORDER BY ORDINAL_POSITION', (database, table))
+    return [column(name, native) for name, native in cursor.fetchall()]
+
+
+def table_columns(cursor, facts, dictionary):
+    facts_columns = clickhouse_columns(facts)
+    dictionary_columns = mysql_columns(cursor, dictionary)
+    if not facts_columns or not dictionary_columns:
         raise ValueError(f'Missing warehouse schema for {facts} or {dictionary}')
-    return fact_columns, dictionary_columns
+    return facts_columns, dictionary_columns
 
 
 def put(token, path, payload):
@@ -255,6 +268,91 @@ def register_dataset(token, cursor, dataset, batch, bucket, schemas):
         if not actual[edge_key].get('lineageDetails', {}).get('columnsLineage'):
             raise ValueError(f'{facts} has missing column lineage')
     print(f"{fact['fullyQualifiedName']}: {len(expected)} lineage edges and field mappings verified, batch {dataset['batch_id']}")
+    return normalized, fact, dimension
+
+
+def register_features(token, datasets, bucket, schemas):
+    result = Path('/result/id').read_text().strip()
+    identity = json.loads(Path('/result/manifest.json').read_bytes())
+    batches = clickhouse('SELECT result_batch_id, manifest_key FROM current_feature_result '
+                         'INNER JOIN feature_result_publication USING (batch_id, result_batch_id) '
+                         'FORMAT JSONEachRow')
+    if not any(row['result_batch_id'] == result for row in map(json.loads, batches.splitlines())):
+        raise ValueError('Flink result batch has not been published')
+    description = f"结果批次 `{result}` · 清单 `s3://{BUCKET}/features/{result}/manifest.json`"
+    registered = {}
+    names = ('dws_asset_daily_feature', 'dws_market_daily_feature', 'ads_asset_daily_regime',
+             'ads_asset_pattern_event', 'ads_asset_pattern_evidence', 'audit_flink_late_observation')
+    for name in names:
+        columns = clickhouse_columns(name)
+        if not columns:
+            raise ValueError(f'Missing feature table {name}')
+        registered[name] = put(token, 'tables', {
+            'name': name, 'databaseSchema': schemas['clickhouse'], 'columns': columns, 'description': description,
+        })
+    daily, market, regime, event, evidence, late = (registered[name] for name in names)
+    put(token, 'services/pipelineServices', {'name': 'guoyuan_flink', 'serviceType': 'CustomPipeline'})
+    prepare, flink, risk = (put(token, 'pipelines', {'name': name, 'service': 'guoyuan_flink',
+                           'description': description}) for name in ('prepare_replay', 'daily_features', 'alert_scoring'))
+    put(token, 'services/messagingServices', {'name': 'guoyuan_kafka', 'serviceType': 'Kafka'})
+    replay, vector = (put(token, 'topics', {'name': name, 'service': 'guoyuan_kafka', 'partitions': 1})
+                      for name in ('guoyuan.market.replay.v1', 'guoyuan.risk.features.v1'))
+    models, rule = (put(token, 'containers', {
+        'name': f'{name}_{result}', 'displayName': label, 'service': STORAGE_SERVICE,
+        'parent': reference(bucket, 'container'), 'fullPath': f's3://{BUCKET}/features/{result}/{name}',
+        'description': f'{description} · `{version}`',
+    }) for name, label, version in (
+        ('models', '冻结市场状态模型', identity['models_sha256']),
+        ('rule.json', '冻结高波动预警规则', identity['rule_version']),
+    ))
+    mysql_db = put(token, 'databases', {'name': 'default', 'service': 'guoyuan_mysql'})
+    alerts_schema = put(token, 'databaseSchemas', {'name': 'guoyuan_alerts', 'database': mysql_db['fullyQualifiedName']})
+    with pymysql.connect(host='mysql', user='alert_service', password=Path('/alerts/alerts_mysql').read_text().strip(),
+                         database='guoyuan_alerts') as connection:
+        with connection.cursor() as cursor:
+            risk_daily, alert_event = (put(token, 'tables', {
+                'name': name, 'databaseSchema': alerts_schema['fullyQualifiedName'],
+                'columns': mysql_columns(cursor, name, 'guoyuan_alerts'), 'description': description,
+            }) for name in ('risk_daily', 'alert_event'))
+    asset_product, _, assets = datasets['dwd_asset_daily']
+    indicator_product, _, _ = datasets['dwd_indicator_value']
+    mappings = [
+        (asset_product, 'container', replay, 'topic', prepare, '按交易日生成行情观测和日终封口消息。', []),
+        (indicator_product, 'container', replay, 'topic', prepare, '筛选商品成交额指标观测。', []),
+        (replay, 'topic', daily, 'table', flink, '按资产和观测类型计算日频及滚动特征。', []),
+        (assets, 'table', daily, 'table', flink, '按代码及观测类型写入历史资产 ID。',
+         [('asset_id', 'asset_id', '按历史资产目录查找')]),
+        (replay, 'topic', market, 'table', flink, '对齐四指数和国债曲线，计算成交额与流动性。', []),
+        (indicator_product, 'container', market, 'table', flink, '用成交额和前 20 个有效观测计算流动性。',
+         [('value', 'turnover_trillion', '换算为万亿元'), ('value', 'liquidity_20', '当期成交额除以前 20 期均值，再减 1')]),
+        (daily, 'table', regime, 'table', flink, '从同一结果批次的有效单资产特征读取模型输入。',
+         [('feature_version', 'feature_version', '对应输入特征版本'), ('asset_id', 'asset_id', '对应同一资产')]),
+        (models, 'container', regime, 'table', flink, '按 model_version 读取冻结标准化、PCA 和聚类参数。', []),
+        (daily, 'table', event, 'table', flink, '根据指标交叉和标准分数识别模式。',
+         [('event_rule_id', 'event_rule_id', '对应同一事件规则')]),
+        (regime, 'table', event, 'table', flink, '根据连续状态推断判定状态切换。', []),
+        (event, 'table', evidence, 'table', flink, 'Flink CEP 将匹配证据关联到同一事件。',
+         [('event_id', 'event_id', '匹配已有事件')]),
+        (replay, 'topic', late, 'table', flink, '留存封口后迟到的 Kafka 观测。', []),
+        (daily, 'table', vector, 'topic', flink, '同一滚动窗口生成高波动风险向量。', []),
+        (models, 'container', vector, 'topic', flink, '使用冻结模型中的波动率阈值。', []),
+        (vector, 'topic', risk_daily, 'table', risk, '评分并写入 MySQL 每日预警决策。', []),
+        (rule, 'container', risk_daily, 'table', risk, '加载冻结逻辑回归系数和触发阈值。', []),
+        (risk_daily, 'table', alert_event, 'table', risk, '同一事务登记触发的预警。',
+         [('rule_version', 'rule_version', '对应决策规则'), ('trade_date', 'trade_date', '对应决策交易日')]),
+    ]
+    expected = {}
+    for upstream, src_type, downstream, dst_type, pipeline, details, fields in mappings:
+        key = add_edge(token, reference(upstream, src_type), reference(downstream, dst_type), details, pipeline,
+                       field_mapping(upstream, downstream, fields))
+        expected.setdefault((dst_type, downstream['id']), {})[key] = bool(fields)
+    for (kind, identifier), edges in expected.items():
+        graph = request('GET', f'lineage/{kind}/{identifier}?upstreamDepth=1&downstreamDepth=0', token=token)
+        actual = {(edge['fromEntity'], edge['toEntity']): edge for edge in graph['upstreamEdges']}
+        if any(key not in actual or (fields and not actual[key].get('lineageDetails', {}).get('columnsLineage'))
+               for key, fields in edges.items()):
+            raise ValueError(f'Missing Flink lineage edges or column mappings for {identifier}')
+    print(f'Flink result {result}: {len(mappings)} lineage edges verified')
 
 
 def main():
@@ -267,8 +365,10 @@ def main():
             bucket, schemas = create_catalog(token)
             put(token, 'services/pipelineServices', {'name': 'guoyuan_history', 'serviceType': 'CustomPipeline',
                                                    'displayName': 'Guoyuan 历史数据作业'})
-            for dataset in manifest['datasets']:
-                register_dataset(token, cursor, dataset, keys[dataset['dataset']], bucket, schemas)
+            datasets = {dataset['dataset']: register_dataset(token, cursor, dataset, keys[dataset['dataset']], bucket, schemas)
+                        for dataset in manifest['datasets']}
+            if os.environ.get('GUOYUAN_FEATURE_LINEAGE') == 'true':
+                register_features(token, datasets, bucket, schemas)
 
 
 if __name__ == '__main__':

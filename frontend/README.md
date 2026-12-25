@@ -6,8 +6,6 @@ React + Vite 看板。通过 API 网关查询数据和订阅实时推送，展�
 
 ## Compose 部署
 
-含任务二的整体验收请使用[单工程启动](../docs/12-任务二特征联调与验收.md)。构建参数 `VITE_FEATURES_ENABLED=true` 打开「特征分析」，登录后访问 `/features`。下列历史工作台部署默认保留原菜单。
-
 从仓库根目录执行 `docker compose up --build -d --wait`，打开 `http://127.0.0.1:18000/`。镜像构建时执行 pnpm 安装和正式构建，Nginx 提供静态页面并将同源 `/api` 和 `/ws` 请求转发到 API 网关。前端端口可通过 `GUOYUAN_FRONTEND_PORT` 设置。OpenMetadata 公开地址由构建参数传入，默认使用 `GUOYUAN_OPENMETADATA_URL` 或 `http://127.0.0.1:8585`，端口跟随 `GUOYUAN_OPENMETADATA_PORT`。
 
 ## 本地开发
@@ -19,7 +17,7 @@ rtk proxy pnpm --dir frontend install --frozen-lockfile
 rtk proxy pnpm --dir frontend dev
 ```
 
-打开 `http://127.0.0.1:5173/`，使用已初始化的账号登录后，默认进入「主页」。在「行情指标」中可以收藏资产、切换资产与日期、按日期查看经济日历及查询指标观测。在「数据目录」中查看已就绪批次与日历质量，或打开「数据血缘」。原型仍可通过 `/prototype.html` 查看。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
+打开 `http://127.0.0.1:5173/`，使用已初始化的账号登录后，默认进入「主页」。在「行情指标」中可以收藏资产、切换资产与日期、按日期查看经济日历及查询指标观测。在「数据目录」中查看已就绪批次与日历质量，或打开「数据血缘」。本地调试「特征分析」时，使用已接通特征服务的网关，并在 `frontend/.env.local` 设置 `VITE_FEATURES_ENABLED=true`。构建命令为 `rtk proxy pnpm --dir frontend build`，构建前会运行 TypeScript 检查。
 
 登录后从侧栏打开「资讯」（`/content`）。右上角可切换分栏阅读、紧凑表格和资讯卡片，三种布局共用筛选、搜索和详情。关键词搜索需启动 [资讯索引](../backend/data-service/README.md#资讯查询)。
 

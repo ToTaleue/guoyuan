@@ -99,6 +99,7 @@ def prepare(warehouse, package, folder, frozen_daily=None):
         "Expected a current full history replay including market turnover",
     )
     require(summary["sha256"] == digest(replay / "observations.ndjson"), "Damaged replay")
+    require(summary["indicators_sha256"] == digest(replay / "indicators.ndjson"), "Damaged indicator replay")
     for model in load(daily / "models.json").values():
         version = model["model_version"]
         require(
@@ -163,7 +164,7 @@ def check_project(project, known, ports):
 def compose(project, env, *args, team=False):
     command = ["docker", "compose", "-p", project]
     if team:
-        command += ["-f", "docker-compose.yml", "-f", "docker-compose.features.yml"]
+        command += ["-f", "docker-compose.warehouse.yml", "-f", "docker-compose.features.yml"]
     else:
         command += ["-f", "docker-compose.stream.yml"]
     subprocess.run(command + list(args), cwd=ROOT, env=env, check=True)

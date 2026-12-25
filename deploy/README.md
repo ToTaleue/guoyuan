@@ -1,6 +1,6 @@
 # 部署
 
-根目录 `docker-compose.yml` 默认启动历史数据仓库、Nacos、后端微服务、API 网关和 Nginx 前端。`lineage` profile 提供 OpenMetadata 及历史血缘初始化。
+根目录 `docker-compose.yml` 在同一个项目恢复历史数据、资讯和预计算特征，并启动统一工作台。`lineage` profile 在同一个项目启用 OpenMetadata。默认包目录和启动命令见 [一键启动](../README.md#一键启动)。历史数据和特征包目录可分别用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定。
 
 [任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
 
@@ -15,18 +15,18 @@
 
 ```sh
 uv run --no-project --python 3.13 --with pyarrow==26.0.1 python data-pipelines/ingest/package_history.py
-docker compose up --build -d --wait adminer
+docker compose -f docker-compose.warehouse.yml up --build -d --wait adminer
 ```
 
 打包命令复用现有清洗流程，生成 `cleaned-data/warehouse/manifest.json`、三份 Parquet、三份字典 CSV、ODS 原件和质量材料。也可用 `GUOYUAN_PACKAGE_DIR` 挂载已生成的同结构包。以上命令仅启动历史数据仓库。Compose 等待三种存储就绪后执行 SQL 和导入，成功后启动 Adminer。全平台启动见[根目录说明](../README.md#一键启动)。
 
 ```sh
-docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT dataset, status FROM ingest_batch ORDER BY dataset;"'
-docker compose exec clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "SHOW TABLES"'
-docker compose logs import-history
+docker compose -f docker-compose.warehouse.yml exec mysql sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u "$MYSQL_USER" "$MYSQL_DATABASE" -e "SHOW TABLES; SELECT dataset, status FROM ingest_batch ORDER BY dataset;"'
+docker compose -f docker-compose.warehouse.yml exec clickhouse sh -c 'clickhouse-client --user "$CLICKHOUSE_USER" --password "$CLICKHOUSE_PASSWORD" --database "$CLICKHOUSE_DB" --query "SHOW TABLES"'
+docker compose -f docker-compose.warehouse.yml logs import-history
 ```
 
-在 [Adminer](http://127.0.0.1:18090/) 选择 MySQL，服务器填 `mysql`，用户填 `guoyuan`，库名填 `guoyuan_data`，默认密码为 `guoyuan-local`。ClickHouse 页面可执行 `SHOW TABLES FROM guoyuan_data`。SeaweedFS 的 S3 端点是 `http://127.0.0.1:18333`，默认访问键为 `guoyuan`，密钥为 `guoyuan-local-secret`。所有发布端口绑定在本机地址，可用 `docker-compose.yml` 里的 `GUOYUAN_*` 变量覆盖。
+在 [Adminer](http://127.0.0.1:18090/) 选择 MySQL，服务器填 `mysql`，用户填 `guoyuan`，库名填 `guoyuan_data`，默认密码为 `guoyuan-local`。ClickHouse 页面可执行 `SHOW TABLES FROM guoyuan_data`。SeaweedFS 的 S3 端点是 `http://127.0.0.1:18333`，默认访问键为 `guoyuan`，密钥为 `guoyuan-local-secret`。所有发布端口绑定在本机地址，可用 `docker-compose.warehouse.yml` 里的 `GUOYUAN_*` 变量覆盖。
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 
@@ -35,22 +35,22 @@ docker compose logs import-history
 源环境准备好 `data/` 原件、历史数据包、`.env` 和已清洗的 `cleaned-data/content/content.jsonl` 后，从仓库根目录运行。基础入库保留已发布的 AI 短报和标的陈述，新增记录仅使用本地存储和搜索服务，模型调用费用为零。
 
 ```sh
-docker compose --profile content up -d --wait openmetadata-search
+docker compose -f docker-compose.warehouse.yml --profile content up -d --wait openmetadata-search
 uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --env-file .env -- \
   python -u data-pipelines/ingest/import_content.py cleaned-data/content/content.jsonl \
   --base-only --expected-records 950335
 
-docker compose --profile content-delivery build import-content
-docker compose --profile content-delivery run --rm --no-deps import-content create release --expected-records 950335
+docker compose -f docker-compose.warehouse.yml --profile content-delivery build import-content
+docker compose -f docker-compose.warehouse.yml --profile content-delivery run --rm --no-deps import-content create release --expected-records 950335
 ```
 
 导入日志每 30 秒输出一行 JSON 进度，并在发布、索引和完成时输出阶段记录。`publish_total` 包含正文归档与 MySQL 提交，`index_total` 包含正文读取、Elasticsearch 写入和刷新。内层阶段用于定位耗时。每 20,000 条新增资讯同步一次搜索。中断后重跑同一条导入命令，已写入的记录会跳过，待同步记录会继续处理。
 
-交付目录 `cleaned-data/content-delivery/release/` 包含带校验值的清单、保留原 ID 的 MySQL 数据、SeaweedFS 对象分卷和 Elasticsearch 索引快照。将目录和同版历史数据包放到目标机器后，在空资讯库上执行下面的命令。已有相同交付包时可以重跑。不同版本使用新的部署卷隔离。
+交付目录 `cleaned-data/content-delivery/release/` 包含带校验值的清单、保留原 ID 的 MySQL 数据、SeaweedFS 对象分卷和 Elasticsearch 索引快照。交付工作台时将目录与另两个交付包一并放到目标机器，然后按根目录说明启动。如果只验收资讯恢复，可在空资讯库上执行下面的命令。已有相同交付包时可以重跑。不同版本使用新的部署卷隔离。
 
 ```sh
-docker compose --profile content-delivery up --build -d --wait import-content frontend adminer
-docker compose logs import-content
+docker compose -f docker-compose.warehouse.yml --profile content-delivery up --build -d --wait import-content frontend adminer
+docker compose -f docker-compose.warehouse.yml logs import-content
 ```
 
 恢复端按分卷并行写入对象、批量装载 MySQL，并通过 Elasticsearch 快照恢复 `guoyuan-content` 别名和索引。恢复中断可续跑已经完成的对象分卷。每个阶段单独计时。验收比对来源条数、抽样资讯版本和归档对象，并检查与历史数据包的资产 ID 对应关系。交付目录根路径可用 `GUOYUAN_CONTENT_PACKAGE_ROOT` 设置，包名可用 `GUOYUAN_CONTENT_PACKAGE_NAME` 设置。
@@ -64,6 +64,6 @@ docker compose logs import-content
 确认新包就位后，在仓库根目录执行以下命令。`down --volumes` 会删除本仓库 MySQL、ClickHouse 和 SeaweedFS 的数据卷。
 
 ```sh
-docker compose down --volumes --remove-orphans
-docker compose up --build -d --wait adminer
+docker compose -f docker-compose.warehouse.yml down --volumes --remove-orphans
+docker compose -f docker-compose.warehouse.yml up --build -d --wait adminer
 ```

@@ -7,5 +7,6 @@ COPY deploy/init/import_history.py deploy/init/init_auth_database.py deploy/init
 COPY deploy/init/mysql ./mysql
 COPY deploy/init/clickhouse ./clickhouse
 COPY deploy/openmetadata/*.py ./openmetadata/
+COPY deploy/hub/feature_warehouse.py deploy/hub/feature_package.py deploy/hub/features.sql ./hub/
 ENV PYTHONPATH=/app
 ENTRYPOINT ["python", "-u", "/app/import_history.py"]

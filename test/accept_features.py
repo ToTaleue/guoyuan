@@ -74,7 +74,7 @@ def response_schemas():
     return schemas
 
 
-def verify(port, username, password, require_research=False, *, internal=False, check_schema=False):
+def verify(port, username, password, require_research=False, *, internal=False, check_schema=False, precomputed=False):
     endpoint = "http://api-gateway:18080" if internal else f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}))
     token = None
@@ -188,15 +188,19 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     check(
         any(r["turnoverBatchId"] == datasets["dwd_indicator_value"] for r in groups), "Indicator mismatch"
     )
-    check(any(r["meanCorrelation60"] is not None for r in groups), "No correlation matrix")
     older = feature("groups", {"batchId": market, "before": groups[0]["tradeDate"], "limit": 1})
     check(older[0] == groups[1], "Group cursor mismatch")
     exact_group = feature("groups", {"batchId": market, "tradeDate": groups[1]["tradeDate"]})
     check(exact_group == groups[1:2], "Group date mismatch")
-    expanded = feature("groups", {"batchId": market, "limit": 20, "votes": "true"})
-    check(len(expanded) == len(groups), "Equity comparison page mismatch")
+    # Turnover may continue beyond the last equity trading day.
+    equity_cutoff = date.fromisoformat(current["tradeDate"]) + timedelta(days=1)
+    equity_params = {"batchId": market, "limit": 20, "before": equity_cutoff.isoformat()}
+    equity_groups = feature("groups", equity_params)
+    check(any(r["meanCorrelation60"] is not None for r in equity_groups), "No correlation matrix")
+    expanded = feature("groups", {**equity_params, "votes": "true"})
+    check(len(expanded) == len(equity_groups), "Equity comparison page mismatch")
     comparable = 0
-    for row, original in zip(expanded, groups, strict=True):
+    for row, original in zip(expanded, equity_groups, strict=True):
         votes = row.pop("equityVotes")
         check(original == row, "Group projection changed unrelated fields")
         check([m["windCode"] for m in votes["members"]] == row["equityCodes"], "Unexpected vote order")
@@ -225,7 +229,10 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         check(all(row["tradeDate"] < compound[-1]["tradeDate"] for row in earlier), "CEP page overlap")
     feature("groups", {"batchId": "invalid"}, status=400)
     risk = feature("alerts", params)
-    check(risk["status"]["consuming"], "Alert consumer offline")
+    if precomputed:
+        check(not risk["status"]["consuming"] and not risk["status"]["publishing"], "Historical alerts must be paused")
+    else:
+        check(risk["status"]["consuming"], "Alert consumer offline")
     for rows in risk["history"].values():
         for row in rows:
             check(assets[row["windCode"]]["assetId"] == row["assetId"], "Alert ID mismatch")

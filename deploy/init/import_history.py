@@ -27,17 +27,23 @@ BUSINESS_KEYS = {
 CALENDAR_VALUES = ('former', 'forecast', 'actual')
 
 
-def clickhouse(query, data=None):
+def clickhouse_request(query, data=None, *, gzip=False):
     params = urlencode({'database': DATABASE, 'query': query, 'wait_end_of_query': 1,
                         'input_format_null_as_default': 0})
     request = Request(f'http://clickhouse:8123/?{params}', method='POST', data=data or b'', headers={
         'X-ClickHouse-User': 'guoyuan', 'X-ClickHouse-Key': os.environ['CLICKHOUSE_PASSWORD'],
     })
+    if gzip:
+        request.add_header('Content-Encoding', 'gzip')
     try:
-        with urlopen(request, timeout=180) as response:
-            return response.read().decode().strip()
+        return urlopen(request, timeout=180)
     except HTTPError as error:
         raise RuntimeError(error.read().decode().strip()) from error
+
+
+def clickhouse(query, data=None):
+    with clickhouse_request(query, data) as response:
+        return response.read().decode().strip()
 
 
 def apply_ddl(directory, execute):
@@ -234,6 +240,19 @@ def import_package(cursor, manifest):
     if cursor.fetchone()[0] != 1:
         raise RuntimeError('Could not acquire history import lock')
     apply_ddl('mysql', cursor.execute)
+    # The table definition only adds this index on fresh databases.
+    cursor.execute("""
+        SELECT 1 FROM information_schema.statistics
+        WHERE table_schema = DATABASE() AND table_name = 'dwd_content_item'
+          AND index_name = 'content_date_id'
+        LIMIT 1
+        """)
+    if cursor.fetchone() is None:
+        cursor.execute("""
+            ALTER TABLE dwd_content_item ADD INDEX content_date_id (content_date, content_id),
+            ALGORITHM=INPLACE, LOCK=NONE
+            """)
+        print('dwd_content_item: added content_date_id index')
     apply_ddl('clickhouse', clickhouse)
     cursor.execute('SELECT package_id FROM ingest_package WHERE package_id <> %s LIMIT 1', (package_id,))
     if cursor.fetchone():

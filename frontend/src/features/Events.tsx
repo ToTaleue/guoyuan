@@ -18,7 +18,7 @@ type RiskHistory = {
   history: { events: { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string }[] }
 }
 
-function SignalDetail({ item }: { item: Signal }) {
+export function SignalDetail({ item }: { item: Signal }) {
   const event = (kind: string) => item.eventTypes.includes(kind)
   return <details className="fh-signal">
     <summary>
@@ -37,6 +37,15 @@ function SignalDetail({ item }: { item: Signal }) {
     <p>{item.windCode} · 源行 {item.sourceLine} · {item.eventVersion}</p>
     <p>规则 {item.eventRuleId}</p><p>事件 {item.eventId}</p>
   </details>
+}
+
+export function DayEvents({ row, read }: { row: FeatureRow; read: Reader }) {
+  const query = new URLSearchParams({ batchId: row.batchId, windCode: row.windCode, tradeDate: row.tradeDate })
+  const events = useQuery<Signal[]>(read, row.eventTypes?.length ? 'events?' + query : '')
+  if (!row.eventTypes?.length) return <p className="fh-note">当日无模式事件</p>
+  if (events.error) return <p className="fh-note">事件查询失败 <button onClick={events.reload}>重试</button></p>
+  if (!events.data) return <p className="fh-note">正在读取事件…</p>
+  return <>{events.data.map(item => <SignalDetail key={item.eventId} item={item}/>)}</>
 }
 
 export function Events({ selected, read }: { selected: FeatureRow; read: Reader }) {
@@ -83,6 +92,7 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
     {risks.error ? <p className="fh-note">预警服务不可用 <button onClick={risks.reload}>重试</button></p> :
       !risks.data ? <p className="fh-note">正在获取预警…</p> :
       risks.data.status.disabled ? <p className="fh-note">预警规则未启用</p> :
+      !risks.data.status.consuming ? <p className="fh-note">实时预警消费已暂停</p> :
       !risks.data.history.events.length ? <p className="fh-note">暂无高波动预警</p> :
       risks.data.history.events.map(item => <div key={item.eventId} className="fh-caption">
         <span>{item.tradeDate} · {[item.crossing && '波动上穿', item.newShock && '冲击触发'].filter(Boolean).join(' / ')}</span>

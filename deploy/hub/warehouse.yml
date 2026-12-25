@@ -1,31 +1,37 @@
-# Keep the same DNS names on the warehouse bridge without colliding with the stream stores.
+# Both application networks use the same warehouse stores.
 services:
   mysql: !reset null
   clickhouse: !reset null
   seaweedfs: !reset null
   adminer: !reset null
   frontend: !reset null
-  openmetadata-search: !reset null
-  openmetadata-db-init: !reset null
-  openmetadata-migrate: !reset null
-  openmetadata-server: !reset null
-  lineage-init: !reset null
   history-mysql:
-    extends: {file: docker-compose.yml, service: mysql}
+    extends: {file: docker-compose.warehouse.yml, service: mysql}
     ports: !reset []
     networks:
       warehouse: {aliases: [mysql]}
+      default: {aliases: [mysql]}
     volumes: !override [history-mysql:/var/lib/mysql]
   history-clickhouse:
-    extends: {file: docker-compose.yml, service: clickhouse}
+    extends: {file: docker-compose.warehouse.yml, service: clickhouse}
     ports: !reset []
     networks:
       warehouse: {aliases: [clickhouse]}
+      default: {aliases: [clickhouse]}
   history-seaweedfs:
-    extends: {file: docker-compose.yml, service: seaweedfs}
+    extends: {file: docker-compose.warehouse.yml, service: seaweedfs}
     ports: !reset []
     networks:
       warehouse: {aliases: [seaweedfs]}
+      default: {aliases: [seaweedfs]}
+    depends_on:
+      init-object-store: {condition: service_completed_successfully}
+    command: ["mini", "-dir=/data", "-ip=seaweedfs", "-ip.bind=0.0.0.0", "-master.telemetry=false",
+              "-admin.allowInsecureBind=false", "-s3.config=/iam/identities.json",
+              "-bucket=guoyuan-ods,guoyuan-state,guoyuan-archive"]
+    environment: !reset {}
+    volumes:
+      - hub-iam:/iam:ro
   import-history:
     networks: [warehouse]
     depends_on: !override
@@ -36,23 +42,72 @@ services:
     networks: [warehouse]
     depends_on: !override
       history-mysql: {condition: service_healthy}
+  openmetadata-db-init:
+    networks: [warehouse]
+    depends_on: !override
+      history-mysql: {condition: service_healthy}
+  openmetadata-search:
+    networks: [warehouse]
+    environment:
+      ES_JAVA_OPTS: -Xms384m -Xmx384m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2
+      xpack.ml.enabled: "false"
+    ports: !reset []
+    healthcheck:
+      start_period: 180s
+    volumes: !override
+      - openmetadata-search-data:/usr/share/elasticsearch/data
+  openmetadata-migrate:
+    networks: [warehouse]
+    depends_on:
+      import-history: {condition: service_completed_successfully}
+    environment:
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m -XX:ActiveProcessorCount=2
+  openmetadata-server:
+    networks: [warehouse]
+    depends_on:
+      publish-features: {condition: service_completed_successfully}
+    environment:
+      OPENMETADATA_HEAP_OPTS: -Xms128m -Xmx512m
+      JAVA_TOOL_OPTIONS: -XX:MaxDirectMemorySize=192m -XX:ActiveProcessorCount=2
+  lineage-init:
+    networks: [warehouse]
+    depends_on:
+      publish-features: {condition: service_completed_successfully}
+      alert-service: {condition: service_healthy}
+    volumes:
+      - feature-result:/result:ro
+      - alert-keys:/alerts:ro
+    environment:
+      GUOYUAN_FEATURE_LINEAGE: "true"
   auth-service:
     environment:
       GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-admin}
       GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:?Set the local administrator password in .env}
     networks: [warehouse]
   nacos:
+    ports: !reset []
     networks: [warehouse]
+    healthcheck:
+      start_period: 180s
   data-service:
-    networks: !override [warehouse, features]
+    networks: [warehouse, features]
+    healthcheck:
+      start_period: 90s
   push-service:
     networks: [warehouse]
+  sentinel-dashboard:
+    networks: [warehouse]
+    ports: !reset []
   api-gateway:
-    networks: !override [warehouse, features]
+    networks: [warehouse, features]
+    environment:
+      GUOYUAN_FEATURE_URL: http://task2-features:8081
+    healthcheck:
+      start_period: 60s
 
 networks:
   warehouse:
-  features: !override {}
+  features:
 
 volumes:
   mysql-data: !reset null

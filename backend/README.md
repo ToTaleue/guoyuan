@@ -14,7 +14,7 @@ Spring Boot 多模块项目。网关对接前端，各服务负责认证、查�
 在仓库根目录准备历史数据包后，把 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD` 加入本地 `.env`，或在当前 shell 导出这两个变量。首次启动用这组凭据在 MySQL 中初始化管理员。管理员登录后可通过 `POST /api/auth/accounts` 为其他人开通普通账号。
 
 ```sh
-rtk proxy docker compose up --build -d --wait
+rtk proxy docker compose -f docker-compose.warehouse.yml up --build -d --wait
 ```
 
 前端由 Nginx 提供，监听 `127.0.0.1:18000`。网关监听 `127.0.0.1:18080`，Nacos 控制台监听 `127.0.0.1:18880`，Adminer 监听 `127.0.0.1:18090`。认证和行情服务在 Compose 内网注册到 Nacos，由网关按服务名转发。服务配置从 `application.yml` 和环境变量读取。
@@ -40,4 +40,4 @@ rtk proxy backend/mvnw -f backend/pom.xml verify
 - [数据服务覆盖率](data-service/target/site/jacoco/index.html)
 - [API 网关覆盖率](api-gateway/target/site/jacoco/index.html)
 
-仅启动历史数据仓库时运行 `docker compose up --build -d --wait adminer`，联合演示 OpenMetadata 时启用 `lineage` profile。
+仅启动历史数据仓库时运行 `docker compose -f docker-compose.warehouse.yml up --build -d --wait adminer`，联合演示 OpenMetadata 时启用 `lineage` profile。

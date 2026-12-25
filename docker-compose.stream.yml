@@ -109,7 +109,12 @@ services:
       - seaweed-data:/data
     healthcheck:
       <<: *ready
-      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status"]
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO /dev/null http://127.0.0.1:8333/status &&
+          wget -qO /dev/null http://127.0.0.1:8888/buckets/guoyuan-state/ &&
+          wget -qO /dev/null http://127.0.0.1:8888/buckets/guoyuan-archive/
 
   archive:
     profiles: ["archive"]
