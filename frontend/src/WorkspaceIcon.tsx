@@ -1,16 +1,14 @@
 import {
   Activity, ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, ChartNoAxesCombined,
-  Check, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChevronsUpDown,
-  CircleHelp, Compass, Database, Download, GitFork, Globe, House, Inbox, Languages,
-  Layers, LayoutGrid, List, LogOut, Moon, PanelLeft, RotateCcw, Search, Settings,
-  Sparkles, Star, Table2, UserRound, X,
+  Check, ChevronLeft, ChevronRight, ChevronsUpDown, Compass, Database, Download,
+  GitFork, Globe, House, Inbox, Layers, LayoutGrid, List, LogOut, Moon, PanelLeft,
+  RotateCcw, Search, Sparkles, Star, Table2, X,
 } from 'lucide-react'
 
 const icons = {
   home: House, chart: ChartNoAxesCombined, compass: Compass, lineage: GitFork,
-  database: Database, table: Table2, inbox: Inbox, globe: Globe, user: UserRound,
-  help: CircleHelp, settings: Settings, moon: Moon, exit: LogOut, languages: Languages,
-  right: ChevronRight, left: ChevronLeft, up: ChevronUp, down: ChevronDown, both: ChevronsUpDown,
+  database: Database, table: Table2, inbox: Inbox, globe: Globe, moon: Moon, exit: LogOut,
+  right: ChevronRight, left: ChevronLeft, both: ChevronsUpDown,
   panel: PanelLeft, grid: LayoutGrid, list: List, calendar: CalendarDays, layers: Layers,
   check: Check, heart: Activity, search: Search, arrow: ArrowUpRight, star: Star,
   close: X, spark: Sparkles, rise: ArrowUp, fall: ArrowDown, reset: RotateCcw, download: Download,

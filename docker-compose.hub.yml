@@ -1,4 +1,0 @@
-# Compatibility entry point for the unified workbench.
-name: guoyuan-integrated
-include:
-  - docker-compose.yml

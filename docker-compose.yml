@@ -1,7 +1,7 @@
 # Workbench with historical data, content and verified feature results.
 name: guoyuan-integrated
 include:
-  - path: [docker-compose.warehouse.yml, docker-compose.features.yml, deploy/hub/warehouse.yml, deploy/hub/snapshot-warehouse.yml]
+  - path: [docker-compose.warehouse.yml, deploy/hub/warehouse.yml, deploy/hub/snapshot-warehouse.yml]
   - path: [docker-compose.stream.yml, deploy/hub/stream.yml, deploy/hub/snapshot.yml]
 
 services:

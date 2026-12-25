@@ -4,7 +4,8 @@ import json
 import os
 from pathlib import Path
 
-from start import load, require, verify, wait_for_replay
+from start import load, require, wait_for_replay
+from accept_features import verify
 
 
 def main():

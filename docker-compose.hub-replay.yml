@@ -1,7 +1,7 @@
 # Native full-history stack. Keep the standalone deployment contracts in their own files.
 name: guoyuan-integrated-replay
 include:
-  - path: [docker-compose.warehouse.yml, docker-compose.features.yml, deploy/hub/warehouse.yml]
+  - path: [docker-compose.warehouse.yml, deploy/hub/warehouse.yml]
   - path: [docker-compose.stream.yml, deploy/hub/stream.yml]
 
 services:

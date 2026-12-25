@@ -13,7 +13,7 @@ import boto3
 from botocore.config import Config
 import pymysql
 
-from import_history import archive_object, BUCKET, clickhouse, DATABASE, json_bytes, read_manifest, PACKAGE
+from import_history import archive_object, clickhouse, DATABASE, json_bytes, read_manifest, PACKAGE
 
 PREPARED = Path("/prepared")
 POLICY = {"EVENT_Z": "3", "EVENT_CONFIRM": "2", "EVENT_HORIZON": "5"}
