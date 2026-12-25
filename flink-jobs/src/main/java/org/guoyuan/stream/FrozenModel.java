@@ -60,6 +60,12 @@ final class FrozenModel {
         }
         if (!row.get("window_status").equals("ok") ||
                 row.get("trade_date").toString().compareTo(model.required("train_end").asText()) <= 0) return;
+        if (equityInputs) {
+            require(Indicators.VERSION.equals(row.get("indicator_version"))
+                    && row.get("indicator_samples") instanceof Number, "Missing technical indicators");
+            // A replay starting after training can have 20 changes before the 26th close seeds DIF.
+            if (((Number) row.get("indicator_samples")).intValue() < 26) return;
+        }
         JsonNode fields = model.get("features");
         double[] z = new double[fields.size()];
         for (int j = 0; j < z.length; j++) {
@@ -117,7 +123,6 @@ final class FrozenModel {
 
     // Keep stored indicators in their native units. Only model inputs use the one-basis-point floor.
     private static Object equityInput(Map<String, Object> row, String key) {
-        require(Indicators.VERSION.equals(row.get("indicator_version")), "Missing technical indicators");
         double sigma = Math.max((double) row.get("volatility_20"), 0.0001);
         return switch (key) {
             case "momentum_scaled_20" -> (double) row.get("momentum_20") / sigma;

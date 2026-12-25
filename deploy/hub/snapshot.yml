@@ -37,6 +37,8 @@ services:
       publish-features: {condition: service_completed_successfully}
     environment:
       GUOYUAN_PRECOMPUTED_FEATURES: "true"
+      # Replay-only overrides must not force a reminder setting onto an older, read-only package.
+      ALERT_PROFILE: balanced
       ALERT_PUBLISH: "false"
     volumes: !override
       - alert-keys:/run/guoyuan:ro

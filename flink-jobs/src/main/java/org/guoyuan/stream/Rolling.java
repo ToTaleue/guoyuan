@@ -16,6 +16,7 @@ import org.apache.flink.util.Collector;
 
 /** Keep the last 20 observations per asset in checkpointed keyed state, not in the JVM cache. */
 final class Rolling extends KeyedProcessFunction<String, Observation, String> {
+    private final String modelDirectory;
     private transient ListState<Observation> history;
     private transient Map<String, FrozenModel> models;
     private transient ValueState<double[]> prior;
@@ -23,6 +24,14 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
     private transient ValueState<PatternState> patterns;
     private transient PatternState.Rules rules;
     private transient boolean profile;
+
+    Rolling() {
+        this("/replay/models");
+    }
+
+    Rolling(String modelDirectory) {
+        this.modelDirectory = modelDirectory;
+    }
 
     @Override
     public void open(OpenContext context) throws Exception {
@@ -67,7 +76,7 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
         if (value.model_version != null) {
             FrozenModel model = models.get(value.model_version);
             if (model == null) {
-                model = new FrozenModel(Path.of("/replay/models"), value.model_version);
+                model = new FrozenModel(Path.of(modelDirectory), value.model_version);
                 models.put(value.model_version, model);
             }
             long inference = profile ? System.nanoTime() : 0;
