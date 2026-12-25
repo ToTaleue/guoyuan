@@ -1,5 +1,14 @@
 type Query {
     assets: [Asset!]!
+    datasets: [Dataset!]
+    dailyPrices(assetId: ID!, from: String, to: String, batchId: ID): DailySeries
+    indicators: [Indicator!]
+    indicatorObservations(indicatorId: ID!, from: String!, to: String!): Observations
+    calendar(date: String): CalendarDay
+    content(from: String, to: String, sourceTypes: [String!], assetId: ID, limit: Int! = 20, cursor: String): ContentPage
+    dataQuality: DataQualityReport
+    featureHistory(batchId: ID!, assetId: ID!, measure: String!, tradeDate: String, before: String, limit: Int! = 120): [FeatureDay!]
+    marketStates(batchId: ID!, from: String!, to: String!): [MarketState!]
 }
 
 type Asset {
@@ -10,3 +19,186 @@ type Asset {
     measure: String!
     unit: String!
 }
+
+type Dataset {
+    name: String!
+    batchId: ID!
+    targets: [ImportTarget!]!
+    lineageUrl: String!
+}
+
+type ImportTarget {
+    table: String!
+    rowCount: String!
+    status: String!
+}
+
+type DailySeries {
+    assetId: ID!
+    measure: String!
+    unit: String!
+    from: String!
+    to: String!
+    batchId: ID!
+    lineageUrl: String!
+    points: [PricePoint!]!
+}
+
+type PricePoint {
+    tradeDate: String!
+    value: String!
+    sourceFileId: ID!
+    sourceLine: String!
+}
+
+type Indicator {
+    indicatorId: ID!
+    code: String!
+    name: String!
+    frequency: String
+    unit: String
+    coverage: IndicatorCoverage
+}
+
+type IndicatorCoverage {
+    startDate: String!
+    endDate: String!
+    rowCount: String!
+}
+
+type Observations {
+    indicatorId: ID!
+    from: String!
+    to: String!
+    batchId: ID!
+    lineageUrl: String!
+    points: [IndicatorPoint!]!
+}
+
+type IndicatorPoint {
+    date: String!
+    value: String!
+    sourceFileId: ID!
+    sourceSheet: String!
+    sourceRow: String!
+    sourceColumn: String!
+}
+
+type CalendarDay {
+    date: String
+    batchId: ID!
+    lineageUrl: String!
+    events: [CalendarEvent!]!
+}
+
+type CalendarEvent {
+    release: CalendarRelease!
+    definition: CalendarDefinition
+}
+
+type CalendarRelease {
+    releaseId: ID!
+    clock: Int!
+    seriesId: ID
+    regionCode: String!
+    fallbackName: String
+    formerValue: String
+    formerStatus: String!
+    forecastValue: String
+    forecastStatus: String!
+    actualValue: String
+    actualStatus: String!
+}
+
+type CalendarDefinition {
+    seriesId: ID!
+    name: String!
+    unit: String
+    category: String!
+}
+
+type ContentPage {
+    items: [ContentItem!]!
+    nextCursor: String
+    totalCount: String!
+}
+
+type ContentItem {
+    contentId: ID!
+    title: String
+    sourceType: String!
+    contentDate: String!
+    publishedAt: String
+    publisher: Publisher
+    sourceCoverage: String!
+    previewText: String
+}
+
+type Publisher {
+    publisherId: ID!
+    displayName: String!
+}
+
+type FeatureDay {
+    batchId: ID!
+    assetId: ID!
+    windCode: String!
+    measure: String!
+    tradeDate: String!
+    value: String!
+    featureVersion: String!
+    indicatorVersion: String
+    qualityStatus: String!
+    sampleCount: Int!
+    availableAt: String
+    sourceAvailableAt: String
+    stateName: String
+    modelVersion: String
+    volatility20: Float
+    momentum20: Float
+    drawdown20: Float
+    ema12: Float
+    ema26: Float
+    macdDif: Float
+    macdDea: Float
+    macdHist2x: Float
+    rsi14: Float
+    bollingerUpper20: Float
+    bollingerMid20: Float
+    bollingerLower20: Float
+}
+
+type MarketState {
+    batchId: ID!
+    assetId: ID!
+    windCode: String!
+    measure: String!
+    tradeDate: String!
+    stateName: String
+}
+
+type DataQualityReport {
+    checkedAt: String!
+    sources: [SourceQuality!]!
+}
+
+type SourceQuality {
+    source: String!
+    batchId: ID
+    readyAt: String
+    firstDate: String
+    lastDate: String
+    available: Boolean!
+    checks: [QualityCheck!]!
+}
+
+type QualityCheck {
+    name: String!
+    dimension: QualityDimension!
+    observed: String
+    expected: String
+    status: QualityStatus!
+}
+
+enum QualityDimension { COMPLETENESS CONSISTENCY TIMELINESS }
+enum QualityStatus { PASS REVIEW UNVERIFIED OBSERVED }
