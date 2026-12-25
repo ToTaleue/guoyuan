@@ -226,3 +226,10 @@
 }
 
 .market-content-link { padding: 10px 2px 0; font-size: 13px; }
+
+.source-file-table td:first-child { min-width: 210px; white-space: normal; overflow-wrap: anywhere; }
+.source-file-actions { display: flex; align-items: center; gap: 12px; }
+.source-file-table .source-sheet-list { margin: 0; }
+.source-sheet-list summary { cursor: pointer; color: var(--accent); }
+.source-sheet-list > div { margin-top: 8px; }
+.source-file-pages { margin: 14px 16px; }

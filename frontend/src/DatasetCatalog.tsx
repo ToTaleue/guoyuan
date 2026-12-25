@@ -5,6 +5,7 @@ import { calendarQualityPath, datasetPath, loadPageData, readPageData } from './
 import { Icon } from './WorkspaceIcon'
 import { LoadingText } from './Loading'
 import { SourceDetails } from './SourceDetails'
+import { SourceFileCatalog, type SourceFile } from './SourceFileCatalog'
 
 type Target = { table: string; rowCount: number; status: string }
 type Dataset = { name: string; batchId: string; targets: Target[]; lineageUrl: string }
@@ -72,6 +73,7 @@ function SourceLookup({ sourceId, ...props }: Props & { sourceId: string }) {
 }
 export function DatasetCatalog(props: Props) {
   const result = useData<Dataset[]>(datasetPath, props)
+  const files = useData<SourceFile[]>('/api/data/sources', props)
   const [params] = useSearchParams()
   const [query, setQuery] = useState('')
   const source = params.get('source')
@@ -88,6 +90,11 @@ export function DatasetCatalog(props: Props) {
         return <tr key={dataset.name}><td><strong>{datasetNames[dataset.name]}</strong><div className="table-secondary">{dataset.name}</div><details><summary>批次标识</summary><code className="batch-code">{dataset.batchId}</code></details></td><td>{fact ? count(fact.rowCount) : '—'}</td><td>{dim ? count(dim.rowCount) : '—'}<div className="table-secondary">{dim?.table}</div></td><td>{files ? count(files.rowCount) : '—'}</td><td><span className={`ready-status ${fact?.status === 'ready' ? 'is-ready' : ''}`}>{fact?.status === 'ready' ? <><Icon name="check" size={12}/>已就绪</> : fact?.status ?? '未知'}</span></td><td><a href={dataset.lineageUrl} target="_blank" rel="noreferrer">查看 <Icon name="arrow" size={13}/></a></td></tr>
       })}</tbody></table></div>
       <ResultsState {...result}/>{!result.loading && !result.error && shown.length === 0 && <div className="event-empty">暂无符合条件的数据集</div>}
+    </section>
+    <section className="market-panel catalog-panel">
+      <div className="panel-heading"><strong>逐文件核对</strong></div>
+      {files.data && <SourceFileCatalog files={files.data} {...props}/>}
+      <ResultsState {...files}/>
     </section>
     <CalendarQuality {...props}/>
   </div>
