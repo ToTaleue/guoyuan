@@ -13,6 +13,7 @@ from evaluation import (
     concentration,
     decisions,
     digest,
+    episode_diagnostics,
     episode_stats,
     read_rule,
 )
@@ -258,6 +259,36 @@ class RiskTest(unittest.TestCase):
         rows[4]["after"] = False
         with self.assertRaisesRegex(ValueError, "lost a primary"):
             added_coverage(rows, "before", "after")
+
+    def test_missed_episodes_separate_new_entries_ongoing_watch_and_below_threshold(self):
+        rows = [
+            {"wind_code": "A", "ordinal": i, "outcome": True, "base": False, "new": False,
+             "watch": i in (2, 3, 5), "watch_entry": i == 3}
+            for i in (2, 3, 5, 8)
+        ]
+        result = episode_diagnostics(rows, "base", "new", {}, 1., 3)
+        self.assertEqual(result["missed"], {"watch_entry": 1, "ongoing_watch": 1, "below_watch": 1})
+        self.assertEqual(sum(result["timing"].values()), 0)
+
+    def test_first_shock_uses_original_window_and_prior_context_even_outside_scoring(self):
+        rows, history = [], {}
+        # A large change on the label date itself cannot be the first future shock.
+        for code, first, offset in [("A", 2, 1), ("B", 2, 2), ("C", 1, 3), ("D", 6, 0), ("E", 5, 0)]:
+            for i in range(-3, 7):
+                history[code, i] = (float(i in (0, first)), i == -3 and code == "A")
+                if 0 <= i <= 3:
+                    rows.append({"wind_code": code, "ordinal": i, "outcome": True,
+                                 "base": i >= max(offset, 2), "new": i >= offset,
+                                 "watch": True, "watch_entry": False})
+        del history["E", -2]
+        result = episode_diagnostics(rows, "base", "new", history, 1., 3)
+        self.assertEqual(result["timing"], {"before": 2, "on": 1, "after": 1, "no_shock": 1})
+        self.assertEqual(result["before_with_prior"], 1)
+        self.assertEqual(result["prior_unknown"], 1)
+        self.assertEqual(result["balanced_before"], 1)
+        del history["E", 5]
+        with self.assertRaisesRegex(ValueError, "Incomplete shock window"):
+            episode_diagnostics(rows, "base", "new", history, 1., 3)
 
     def test_concentration_drops_whole_groups_on_both_sides_and_skips_unscored_days(self):
         rows = [

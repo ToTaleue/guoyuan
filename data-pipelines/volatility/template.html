@@ -27,6 +27,7 @@ section{margin-bottom:17px}
 .grid,.compare{display:grid;gap:16px;margin-bottom:17px}
 .grid{grid-template-columns:repeat(4,minmax(0,1fr))}
 .compare{grid-template-columns:1.12fr 1fr}
+.compare[hidden]{display:none}
 .compare>section{margin:0}
 .metric strong{display:block;font-size:clamp(23px,3.5vw,34px);letter-spacing:-.7px;font-weight:600;line-height:1.4}
 .metric p{font-size:13px}
@@ -70,6 +71,10 @@ tr.selected,tbody tr:hover{background:#eff8f6;color:var(--sea)}
 <section><div class="row"><h2>每档发出多少次通知</h2><div class="legend"><span>命中</span><span>误报</span></div></div>
 <div id="bars"></div><p id="trade" class="summary"></p></section>
 <section><h2>触发规则与持续关注</h2><p id="gate" class="rule"></p><p id="watch"></p><p class="summary hint" id="episodes"></p><p id="coverage"></p></section>
+</div>
+<div id="diagnostics" class="compare" hidden>
+<section><h2>哪些风险段没有通知</h2><p id="misses" class="summary"></p></section>
+<section><h2>首次通知与冲击的先后</h2><p id="timing" class="summary"></p><p id="anchor" class="hint"></p></section>
 </div>
 <section><h2>同一批资产日上的表现</h2>
 <div class="scroll"><table><thead><tr><th>通知规则</th><th>可评分通知</th><th>命中</th><th>误报</th><th>漏报</th><th>精确率</th><th>召回率</th><th>F1</th><th>覆盖区段</th></tr></thead><tbody id="plans"></tbody></table></div>
@@ -139,8 +144,16 @@ function render(){
   el('episodes').textContent=names[key]+'档覆盖了 '+v.episodes+' 个连续高波动区段中的 '+v.covered+' 个，覆盖率 '+pct(v.coverage)+'。'
   el('coverage').textContent=''
   el('stability').textContent=''
+  el('diagnostics').hidden=true
   if (key==='persistent' && mode==='test' && d.coverage_study) {
-    const {reminders:r,watch_entries:e,by_month:m,by_asset:c}=d.coverage_study
+    const {reminders:r,watch_entries:e,by_month:m,by_asset:c,diagnostics:g}=d.coverage_study
+    if (g) {
+      const {missed:u,timing:t}=g
+      el('diagnostics').hidden=false
+      el('misses').textContent='未覆盖 '+(r.episodes-r.after)+' 段。其中 '+u.below_watch+' 段的风险分始终未超过关注线，'+u.ongoing_watch+' 段在清单内但没有新进标记，'+u.watch_entry+' 段出现过新进标记。'
+      el('timing').textContent='首次通知早于冲击 '+t.before+' 段（均衡档 '+g.balanced_before+' 段），同日 '+t.on+' 段，晚于冲击 '+t.after+' 段，窗口内没有冲击 '+t.no_shock+' 段。早于冲击的区段中，'+g.before_with_prior+' 段在段首前 '+g.gap+' 期已有通知。'+(g.prior_unknown?'另有 '+g.prior_unknown+' 段前序记录不全。':'')
+      el('anchor').textContent='按风险段首日后的 5 期内，单日绝对变动首次达到训练期波动阈值的 '+g.gate+' 倍定位冲击。仅作事后对照。'
+    }
     el('coverage').textContent='较均衡档补发 '+r.extra_signals+' 次，命中 '+r.extra_hits+' 次。新增覆盖 '+r.new_episodes+' 段，另有 '+r.earlier_episodes+' 段首次命中合计提前 '+r.observations_gained+' 期。若同时查看首次上穿关注线的标记，扣除同日通知后还有 '+e.extra_signals+' 次标记、'+e.extra_hits+' 次命中，可多发现 '+e.new_episodes+' 段。标记不计入通知。'
     if (m?.peak && m.delta_range.precision && c?.delta_range.precision) {
       const skip=m.without_peak

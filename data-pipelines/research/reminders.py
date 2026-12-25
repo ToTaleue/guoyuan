@@ -11,10 +11,14 @@ from persistence import Block, blocks, calibrate, evaluate, reminders
 from risk import TRAIN, VALID, load, require
 
 
-def test_comparison(parts: list[Block], setting, watch):
+def test_comparison(parts: list[Block], setting, watch, gate):
     rows = []
+    history = {}
     for block in parts:
         proposed = reminders(block, *setting) if setting else block.balanced
+        # Keep the previous split and unlabelled tail for timing checks, never in scoring denominators.
+        for i in np.flatnonzero(block.valid):
+            history[block.code, int(i)] = float(block.shock[i]), bool(proposed[i])
         for i in np.flatnonzero(block.eligible):
             rows.append(
                 {
@@ -23,6 +27,7 @@ def test_comparison(parts: list[Block], setting, watch):
                     "ordinal": int(i),
                     "balanced": bool(block.balanced[i]),
                     "proposed": bool(proposed[i]),
+                    "watch": bool(block.likelihood[i] > watch),
                     "watch_entry": bool(block.likelihood[i] > watch >= block.previous[i]),
                     "outcome": bool(block.truth[i]),
                 }
@@ -32,7 +37,9 @@ def test_comparison(parts: list[Block], setting, watch):
         "balanced": evaluate(parts),
         "proposed": evaluate(parts, setting),
         "month_block_bootstrap": resample(rows, before="balanced", after="proposed"),
-        "coverage_study": coverage_study(rows, "balanced", "proposed"),
+        "coverage_study": coverage_study(
+            rows, "balanced", "proposed", history=history, gate=gate, gap=setting[1] if setting else None,
+        ),
         "first": min(r["trade_date"] for r in rows),
         "last_eligible": max(r["trade_date"] for r in rows),
     }
@@ -76,5 +83,5 @@ def research(daily, rules, path):
         "selected": choice,
         "baseline_validation": selection["validation_base"],
         "candidate_count": len(selection["candidates"]),
-        "test": test_comparison(holdout, setting, rule["watch"]),
+        "test": test_comparison(holdout, setting, rule["watch"], profile["gate"]),
     }

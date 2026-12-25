@@ -12,6 +12,7 @@ from persistence import persistent_flags
 from risk import (
     DESIGNS,
     FEATURES,
+    HORIZON,
     TRAIN,
     VALID,
     VERSION,
@@ -208,12 +209,52 @@ def concentration(rows, before, after, group_key):
     }
 
 
-def coverage_study(rows, base, proposed):
+def episode_diagnostics(rows, base, proposed, history, gate, gap):
+    """Post-hoc only. The first label's five changes can include days with no scorable label yet."""
+    primary, alerts = episode_starts(rows, base), episode_starts(rows, proposed)
+    watch, entry = episode_starts(rows, "watch"), episode_starts(rows, "watch_entry")
+    missed = {"watch_entry": 0, "ongoing_watch": 0, "below_watch": 0}
+    timing = {"before": 0, "on": 0, "after": 0, "no_shock": 0}
+    base_before = prior = unknown = 0
+    for (code, start), offset in alerts.items():
+        key = code, start
+        if offset is None:
+            if entry[key] is not None:
+                missed["watch_entry"] += 1
+            elif watch[key] is not None:
+                missed["ongoing_watch"] += 1
+            else:
+                missed["below_watch"] += 1
+            continue
+        future = [history.get((code, start + d)) for d in range(1, HORIZON + 1)]
+        require(None not in future, "Incomplete shock window for a scored episode")
+        first = next((d for d, (shock, _) in enumerate(future, 1) if shock >= gate), None)
+        if first is None:
+            timing["no_shock"] += 1
+            continue
+        base_before += int(primary[key] is not None and primary[key] < first)
+        if offset >= first:
+            timing["on" if offset == first else "after"] += 1
+            continue
+        timing["before"] += 1
+        previous = [history.get((code, start - d)) for d in range(1, gap + 1)]
+        if any(item and item[1] for item in previous):
+            prior += 1
+        elif None in previous:
+            unknown += 1
+    return {
+        "missed": missed, "timing": timing, "gate": gate, "gap": gap,
+        "balanced_before": base_before, "before_with_prior": prior, "prior_unknown": unknown,
+    }
+
+
+def coverage_study(rows, base, proposed, *, history, gate, gap):
     # A watch entry is a non-paging flag. Never add it to the event stream or include it in alert precision.
     enriched = [{**row, "combined": row[proposed] or row["watch_entry"]} for row in rows]
     return {
         "reminders": added_coverage(rows, base, proposed),
         "watch_entries": added_coverage(enriched, proposed, "combined"),
+        "diagnostics": episode_diagnostics(rows, base, proposed, history, gate, gap) if gap else None,
         "by_month": concentration(rows, base, proposed, lambda r: r["trade_date"][:7]),
         "by_asset": concentration(rows, base, proposed, lambda r: r["wind_code"]),
     }
@@ -309,7 +350,11 @@ def audit(series, folder, selected, profile, out):
     if "persistence" in rule:
         report["persistence"] = rule["persistence"]
         report["reminder_bootstrap"] = resample(test, before="balanced", after="persistent")
-        report["coverage_study"] = coverage_study(scored, "balanced", "persistent")
+        history = {(r["wind_code"], r["ordinal"]): (r["shock"], r["persistent"]) for r in rows}
+        report["coverage_study"] = coverage_study(
+            scored, "balanced", "persistent", history=history,
+            gate=rule["profiles"]["balanced"]["gate"], gap=rule["persistence"]["gap"],
+        )
     out.mkdir(parents=True, exist_ok=False)
     (out / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf8")
     pq.write_table(pa.Table.from_pylist(rows), out / "reference.parquet", compression="zstd")

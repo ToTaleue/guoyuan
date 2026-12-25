@@ -17,6 +17,7 @@ class Block:
     legacy: np.ndarray
     likelihood: np.ndarray
     previous: np.ndarray
+    shock: np.ndarray
 
 
 def blocks(series, coefficients, cutoff, first, last, profile, design_name="base"):
@@ -46,6 +47,7 @@ def blocks(series, coefficients, cutoff, first, last, profile, design_name="base
                     base[period] & active[period],
                     score[period],
                     prior[period],
+                    s.raw[period, 4] / scale,
                 )
             )
     return results

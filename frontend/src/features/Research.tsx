@@ -11,6 +11,11 @@ type Coverage = {
   episodes: number; before: number; after: number; newEpisodes: number; earlierEpisodes: number
   observationsGained: number; extraSignals: number; extraHits: number
 }
+type Diagnostics = {
+  missed: { belowWatch: number; ongoingWatch: number; watchEntry: number }
+  timing: { before: number; on: number; after: number; noShock: number }
+  balancedBefore: number; beforeWithPrior: number; priorUnknown: number; gate: number; gap: number
+}
 type Concentration = {
   groups: number; peak: string | null; peakExtraHits: number
   deltaRange: { precision: number[] | null; recall: number[] | null; f1: number[] | null }
@@ -21,7 +26,7 @@ type Report = { available: false } | {
   allocation: { results: Record<string, Record<string, Record<string, Performance>>> }
   alerts: { scoreDesign?: string; watch?: number; persistentEnabled?: boolean; selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
     test: { first: string; lastEligible: string; balanced: Score; proposed: Score; legacy: Score
-      coverageStudy?: { reminders: Coverage; watchEntries: Coverage; byMonth?: Concentration; byAsset?: Concentration }
+      coverageStudy?: { reminders: Coverage; watchEntries: Coverage; byMonth?: Concentration; byAsset?: Concentration; diagnostics?: Diagnostics | null }
       monthBlockBootstrap: { delta95: { precision: number[]; recall: number[]; f1: number[] } } | null } }
 }
 const strategies = [['equal', '等权'], ['inverse', '逆波动'], ['regime', '逆波动 + 状态'], ['context', '逆波动 + 跨资产确认']] as const
@@ -39,6 +44,7 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
   const interval = test.monthBlockBootstrap?.delta95
   const reminders = test.coverageStudy?.reminders
   const entries = test.coverageStudy?.watchEntries
+  const diagnostic = test.coverageStudy?.diagnostics
   const months = test.coverageStudy?.byMonth
   const assets = test.coverageStudy?.byAsset
   return <>
@@ -100,6 +106,16 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
       <p>风险分首次上穿关注线{data.alerts.watch != null && `（${pct(data.alerts.watch)}）`}只在清单标记。
         扣除同日已有通知后，{entries.extraSignals} 次标记中有 {entries.extraHits} 次命中，
         可额外覆盖 {entries.newEpisodes} 段。标记不计入通知精确率。</p>
+      {diagnostic && <details>
+        <summary>漏报 {reminders.episodes - reminders.after} 段 · 查看原因和首次通知时间</summary>
+        <p>未覆盖的风险段中，{diagnostic.missed.belowWatch} 段的风险分始终未超过关注线，
+          {diagnostic.missed.ongoingWatch} 段在清单内但没有新进标记，{diagnostic.missed.watchEntry} 段出现过新进标记。</p>
+        <p>以段首日后 5 期内单日绝对变动首次达到训练期波动阈值的 {diagnostic.gate} 倍为冲击，仅作事后对照。
+          首次通知早于冲击 {diagnostic.timing.before} 段（均衡档 {diagnostic.balancedBefore} 段），
+          同日 {diagnostic.timing.on} 段，晚于冲击 {diagnostic.timing.after} 段，窗口内没有冲击 {diagnostic.timing.noShock} 段。
+          早于冲击的区段中，{diagnostic.beforeWithPrior} 段在段首前 {diagnostic.gap} 期已有通知。
+          {diagnostic.priorUnknown > 0 && <>另有 {diagnostic.priorUnknown} 段前序记录不全。</>}</p>
+      </details>}
       {months?.peak && <details>
         <summary>补发命中是否集中在少数月份或资产</summary>
         <p>{months.peak} 贡献了 {months.peakExtraHits} / {reminders.extraHits} 次额外命中。
