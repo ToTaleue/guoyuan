@@ -54,18 +54,40 @@
 
 工作台可按交易日看快照，或选择起止日期查看这段时间的技术指标。指定无交易观测的日期时页面显示空结果。区间内的摘要和模型解释使用该区间最后一个有观测的交易日。
 
-## 集成环境启动
+## 启动与导出
+
+评审默认使用预计算结果包。把 `warehouse/` 和 `feature-package/` 两个交付目录放在 `cleaned-data/` 下，设置管理员账号后，从仓库根目录执行。
 
 ```bash
 docker compose -f docker-compose.hub.yml --profile lineage up --build -d --wait --wait-timeout 600
 ```
 
-集成工程使用一个 ClickHouse、一个 MySQL 和一个 SeaweedFS。预警台账保留在同一个 MySQL 实例的 `guoyuan_alerts`。SeaweedFS 通过不同桶保留历史原件、回放参数和 Flink 检查点。启动服务 `publish-features` 等待 Kafka、Flink 检查点和预警台账追平，核对特征与状态行数，再归档模型、规则和结果清单并发布批次。首批结果由回放产生。独立演示仍可使用 `docker-compose.stream.yml`。
+启动先导入 DWD，校验历史包 ID、行情与指标批次，以及结果包的模型、规则、文件摘要，再把六张 DWS、ADS 和审计表装载到同一个 ClickHouse。按业务键排序读回行数和内容摘要后发布。用原卷再次启动会核对同一批次。工作台可查看冻结特征、状态与模式事件，实时预警消费和推送在评审环境暂停。OpenMetadata 登记这些结果原有的 Flink 计算路径和源文件。评审环境的网关通过 Compose 网络连接单副本服务。
 
-使用 `--profile lineage` 启动血缘服务。工作台「特征分析」可进入血缘页查看 OpenMetadata 节点。登记基于已发布批次，并读回校验边与字段映射。回放从历史 Parquet 分支写 Kafka，同一 Parquet 也导入 DWD。血缘图分别记录这两条实际路径。 [血缘脚本](../deploy/openmetadata/register_lineage.py)
+完整历史回放使用 `docker-compose.hub-replay.yml`。传入 `--profile lineage` 可一起登记血缘。回放启动 Kafka、Flink 和预警台账，核对结果后发布。从已发布的回放工程再导出下一版结果时，先指定一个已有的空父目录 `GUOYUAN_FEATURE_EXPORT_DIR`，在同一个工程下执行。
+
+```bash
+docker compose -f docker-compose.hub-replay.yml run --rm --no-deps --build export-features
+```
+
+导出生成 `feature-package/`，按 SeaweedFS 中的发布清单核对六表行数。`manifest.json` 记录历史包、输入批次、全部模型版本、规则版本、列类型、每张表的有效行数和文件摘要。将该目录与对应历史包一起复制到评审机器。完整回放还可以继续使用冻结产物的 `deploy/hub/frozen.yml` 覆盖配置。
 
 行情末日行和成交额来源单元格可直接从表中定位。窗口来源根据对应批次与算法版本追查。单资产滚动波动用 20 个有效变动，四指数相关性用 60 个对齐收益观测，流动性以当期成交额相对前 20 个成交额观测计算。逐个输入行的窗口成员和 Flink 自动血缘采集留待后续实现。 [单资产特征](../flink-jobs/src/main/java/org/guoyuan/stream/DailyFeatures.java) · [跨资产特征](../flink-jobs/src/main/java/org/guoyuan/stream/MarketGroups.java)
 
 ## 首批验收
 
 使用 v2 历史包和现有冻结参数在独立集成工程全量回放。仓库对账得到 39 个资产、314,269 条单资产日频特征、6,190 条跨资产特征、22,862 条状态、26,017 条模式事件和 223 条 CEP 证据。网关验收对照了 1,365 个历史点，覆盖精确交易日、非交易日空结果、训练预热、预警和研究查询。OpenMetadata 读回校验了 Flink 链路的 17 条血缘边及已登记的字段映射。
+
+## 预计算交付验收
+
+2026 年 12 月 24 日从已发布结果导出 `93064f51…`。空卷导入后核对 314,269 条日频特征、6,190 条跨资产特征、22,862 条状态、26,017 条事件、223 条 CEP 证据和 0 条迟到审计。重启后六表行数一致，发布记录为一条。
+
+浏览器用沪深 300（`000300.SH`）的 2026 年 4 月 13 日验收。资产时间轴显示「进攻」状态和「状态切换」「异常后切换」事件，可以展开模型解释和查看行情原件第 5,887 行。网关抽查 1,365 个历史点，OpenMetadata 读回 17 条 Flink 特征血缘边及字段映射。本机结果包和截图位于 `cleaned-data/feature-package/` 和 `cleaned-data/review-evidence/`。本机 Docker 并行运行多个旧工程时，OpenMetadata 与工作台一起启动发生内存终止。工作台浏览器验收和 OpenMetadata 边读回分别通过。
+
+实时恢复在独立的模拟数据工程执行。脚本分阶段回放，在回放中强制中止 TaskManager，再从 S3 检查点恢复。继续验证 savepoint 恢复，比较完整重放后的 ClickHouse 业务行，并核对 Kafka、预警台账和看板的去重结果。本次中断后 19.66 秒恢复到运行并完成新检查点。冷重放后 320 条特征和 1 条迟到审计与恢复后的内容一致，240 条预警决策最终产生 58 条通知，看板收到 58 条。此模拟数据覆盖单资产特征和迟到审计。
+
+此次故障演练的 Kafka 到 ClickHouse 写入 P95 为 21.68 秒（320 条），其中单资产特征计算 P95 为 2.21 毫秒。预警台账到 Kafka 确认的 P95 为 171.76 秒（58 条），包含故意暂停发布的时间。
+
+```bash
+python3.13 test/recover_stream.py --output cleaned-data/review-evidence/flink-recovery.json
+```

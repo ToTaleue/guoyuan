@@ -27,17 +27,23 @@ BUSINESS_KEYS = {
 CALENDAR_VALUES = ('former', 'forecast', 'actual')
 
 
-def clickhouse(query, data=None):
+def clickhouse_request(query, data=None, *, gzip=False):
     params = urlencode({'database': DATABASE, 'query': query, 'wait_end_of_query': 1,
                         'input_format_null_as_default': 0})
     request = Request(f'http://clickhouse:8123/?{params}', method='POST', data=data or b'', headers={
         'X-ClickHouse-User': 'guoyuan', 'X-ClickHouse-Key': os.environ['CLICKHOUSE_PASSWORD'],
     })
+    if gzip:
+        request.add_header('Content-Encoding', 'gzip')
     try:
-        with urlopen(request, timeout=180) as response:
-            return response.read().decode().strip()
+        return urlopen(request, timeout=180)
     except HTTPError as error:
         raise RuntimeError(error.read().decode().strip()) from error
+
+
+def clickhouse(query, data=None):
+    with clickhouse_request(query, data) as response:
+        return response.read().decode().strip()
 
 
 def apply_ddl(directory, execute):

@@ -23,15 +23,23 @@ class ChainHealth {
     record Job(String state, long checkpoints, long failed, Long completedAt) {}
 
     private static final TopicPartition FEED = new TopicPartition("guoyuan.market.replay.v1", 0);
-    private final Admin kafka = Admin.create(Map.of("bootstrap.servers", "kafka:9092",
-            "request.timeout.ms", 1500, "default.api.timeout.ms", 2000));
+    private final Admin kafka;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(1)).build();
     private final ObjectMapper json;
     private final AtomicBoolean checking = new AtomicBoolean();
     volatile Broker broker = new Broker(false, null, null);
     volatile Job job = new Job("UNKNOWN", 0, 0, null);
 
-    ChainHealth(ObjectMapper json) { this.json = json; }
+    ChainHealth(ObjectMapper json) {
+        this.json = json;
+        if (Boolean.parseBoolean(System.getenv("GUOYUAN_PRECOMPUTED_FEATURES"))) {
+            kafka = null;
+            job = new Job("DISABLED", 0, 0, null);
+        } else {
+            kafka = Admin.create(Map.of("bootstrap.servers", "kafka:9092",
+                    "request.timeout.ms", 1500, "default.api.timeout.ms", 2000));
+        }
+    }
 
     private JsonNode get(String path) throws Exception {
         var request = HttpRequest.newBuilder(URI.create("http://jobmanager:8081/jobs/" + path))
@@ -43,7 +51,7 @@ class ChainHealth {
 
     @Scheduled(fixedRate = 5000)
     void check() {
-        if (!checking.compareAndSet(false, true)) return;
+        if (kafka == null || !checking.compareAndSet(false, true)) return;
         try {
             try {
                 long end = kafka.listOffsets(Map.of(FEED, OffsetSpec.latest()))
@@ -76,7 +84,7 @@ class ChainHealth {
 
     @PreDestroy
     void stop() {
-        kafka.close(Duration.ofSeconds(2));
+        if (kafka != null) kafka.close(Duration.ofSeconds(2));
         client.close();
     }
 }

@@ -4,15 +4,15 @@
 
 ## 一键启动含任务二的工作台
 
-准备 Docker Compose 及完整历史交付包 `cleaned-data/warehouse/`。在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。首次部署、尚无 `.env` 时可用 `python deploy/hub/create_env.py` 生成随机凭据。其他位置的历史包可用 `GUOYUAN_PACKAGE_DIR` 指向。然后在根目录执行
+准备 Docker Compose、历史交付包 `cleaned-data/warehouse/` 和对应的预计算结果包 `cleaned-data/feature-package/`。在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。首次部署、尚无 `.env` 时可用 `python deploy/hub/create_env.py` 生成随机凭据。可用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定交付包目录。然后在根目录执行
 
 ```sh
 docker compose -f docker-compose.hub.yml --profile lineage up --build -d --wait --wait-timeout 600
 ```
 
-登录[主工作台的特征分析](http://127.0.0.1:18000/features)，或直接打开[独立回放看板](http://127.0.0.1:18765/)。同一 Compose 工程共用一套 ClickHouse、MySQL 和 SeaweedFS，导入历史包、准备模型和预警规则、回放并发布 DWS／ADS 结果。启用 `lineage` profile 后注册已发布批次的 OpenMetadata 血缘。用 `docker compose -f docker-compose.hub.yml logs verify-workbench` 查看验收摘要，停止用 `docker compose -f docker-compose.hub.yml stop`。请勿分享凭据文件。
+登录[主工作台的特征分析](http://127.0.0.1:18000/features)，选择资产和交易日查看行情、特征、状态与模式事件。部署把历史和预计算结果导入同一个 ClickHouse，并在发布前按清单核对六张表的行数和摘要。启用 `lineage` profile 可在工作台打开 OpenMetadata 血缘。需要核对整套特征查询时，运行 `docker compose -f docker-compose.hub.yml run --rm --no-deps --build verify-workbench`。
 
-开发时也可用 `uv run --python 3.13 --no-project start.py` 在本机准备产物并启动两个隔离的工程。上述入口任选其一。旧版回放请保留原卷，换新项目名和端口。详见[启动参数、特征接口与验收结果](docs/12-任务二特征联调与验收.md)。
+完整历史回放使用独立的 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放环境与评审环境同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
 
 ## 单独启动历史数据工作台
 

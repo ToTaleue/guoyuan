@@ -74,7 +74,7 @@ def response_schemas():
     return schemas
 
 
-def verify(port, username, password, require_research=False, *, internal=False, check_schema=False):
+def verify(port, username, password, require_research=False, *, internal=False, check_schema=False, precomputed=False):
     endpoint = "http://api-gateway:18080" if internal else f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}))
     token = None
@@ -229,7 +229,10 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         check(all(row["tradeDate"] < compound[-1]["tradeDate"] for row in earlier), "CEP page overlap")
     feature("groups", {"batchId": "invalid"}, status=400)
     risk = feature("alerts", params)
-    check(risk["status"]["consuming"], "Alert consumer offline")
+    if precomputed:
+        check(not risk["status"]["consuming"] and not risk["status"]["publishing"], "Historical alerts must be paused")
+    else:
+        check(risk["status"]["consuming"], "Alert consumer offline")
     for rows in risk["history"].values():
         for row in rows:
             check(assets[row["windCode"]]["assetId"] == row["assetId"], "Alert ID mismatch")

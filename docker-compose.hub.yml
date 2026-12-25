@@ -1,31 +1,35 @@
-# Native full-history stack. Keep the standalone deployment contracts in their own files.
+# Review workbench backed by the verified historical result package.
 name: guoyuan-integrated
 include:
-  - path: [docker-compose.yml, docker-compose.features.yml, deploy/hub/warehouse.yml]
-  - path: [docker-compose.stream.yml, deploy/hub/stream.yml]
+  - path: [docker-compose.yml, docker-compose.features.yml, deploy/hub/warehouse.yml, deploy/hub/snapshot-warehouse.yml]
+  - path: [docker-compose.stream.yml, deploy/hub/stream.yml, deploy/hub/snapshot.yml]
 
 services:
   verify-workbench:
+    profiles: [acceptance]
     image: guoyuan-prepare:${COMPOSE_PROJECT_NAME}
+    build:
+      context: .
+      dockerfile: deploy/hub/prepare.Dockerfile
     pull_policy: never
     command: ["verify.py"]
     networks: [features]
     depends_on:
       publish-features: {condition: service_completed_successfully}
       api-gateway: {condition: service_healthy}
-      prepare: {condition: service_completed_successfully}
-      replay: {condition: service_completed_successfully}
       dashboard: {condition: service_started}
-      alert-service: {condition: service_started}
-    volumes: [prepared:/prepared:ro]
+      alert-service: {condition: service_healthy}
+    volumes: [feature-result:/result:ro]
     environment:
+      GUOYUAN_PRECOMPUTED_FEATURES: "true"
       GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-admin}
       GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:?Set the local administrator password in .env}
   frontend:
     extends: {file: docker-compose.yml, service: frontend}
     networks: [warehouse]
     depends_on:
-      verify-workbench: {condition: service_completed_successfully}
+      publish-features: {condition: service_completed_successfully}
+      dashboard: {condition: service_healthy}
       lineage-init: {condition: service_completed_successfully, required: false}
     build:
       args:

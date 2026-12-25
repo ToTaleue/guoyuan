@@ -52,7 +52,7 @@ def json_rows(table, rows):
     clickhouse(f"INSERT INTO {table} FORMAT JSONEachRow", b"\n".join(json_bytes(row).strip() for row in rows))
 
 
-def init():
+def init_stores(manifest):
     for statement in Path("/app/hub/features.sql").read_text().split(";"):
         if statement.strip():
             clickhouse(statement)
@@ -66,7 +66,6 @@ def init():
     for table in (*TABLES, "current_feature_result", "feature_result_publication", "feature_latest", "feature_latest_index"):
         clickhouse(f"GRANT SELECT ON {DATABASE}.{table} TO stream_reader")
 
-    manifest = result_manifest()
     batch = manifest["asset_batch_id"]
     with pymysql.connect(host="mysql", user="guoyuan", password=os.environ["MYSQL_PASSWORD"],
                          database=DATABASE) as connection:
@@ -86,14 +85,22 @@ def init():
             cursor.execute("CREATE USER IF NOT EXISTS 'alert_service'@'%%' IDENTIFIED BY %s", (password,))
             cursor.execute("ALTER USER 'alert_service'@'%%' IDENTIFIED BY %s", (password,))
             cursor.execute("GRANT ALL PRIVILEGES ON guoyuan_alerts.* TO 'alert_service'@'%'")
+
+
+def write_identity(result, manifest):
     output = Path("/result")
     payload = json_bytes(manifest)
-    result = hashlib.sha256(payload).hexdigest()
     for name, data in [("manifest.json", payload), ("id", result.encode())]:
         scratch = output / (name + ".tmp")
         scratch.write_bytes(data)
         scratch.replace(output / name)
     print(f"Warehouse ready for result {result}")
+
+
+def init():
+    manifest = result_manifest()
+    init_stores(manifest)
+    write_identity(hashlib.sha256(json_bytes(manifest)).hexdigest(), manifest)
 
 
 def object_store():
@@ -152,21 +159,34 @@ def publish():
     else:
         raise RuntimeError(f"Result batch did not become ready: {status}")
 
-    s3 = boto3.client("s3", endpoint_url="http://seaweedfs:8333", config=Config(s3={"addressing_style": "path"}))
+    publish_batch(result, manifest, counts, PREPARED / "replay/models", PREPARED / "rule/rule.json")
+
+
+def object_client():
+    return boto3.client("s3", endpoint_url="http://seaweedfs:8333", config=Config(s3={"addressing_style": "path"}))
+
+
+def publish_batch(result, manifest, counts, models, rule_path):
+    batch = manifest["asset_batch_id"]
+    scope = f"WHERE result_batch_id = '{result}'"
+    s3 = object_client()
     prefix = f"features/{result}"
-    models = PREPARED / "replay/models"
     for path in sorted(models.glob("*.json")):
         data = path.read_bytes()
         digest = hashlib.sha256(data).hexdigest()
         if path.stem != digest:
             raise ValueError(f"Frozen model differs: {path.name}")
         archive_object(s3, f"{prefix}/models/{path.name}", data, digest, len(data))
-    rule = (PREPARED / "rule/rule.json").read_bytes()
+    rule = rule_path.read_bytes()
+    if hashlib.sha256(rule).hexdigest() != manifest["rule_version"]:
+        raise ValueError("Frozen rule differs from the result")
     archive_object(s3, f"{prefix}/rule.json", rule, manifest["rule_version"], len(rule))
     payload = json_bytes({**manifest, "result_batch_id": result, "tables": counts})
     key = f"{prefix}/manifest.json"
     archive_object(s3, key, payload, hashlib.sha256(payload).hexdigest(), len(payload))
-    clickhouse(f"""
+    indexed = int(clickhouse(f"SELECT count() FROM feature_latest_index FINAL {scope}"))
+    if indexed != manifest["expected_assets"]:
+        clickhouse(f"""
         INSERT INTO feature_latest_index
         SELECT result_batch_id, batch_id, asset_id, measure, max(trade_date), count()
         FROM dws_asset_daily_feature FINAL {scope}

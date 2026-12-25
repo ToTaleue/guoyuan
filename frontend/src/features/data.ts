@@ -6,6 +6,7 @@ export type FeatureRow = {
   assetId?: string; availableAt: string | null; sourceAvailableAt: string | null
   qualityStatus: 'ok' | 'warmup' | 'nonpositive_price'; sampleCount: number
   measure: 'close' | 'yield'; value: string | number; featureVersion: string
+  sourceFileId: string; sourceLine: number; eventTypes: string[]
   modelVersion: string | null; stateName: string | null; simulated: boolean; writtenAt: string
   volatility20: Num; momentum20: Num; drawdown20: Num; separation: Num
   indicatorVersion?: string; indicatorSamples?: Num

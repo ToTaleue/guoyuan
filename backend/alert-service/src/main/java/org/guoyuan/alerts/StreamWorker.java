@@ -45,6 +45,7 @@ class StreamWorker {
             return;
         }
         ledger.register();
+        if (Boolean.parseBoolean(System.getenv("GUOYUAN_PRECOMPUTED_FEATURES"))) return;
         running = true;
         input = Thread.ofPlatform().name("risk-features").start(this::consume);
         if (publish) output = Thread.ofPlatform().name("alert-outbox").start(this::dispatch);

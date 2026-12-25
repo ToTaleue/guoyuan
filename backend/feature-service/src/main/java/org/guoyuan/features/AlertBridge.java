@@ -83,6 +83,7 @@ class AlertBridge {
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
+        if (Boolean.parseBoolean(System.getenv("GUOYUAN_PRECOMPUTED_FEATURES"))) return;
         running = true;
         reader = Thread.ofPlatform().name("alert-websocket").start(this::consume);
     }

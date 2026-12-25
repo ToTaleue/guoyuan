@@ -2,8 +2,11 @@ import { useCallback, useState } from 'react'
 import { Button, Select } from 'antd'
 import { Link } from 'react-router'
 import { ApiError, request } from './api'
+import { SourceDrawer, type SourceLocation } from './SourceDetails'
+import { lineageUrl } from './LineagePage'
+import { Timeline } from './FeatureTimeline'
 import { FeatureHub } from './features/FeatureHub'
-import { PanelRevision, dateAfter, useQuery, useRefresh, fmt, pct, type FeatureRow, type Reader } from './features/data'
+import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, type Reader } from './features/data'
 
 export function FeaturePage({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
   const read: Reader = useCallback(async <T,>(path: string, signal: AbortSignal) => {
@@ -17,6 +20,7 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
   const [asset, setAsset] = useState('000300.SH')
   const [date, setDate] = useState('')
   const [from, setFrom] = useState('')
+  const [source, setSource] = useState<SourceLocation>()
   const { tick, refresh } = useRefresh()
   const snapshot = useQuery<{ batchId: string; assets: (FeatureRow & { assetId: string })[] }>(read, 'latest', tick)
   const choices = snapshot.data?.assets ?? []
@@ -45,10 +49,10 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
     }
   }, [read])
   const history = useQuery<FeatureRow[]>(readHistory, params?.toString() ?? '', latest?.writtenAt)
+  const rows = history.data?.slice().reverse() ?? []
   const past = Boolean(from || date)
   const candidate = history.data?.[0]
   const row = past ? (from || candidate?.tradeDate === date ? candidate : undefined) : latest
-  const delta = row?.measure === 'yield' ? (n: number | null) => fmt(n, 2, ' bp') : pct
   return <div className="feature-page">
     <div className="fh-line">
       <h1>特征分析</h1>
@@ -74,25 +78,16 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
           ? (history.data ? '所选日期无交易观测。' : '正在载入历史特征…')
           : (snapshot.data ? '等待首个日窗口结算' : '正在载入特征…')}</div>
       : <>
-        <section className="fh fh-summary">
-          <div className="fh-line">
-            <div><strong>{row.displayName}</strong> <small>{row.windCode} · 资产 ID {row.assetId}</small></div>
-            <small>历史回放 · {row.tradeDate} · 批次 {row.batchId.slice(0, 10)}</small>
-          </div>
-          <div className="fh-values">
-            <div><small>{row.measure === 'yield' ? '收益率' : '收盘价'}</small>
-              <b>{fmt(Number(row.value), row.measure === 'yield' ? 4 : 2, row.measure === 'yield' ? '%' : '')}</b></div>
-            <div><small>20 日波动</small><b>{delta(row.volatility20)}</b></div>
-            <div><small>20 日动量</small><b>{delta(row.momentum20)}</b></div>
-            <div><small>市场状态</small><b>{row.stateName ?? '未推断'}</b></div>
-          </div>
-          <p className="fh-note">模型窗口 · 有效变动 {row.sampleCount} / 20 · {row.qualityStatus === 'ok'
-            ? '质量正常' : row.qualityStatus === 'warmup' ? '预热中' : '价格窗口无效'} · 可用时间 {row.availableAt ?? '未提供'}</p>
-        </section>
         {history.error && <div role="alert">历史特征查询失败 <Button onClick={history.reload}>重试</Button></div>}
         <PanelRevision.Provider value={tick}>
-          <FeatureHub selected={row} rows={history.data?.slice().reverse() ?? []} read={read} rangeStart={from}/>
+          <FeatureHub selected={row} rows={rows} read={read} rangeStart={from} timeline={
+            <Timeline rows={rows} selected={row} read={read} key={`${row.batchId}/${row.assetId}/${from}/${end}`}
+              onSource={day => setSource({ sourceId: day.sourceFileId, row: day.sourceLine, batchId: day.batchId,
+                label: '行情原件 · ' + day.tradeDate, dataset: 'dwd_asset_daily',
+                lineageUrl: lineageUrl('dws_asset_daily_feature') })}/>
+          }/>
         </PanelRevision.Provider>
       </>}
+    <SourceDrawer location={source} onClose={() => setSource(undefined)} token={token} onSessionExpired={onSessionExpired}/>
   </div>
 }

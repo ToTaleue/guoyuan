@@ -49,22 +49,31 @@ services:
   openmetadata-search:
     networks: [warehouse]
     environment:
-      ES_JAVA_OPTS: -Xms512m -Xmx512m
+      ES_JAVA_OPTS: -Xms384m -Xmx384m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2
+      xpack.ml.enabled: "false"
     ports: !reset []
+    healthcheck:
+      start_period: 180s
     volumes: !override
       - openmetadata-search-data:/usr/share/elasticsearch/data
   openmetadata-migrate:
     networks: [warehouse]
+    depends_on:
+      import-history: {condition: service_completed_successfully}
     environment:
-      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m
+      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m -XX:ActiveProcessorCount=2
   openmetadata-server:
     networks: [warehouse]
+    depends_on:
+      publish-features: {condition: service_completed_successfully}
     environment:
-      JAVA_TOOL_OPTIONS: -Xms256m -Xmx768m
+      OPENMETADATA_HEAP_OPTS: -Xms128m -Xmx512m
+      JAVA_TOOL_OPTIONS: -XX:MaxDirectMemorySize=192m -XX:ActiveProcessorCount=2
   lineage-init:
     networks: [warehouse]
     depends_on:
       publish-features: {condition: service_completed_successfully}
+      alert-service: {condition: service_healthy}
     volumes:
       - feature-result:/result:ro
       - alert-keys:/alerts:ro
@@ -77,6 +86,8 @@ services:
     networks: [warehouse]
   nacos:
     networks: [warehouse]
+    healthcheck:
+      start_period: 180s
   data-service:
     networks: !override [warehouse, features]
     healthcheck:

@@ -15,7 +15,7 @@ const datasets = [
   { title: '经济日历', source: '经济日历工作簿', dimension: 'dim_indicator_definition', table: 'dwd_calendar_release' },
 ]
 
-function lineageUrl(table: string) {
+export function lineageUrl(table: string) {
   return new URL(`/table/guoyuan_clickhouse.default.guoyuan_data.${table}/lineage`, baseUrl).href
 }
 

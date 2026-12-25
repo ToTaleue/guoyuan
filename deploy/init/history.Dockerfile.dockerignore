@@ -17,3 +17,4 @@
 !deploy/hub/
 !deploy/hub/feature_warehouse.py
 !deploy/hub/features.sql
+!deploy/hub/feature_package.py

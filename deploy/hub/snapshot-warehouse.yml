@@ -1,0 +1,37 @@
+# The review stack has one replica per service on the Compose network.
+services:
+  nacos: !reset null
+  auth-service:
+    depends_on:
+      nacos: !reset null
+    environment:
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
+    healthcheck:
+      start_period: 120s
+  data-service:
+    depends_on:
+      nacos: !reset null
+    environment:
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
+    healthcheck:
+      start_period: 120s
+  push-service:
+    depends_on:
+      nacos: !reset null
+    environment:
+      GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
+    healthcheck:
+      start_period: 120s
+  api-gateway:
+    environment:
+      SPRING_APPLICATION_JSON: >-
+        {"spring":{"cloud":{"nacos":{"discovery":{"enabled":false}},"discovery":{"client":{"simple":{"instances":{
+          "auth-service":[{"uri":"http://auth-service:18084"}],
+          "data-service":[{"uri":"http://data-service:18081"}],
+          "push-service":[{"uri":"http://push-service:18085"}]
+        }}}}}}}
+    healthcheck:
+      start_period: 120s
+
+volumes:
+  nacos-data: !reset null

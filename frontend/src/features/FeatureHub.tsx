@@ -5,18 +5,19 @@ import { Catalog } from './Catalog'
 import { Explanation } from './Explanation'
 import { Events } from './Events'
 import { Research } from './Research'
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import './features.css'
 
-type Props = { selected: FeatureRow; rows: FeatureRow[]; read: Reader; rangeStart?: string }
+type Props = { selected: FeatureRow; rows: FeatureRow[]; read: Reader; rangeStart?: string; timeline?: ReactNode }
 
 const tabs = ['跨资产', '技术指标', '模型解释', '事件与预警', '特征字典', '研究回测'] as const
 
-export function FeatureHub({ selected, rows, read, rangeStart }: Props) {
-  const [tab, setTab] = useState<string>(tabs[0])
+export function FeatureHub({ selected, rows, read, rangeStart, timeline }: Props) {
+  const [tab, setTab] = useState<string>(timeline ? '资产时间轴' : tabs[0])
   return <section className="fh panel" aria-label="特征分析">
-    <div className="fh-tabs">{tabs.map(name =>
+    <div className="fh-tabs">{(timeline ? ['资产时间轴', ...tabs] : tabs).map(name =>
       <button key={name} aria-pressed={name === tab} onClick={() => setTab(name)}>{name}</button>)}</div>
+    {tab === '资产时间轴' && timeline}
     {tab === '跨资产' && <Groups read={read} selected={selected} key={selected.batchId}/>}
     {tab === '技术指标' && <Technicals rows={rows} selected={selected} key={selected.batchId + selected.windCode + (rangeStart ?? '')}/>}
     {tab === '模型解释' && <Explanation read={read} row={selected}/>}
