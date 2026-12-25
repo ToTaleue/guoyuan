@@ -110,7 +110,15 @@ def verify(args):
             a["crossing"] == b["baseline"] and a["replay"] is True and a["simulated"] is False,
             f"Alert provenance {key}",
         )
-        require((a["crossing"] or a["new_shock"]) == b[report["profile"]], f"Rule mismatch {key}")
+        reminder = a.get("persistent_reminder", False)
+        if "watch_entry" in b:
+            require(a["watch_entry"] == b["watch_entry"], f"Watch entry mismatch {key}")
+        require(reminder == b.get("persistent_reminder", False), f"Reminder mismatch {key}")
+        require((a["crossing"] or a["new_shock"] or reminder) == b[report["profile"]], f"Rule mismatch {key}")
+        if report["profile"] == "persistent":
+            require((a["crossing"] or a["new_shock"]) == b["balanced"], f"Lost primary decision {key}")
+            require(a["reminder_threshold"] == report["persistence"]["threshold"]
+                    and a["reminder_gap"] == report["persistence"]["gap"], f"Wrong reminder setting {key}")
         for name, error in maxima.items():
             expected = b["vol20" if name == "volatility_20" else name]
             require(
@@ -139,6 +147,19 @@ def verify(args):
     require(seen == (set() if args.staged else set(fired)), "Kafka publication incomplete")
     overview = []
     for group in grouped.values():
+        if report["profile"] == "persistent":
+            remaining = 0
+            for item in sorted(group, key=lambda v: v["trade_date"]):
+                if "previous_score" not in item:
+                    remaining = 0
+                threshold = item["reminder_threshold"]
+                expected = (
+                    not (item["crossing"] or item["new_shock"]) and remaining == 0
+                    and item["score"] >= threshold and item.get("previous_score", 0) >= threshold
+                )
+                require(expected == item["persistent_reminder"], "Wrong reminder timing")
+                remaining = item["reminder_gap"] - 1 if item["event_id"] else max(0, remaining - 1)
+                require(item["cooldown_remaining"] == remaining, "Wrong committed cooldown")
         last = max(group, key=lambda a: a["trade_date"])
         overview.append(
             {
@@ -147,6 +168,7 @@ def verify(args):
                 "day": last["trade_date"],
                 "score": last["score"],
                 "watch": last["watch"],
+                "watchEntry": last.get("watch_entry", False),
             }
         )
     overview.sort(key=lambda item: (item["code"], item["measure"]))

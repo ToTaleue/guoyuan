@@ -484,6 +484,7 @@ components:
           type: object
           properties:
             ruleVersion: {type: [string, 'null']}
+            profile: {type: string, enum: [off, balanced, precise, sensitive, persistent]}
             consuming: {type: boolean}
             publishing: {type: boolean}
             totals: {type: object}
@@ -509,6 +510,14 @@ components:
             eventId: {type: [string, 'null']}
             crossing: {type: boolean}
             newShock: {type: boolean}
+            watch: {type: boolean}
+            watchEntry: {type: boolean, description: 前一期不高于关注线且本期首次超过，仅供清单提示}
+            watchThreshold: {type: number}
+            previousScore: {type: number}
+            persistentReminder: {type: boolean, description: 持续提醒档的补发标记，与上穿和冲击事件互斥}
+            reminderThreshold: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+            reminderGap: {type: integer, minimum: 2, maximum: 20, description: 补发距上次通知的最少观测期数}
+            cooldownRemaining: {type: integer, minimum: 0, description: 本次决策后仍需跳过的补发期数}
     Research:
       type: object
       required: [available]

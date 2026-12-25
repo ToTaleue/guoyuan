@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import static org.junit.jupiter.api.Assertions.*;
 
 class PolicyTest {
@@ -44,6 +45,66 @@ class PolicyTest {
         Files.write(root.resolve("rule.json"), bytes);
         Files.writeString(root.resolve("rule.sha256"), Policy.sha(bytes));
         return Policy.load(json, "balanced", false, root);
+    }
+
+    private Policy reminders(Path root, double threshold, double gap) throws Exception {
+        var source = frozen(root, null, new double[11]);
+        var rule = (ObjectNode) json.readTree(source.source());
+        var setting = rule.putObject("persistence").put("threshold", threshold);
+        if (gap == Math.floor(gap)) setting.put("gap", (long) gap);
+        else setting.put("gap", gap);
+        byte[] bytes = json.writeValueAsBytes(rule);
+        Files.write(root.resolve("rule.json"), bytes);
+        Files.writeString(root.resolve("rule.sha256"), Policy.sha(bytes));
+        return Policy.load(json, "persistent", false, root);
+    }
+
+    private Decision historical(Policy policy, double vol, Double previous) {
+        var row = (ObjectNode) json.readTree(record(vol, 0, previous, 0));
+        row.put("simulated", false).put("train_end", "2023-12-31").put("model_version", "c".repeat(64));
+        return Decision.evaluate(row.toString(), policy, json);
+    }
+
+    @Test void persistentUsesFrozenSettingAndDistinctVersion(@TempDir Path root) throws Exception {
+        frozen(root, null, new double[11]);
+        assertThrows(IllegalArgumentException.class, () -> Policy.load(json,"persistent",false,root));
+        assertThrows(IllegalArgumentException.class, () -> example("persistent"));
+        for (double gap : new double[]{1, 2.5, 21, 4294967299L})
+            assertThrows(IllegalArgumentException.class, () -> reminders(root, .5, gap));
+        for (double threshold : new double[]{0, 1, -1})
+            assertThrows(IllegalArgumentException.class, () -> reminders(root, threshold, 3));
+        var policy = reminders(root, .5, 3);
+        var balanced = Policy.load(json,"balanced",false,root);
+        assertNull(balanced.persistence());
+        assertEquals(balanced.gate(), policy.gate());
+        assertNotEquals(balanced.version(), policy.version());
+        assertNotEquals(historical(policy, 1.1, .9).eventId(), historical(balanced, 1.1, .9).eventId());
+    }
+
+    @Test void remindersRespectGapsAndDoNotSuppressPrimaryOrDuplicateIt(@TempDir Path root) throws Exception {
+        var policy = reminders(root, .5, 3);
+        var steady = historical(policy, .8, .8);
+        var first = steady.withReminder(policy, 0, json);
+        assertEquals(2, first.remaining());
+        assertNotNull(first.decision().eventId());
+        assertTrue(json.readTree(first.decision().payload()).required("persistent_reminder").asBoolean());
+        assertEquals(first, steady.withReminder(policy, 0, json));
+        var next = steady.withReminder(policy, first.remaining(), json);
+        var third = steady.withReminder(policy, next.remaining(), json);
+        assertNull(next.decision().eventId());
+        assertNull(third.decision().eventId());
+        assertEquals(0, third.remaining());
+        var primary = historical(policy, 1.1, .9);
+        var triggered = primary.withReminder(policy, 2, json);
+        assertEquals(primary.eventId(), triggered.decision().eventId());
+        assertFalse(json.readTree(triggered.decision().payload()).required("persistent_reminder").asBoolean());
+        assertEquals(2, triggered.remaining());
+        var reset = historical(policy, .8, null).withReminder(policy, 2, json);
+        assertNull(reset.decision().eventId());
+        assertEquals(0, reset.remaining());
+        assertThrows(IllegalArgumentException.class, () -> steady.withReminder(policy, 3, json));
+        var tooHigh = reminders(root, .51, 3);
+        assertNull(historical(tooHigh, .8, .8).withReminder(tooHigh, 0, json).decision().eventId());
     }
 
     @Test
@@ -96,6 +157,19 @@ class PolicyTest {
         assertFalse(json.readTree(x.payload()).get("crossing").asBoolean());
         assertFalse(x.payload().contains("outcome"));
         assertTrue(rule.score(values(.2,.3)) < rule.score(values(.2,3.)));
+    }
+
+    @Test void watchEntryDoesNotGenerateNotificationsAlone() throws Exception {
+        var policy = example("balanced");
+        var next = Decision.evaluate(record(.8, .8, .1, .0), policy, json);
+        var row = json.readTree(next.payload());
+        assertTrue(row.required("watch_entry").asBoolean());
+        assertTrue(row.required("watch").asBoolean());
+        assertNull(next.eventId());
+        for (String unchanged : new String[]{record(.8, .8, .8, .8), record(.8, .8, null, .0)}) {
+            var replay = Decision.evaluate(unchanged, policy, json);
+            assertFalse(json.readTree(replay.payload()).required("watch_entry").asBoolean());
+        }
     }
 
     @Test

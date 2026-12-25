@@ -5,6 +5,7 @@ import json
 from collections import defaultdict
 
 import numpy as np
+from persistence import calibrate
 from risk import (
     FEATURES,
     TRAIN,
@@ -110,7 +111,7 @@ def select(records):
     return choices
 
 
-def freeze(series, directory, *, design_name="base"):
+def freeze(series, directory, *, design_name="base", persistent=False):
     folds, weights = out_of_fold(series, design_name=design_name)
     results = list(candidates(folds))
     choices = select(results)
@@ -128,6 +129,11 @@ def freeze(series, directory, *, design_name="base"):
     }
     if design_name != "base":
         config["design"] = design_name
+    if persistent:
+        trace = calibrate(series, config["profiles"]["balanced"], design_name)
+        chosen = trace["selected"]
+        require(chosen, "No validated persistent reminder setting")
+        config["persistence"] = {key: chosen[key] for key in ("threshold", "gap")}
     data = json.dumps(config, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
     sha = hashlib.sha256(data).hexdigest()
     directory.mkdir(parents=True, exist_ok=False)
@@ -143,5 +149,7 @@ def freeze(series, directory, *, design_name="base"):
             "validation": score_metrics(truth[recent], score[recent]),
         },
     }
+    if persistent:
+        selection["persistence"] = trace
     (directory / "validation.json").write_text(json.dumps(selection, indent=2), encoding="utf8")
     return selection

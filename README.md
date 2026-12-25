@@ -24,6 +24,8 @@ docker compose up --build -d --wait --wait-timeout 1800
 
 完整历史回放使用 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放与工作台同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
 
+任务二可在独立回放中启用四指数跨资产确认和持续风险提醒。启用方法、测试期表现和限制见[状态识别与高波动预警对照](docs/15-任务二状态识别与预警对照.md)。
+
 - [后端](backend/README.md) · API 网关、认证、查询、预警和实时推送。
 - [前端](frontend/README.md) · 历史行情、指标和数据血缘。
 - [任务二回放看板](stream-frontend/README.md) · 流式特征、市场状态和高波动预警。

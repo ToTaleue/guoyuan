@@ -15,7 +15,10 @@ type Signal = {
 }
 type RiskHistory = {
   status: { disabled: string | null; consuming: boolean; profile: string }
-  history: { events: { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string }[] }
+  history: { latest?: { tradeDate: string; score: number; previousScore?: number; watch: boolean
+    watchThreshold: number; watchEntry?: boolean; cooldownRemaining?: number }[]
+    events: { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string
+    persistentReminder?: boolean; reminderThreshold?: number; reminderGap?: number }[] }
 }
 
 export function SignalDetail({ item }: { item: Signal }) {
@@ -61,6 +64,7 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
   const risks = useQuery<RiskHistory>(read, 'alerts?' + new URLSearchParams({ ...params,
     before: dateAfter(selected.tradeDate), limit: '5' }), selected.writtenAt)
   const list = signals.data ?? []
+  const current = risks.data?.history.latest?.find(item => item.tradeDate === selected.tradeDate)
   const days = new Set(signals.data?.map(item => item.tradeDate)).size
   return <>
     <div className="fh-line">
@@ -89,13 +93,21 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
     <div className="fh-line">
       <strong>{selected.displayName} · 高波动预警</strong><small>独立规则 · 最近 5 次</small>
     </div>
+    {risks.data?.status.consuming && current && <p className="fh-note">
+      {current.tradeDate} · {current.watchEntry ? '新进关注' : current.watch ? '持续关注' : '低于关注线'} · 风险分
+      {current.previousScore != null && ` ${pct(current.previousScore)} →`} {pct(current.score)}，关注线 {pct(current.watchThreshold)}。
+      {current.watchEntry && '上穿关注线仅作提示。'}
+      {!!current.cooldownRemaining && `未来 ${current.cooldownRemaining} 期暂停补发，波动上穿与冲击照常通知。`}
+    </p>}
     {risks.error ? <p className="fh-note">预警服务不可用 <button onClick={risks.reload}>重试</button></p> :
       !risks.data ? <p className="fh-note">正在获取预警…</p> :
       risks.data.status.disabled ? <p className="fh-note">预警规则未启用</p> :
       !risks.data.status.consuming ? <p className="fh-note">实时预警消费已暂停</p> :
       !risks.data.history.events.length ? <p className="fh-note">暂无高波动预警</p> :
       risks.data.history.events.map(item => <div key={item.eventId} className="fh-caption">
-        <span>{item.tradeDate} · {[item.crossing && '波动上穿', item.newShock && '冲击触发'].filter(Boolean).join(' / ')}</span>
+        <span>{item.tradeDate} · {item.persistentReminder && item.reminderThreshold != null
+          ? `持续风险补发 · 连续两期 ≥ ${pct(item.reminderThreshold)}，间隔至少 ${item.reminderGap} 期`
+          : [item.crossing && '波动上穿', item.newShock && '冲击触发'].filter(Boolean).join(' / ')}</span>
         <span>风险分数 {pct(item.score)}</span>
       </div>)}
   </>

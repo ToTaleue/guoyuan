@@ -31,6 +31,19 @@ class LauncherTest(unittest.TestCase):
             (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
             with self.assertRaisesRegex(SystemExit, "Risk rule differs"):
                 start.prepare(path, "example", path)
+            for config, profile in (("{}", "persistent"), ('{"persistence":{"threshold":0.4,"gap":3}}', "balanced")):
+                (rule / "rule.json").write_text(config, encoding="utf8")
+                (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
+                with self.assertRaisesRegex(SystemExit, "--alert-profile"):
+                    start.prepare(path, "example", path, alert_profile=profile)
+            with self.assertRaisesRegex(SystemExit, "Unknown alert profile"):
+                start.prepare(path, "example", path, alert_profile="typo")
+            from modeling.regime.features import EQUITIES, EQUITY_VERSION
+
+            models = {code: {"input_version": EQUITY_VERSION} for code in EQUITIES}
+            (daily / "models.json").write_text(json.dumps(models), encoding="utf8")
+            with self.assertRaisesRegex(SystemExit, "stale equity context"):
+                start.prepare(path, "example", path, signal_profile="enhanced")
 
     def test_locked_models_require_intact_files_and_the_same_package(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,5 +1,8 @@
 package org.guoyuan.alerts;
 
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -13,7 +16,7 @@ import tools.jackson.databind.ObjectMapper;
 class Ledger {
     record Pending(String eventId, String payload) {}
     record Stats(long decisions, long events, long pending) {}
-    record Score(String code, String measure, String day, double score, boolean watch) {}
+    record Score(String code, String measure, String day, double score, boolean watch, boolean watchEntry) {}
     record History(List<JsonNode> latest, List<JsonNode> events, List<JsonNode> recent, List<Score> overview) {}
 
     private final JdbcTemplate db;
@@ -39,9 +42,11 @@ class Ledger {
 
     void save(List<Decision> rows) {
         if (rows.isEmpty()) return;
-        var models = new LinkedHashMap<String,Decision>();
-        for (var r : rows) models.putIfAbsent(r.model() + "/" + r.code(), r);
         transaction.executeWithoutResult(tx -> {
+            var decisions = rule.persistence() == null ? rows : applyReminders(rows);
+            if (decisions.isEmpty()) return;
+            var models = new LinkedHashMap<String,Decision>();
+            for (var r : decisions) models.putIfAbsent(r.model() + "/" + r.code(), r);
             db.batchUpdate("""
                     INSERT INTO model_version (model_version, wind_code, feature_version, volatility_95, train_end)
                     VALUES (?,?,?,?,?) ON DUPLICATE KEY UPDATE model_version = model_version
@@ -53,15 +58,59 @@ class Ledger {
                     VALUES (?,?,?,?,?,?,?) AS incoming
                     ON DUPLICATE KEY UPDATE input_sha =
                        IF(risk_daily.input_sha=incoming.input_sha,risk_daily.input_sha,NULL)
-                    """, rows.stream().map(r -> new Object[]{rule.version(),r.batch(),r.code(),r.measure(),
+                    """, decisions.stream().map(r -> new Object[]{rule.version(),r.batch(),r.code(),r.measure(),
                             r.day(),r.inputHash(),r.payload()}).toList());
-            var alerts = rows.stream().filter(r -> r.eventId()!=null).map(r -> new Object[]{r.eventId(),
+            var alerts = decisions.stream().filter(r -> r.eventId()!=null).map(r -> new Object[]{r.eventId(),
                     rule.version(), r.batch(),r.code(),r.measure(),r.day(),r.payload()}).toList();
             if (!alerts.isEmpty()) db.batchUpdate("""
                     INSERT INTO alert_event (event_id,rule_version,batch_id,wind_code,measure,trade_date,payload)
                     VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE event_id = event_id
                     """, alerts);
         });
+    }
+
+    private record Series(String batch, String code, String measure) {}
+    private record Observation(Series series, LocalDate day) {}
+    private record Cursor(LocalDate day, int remaining) {}
+
+    // Read the committed prefix under the same lock as the daily decision and outbox write.
+    // No in-memory cursor survives a failed SQL transaction or a Kafka offset retry.
+    private Cursor latest(Series key) {
+        var last = db.query("""
+                SELECT trade_date,result FROM risk_daily
+                WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?
+                ORDER BY trade_date DESC LIMIT 1 FOR UPDATE
+                """, (r,i) -> new Cursor(r.getObject(1, LocalDate.class),
+                json.readTree(r.getString(2)).required("cooldown_remaining").asInt()),
+                rule.version(), key.batch(), key.code(), key.measure());
+        return last.isEmpty() ? new Cursor(null, 0) : last.getFirst();
+    }
+
+    private List<Decision> applyReminders(List<Decision> rows) {
+        var cursors = new HashMap<Series, Cursor>();
+        var seen = new HashMap<Observation, String>();
+        var decisions = new ArrayList<Decision>(rows.size());
+        for (var row : rows) {
+            var key = new Series(row.batch(), row.code(), row.measure());
+            String prior = seen.putIfAbsent(new Observation(key, row.day()), row.inputHash());
+            if (prior != null) {
+                Policy.require(prior.equals(row.inputHash()), "Conflicting duplicate risk observation");
+                continue;
+            }
+            var cursor = cursors.computeIfAbsent(key, this::latest);
+            if (cursor.day() != null && !row.day().isAfter(cursor.day())) {
+                var stored = db.queryForList("""
+                        SELECT input_sha FROM risk_daily WHERE rule_version=? AND batch_id=?
+                        AND wind_code=? AND measure=? AND trade_date=? FOR UPDATE
+                        """, String.class, rule.version(), row.batch(), row.code(), row.measure(), row.day());
+                Policy.require(stored.equals(List.of(row.inputHash())), "Conflicting or out-of-order risk observation");
+                continue;
+            }
+            var step = row.withReminder(rule, cursor.remaining(), json);
+            cursors.put(key, new Cursor(row.day(), step.remaining()));
+            decisions.add(step.decision());
+        }
+        return decisions;
     }
 
     List<Pending> pending() {
@@ -110,7 +159,8 @@ class Ledger {
                 """, (r,i) -> {
                     var result = json.readTree(r.getString(4));
                     return new Score(r.getString(1), r.getString(2), r.getString(3),
-                            result.required("score").asDouble(), result.required("watch").asBoolean());
+                            result.required("score").asDouble(), result.required("watch").asBoolean(),
+                            result.path("watch_entry").asBoolean(false));
                 }, rule.version(),batch);
         return new History(current, events, recent, overview);
     }

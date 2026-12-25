@@ -7,15 +7,20 @@ type Performance = {
 }
 type Score = { eligible: number; outcomes: number; signals: number; hits: number; falsePositives: number
   precision: number; recall: number; f1: number }
+type Coverage = {
+  episodes: number; before: number; after: number; newEpisodes: number; earlierEpisodes: number
+  observationsGained: number; extraSignals: number; extraHits: number
+}
 type Report = { available: false } | {
   available: true; version: string; checksum: string
   allocation: { results: Record<string, Record<string, Record<string, Performance>>> }
-  alerts: { scoreDesign?: string; selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
+  alerts: { scoreDesign?: string; watch?: number; persistentEnabled?: boolean; selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
     test: { first: string; lastEligible: string; balanced: Score; proposed: Score; legacy: Score
+      coverageStudy?: { reminders: Coverage; watchEntries: Coverage }
       monthBlockBootstrap: { delta95: { precision: number[]; recall: number[]; f1: number[] } } | null } }
 }
 const strategies = [['equal', '等权'], ['inverse', '逆波动'], ['regime', '逆波动 + 状态'], ['context', '逆波动 + 跨资产确认']] as const
-const profiles = [['legacy', '原始上穿'], ['balanced', '现行平衡'], ['proposed', '候选补发']] as const
+const profiles = [['legacy', '原始上穿'], ['balanced', '均衡档'], ['proposed', '持续提醒']] as const
 
 export function Research({ batch, read }: { batch: string; read: Reader }) {
   const { data, error, reload } = useQuery<Report>(read, 'research?batchId=' + batch)
@@ -25,8 +30,10 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
   if (!data) return <p className="fh-placeholder">正在读取回测结果…</p>
   if (!data.available) return <p className="fh-placeholder">本批次未挂载离线研究结果。</p>
   const period = data.allocation.results.equal[fee][split]
-  const { selected, test } = data.alerts
+  const { selected, test, persistentEnabled } = data.alerts
   const interval = test.monthBlockBootstrap?.delta95
+  const reminders = test.coverageStudy?.reminders
+  const entries = test.coverageStudy?.watchEntries
   return <>
     <div className="fh-line">
       <strong>四指数配置模拟</strong>
@@ -63,7 +70,7 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
       {data.alerts.scoreDesign === 'excess-v1' && '增强评分还会计算 7 个波动与冲击指标超出该资产训练期阈值的幅度。'}</p>
     <div className="fh-results fh-backtest">
       <div><b>规则</b><b>提醒</b><b>命中</b><b>误报</b><b>精确率</b><b>召回率</b><b>F1</b></div>
-      {profiles.map(([key, label]) => {
+      {profiles.filter(([key]) => key !== 'proposed' || selected).map(([key, label]) => {
         const metrics = test[key]
         return <div key={key}><span>{label}</span>
           <span>{metrics.signals}</span><span>{metrics.hits}</span><span>{metrics.falsePositives}</span>
@@ -72,11 +79,21 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
       })}
     </div>
     <p className="fh-note">{selected ? <>开发期截至 {data.alerts.calibrationEnd}，从 {data.alerts.candidateCount} 组参数中选择。
-      连续两期分数达到 {pct(selected.threshold)} 时可补发，距上次提醒至少 {selected.gap} 期。现行通知全部保留。</> :
-      '没有候选规则通过开发期约束，维持现行规则。'} 候选仅供离线评估。</p>
-    {interval && <p className="fh-note">按月分组重采样的精确率变化 95% 区间为
+      连续两期分数达到 {pct(selected.threshold)} 时可补发，距上次提醒至少 {selected.gap} 期。均衡档通知全部保留。
+      {persistentEnabled ? '本批次规则已包含持续提醒，实际触发记录见事件页。' : '本批次仅离线评估补发。'}</> :
+      '没有候选规则通过开发期约束，维持均衡档。'}</p>
+    {selected && interval?.precision && <p className="fh-note">持续提醒相对均衡档的精确率变化，按月分组重采样的 95% 区间为
       {fmt(100 * interval.precision[0])} 至 {fmt(100 * interval.precision[1])} 个百分点。
       {interval.precision[0] <= 0 && interval.precision[1] >= 0 && '区间包含零，精确率改善仍有不确定性。'}</p>}
+    {selected && reminders && entries && <div className="fh-source">
+      <strong>独立风险段覆盖 · {reminders.after} / {reminders.episodes}</strong>
+      <p>同一资产的连续正例合为一段。补发 {reminders.extraSignals} 次，命中 {reminders.extraHits} 次。
+        相比均衡档的 {reminders.before} 段，新增覆盖 {reminders.newEpisodes} 段，
+        另有 {reminders.earlierEpisodes} 段首次命中提前，合计提前 {reminders.observationsGained} 个观测期。</p>
+      <p>风险分首次上穿关注线{data.alerts.watch != null && `（${pct(data.alerts.watch)}）`}只在清单标记。
+        扣除同日已有通知后，{entries.extraSignals} 次标记中有 {entries.extraHits} 次命中，
+        可额外覆盖 {entries.newEpisodes} 段。标记不计入通知精确率。</p>
+    </div>}
     <details className="fh-source"><summary>研究范围和版本</summary>
       源文件未提供实际发布时间。历史模拟仅用于赛题研究，不构成投资建议。<br/>{data.version} · {data.checksum}</details>
   </>

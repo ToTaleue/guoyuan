@@ -48,11 +48,13 @@ def frozen_models(reference, package):
     return reference / "models.json"
 
 
-def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="classic"):
-    from modeling.regime.features import EQUITIES, EQUITY_VERSION
+def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="classic", alert_profile="balanced"):
+    from modeling.regime.features import CONTEXT_VERSION, EQUITIES, EQUITY_VERSION
 
     daily, rule, replay = (folder / name for name in ("daily", "rule", "replay"))
     require(signal_profile in ("classic", "enhanced"), "Unknown signal profile")
+    require(alert_profile in ("balanced", "persistent"), "Unknown alert profile")
+    persistent = alert_profile == "persistent"
     enhanced = signal_profile == "enhanced"
     design = "excess-v1" if enhanced else "base"
     pinned = frozen_models(frozen_daily, package) if frozen_daily is not None else None
@@ -67,7 +69,10 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
     )
     if pinned:
         require(models == load(pinned), "Frozen models differ. Choose a new --name.")
-    require(load(daily / "report.json")["package_id"] == package, "Different warehouse. Choose a new --name.")
+    daily_report = load(daily / "report.json")
+    require(daily_report["package_id"] == package, "Different warehouse. Choose a new --name.")
+    require(not enhanced or daily_report.get("cn_equity", {}).get("context_version") == CONTEXT_VERSION,
+            "Missing or stale equity context. Choose a new --name.")
     manifest = load(daily / "manifest.json")
     for name, item in manifest["files"].items():
         require(
@@ -77,10 +82,14 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
         compute(
             "volatility/run.py", "freeze", "--daily-file", daily / "dws_asset_daily.parquet",
             "--output", rule, "--design", design,
+            *(["--persistent"] if persistent else []),
         )
     require(digest(rule / "rule.json") == (rule / "rule.sha256").read_text().strip(), "Damaged risk rule")
-    require(load(rule / "rule.json").get("design", "base") == design,
+    frozen_rule = load(rule / "rule.json")
+    require(frozen_rule.get("design", "base") == design,
             "Risk rule differs from --signal-profile. Choose a new --name.")
+    require(("persistence" in frozen_rule) == persistent,
+            "Risk rule differs from --alert-profile. Choose a new --name.")
     study = folder / "research"
     if not study.exists():
         compute("research/run.py", "--daily-dir", daily, "--rule-dir", rule, "--output", study)
@@ -90,6 +99,8 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
         digest(report) == report.with_suffix(".sha256").read_text().strip()
         and research["daily_manifest_sha256"] == digest(daily / "manifest.json")
         and research["alerts"]["rule_sha256"] == digest(rule / "rule.json")
+        and (not persistent or (research["alerts"].get("persistent_enabled")
+                                and "coverage_study" in research["alerts"]["test"]))
         and all(
             digest(study / name) == research["audit"][name] for name in ("allocation.csv", "selection.json")
         ),
@@ -227,6 +238,9 @@ def main():
     parser.add_argument("--signal-profile", choices=("classic", "enhanced"),
                         default=os.getenv("GUOYUAN_SIGNAL_PROFILE", "classic"),
                         help="Select the four-index regime inputs and volatility scoring design")
+    parser.add_argument("--alert-profile", choices=("balanced", "persistent"),
+                        default=os.getenv("GUOYUAN_ALERT_PROFILE", "balanced"),
+                        help="Optionally add calibrated reminders for persistent high risk")
     parser.add_argument("--name", default="guoyuan-hub")
     parser.add_argument("--frontend-port", type=int, default=18000)
     parser.add_argument("--gateway-port", type=int, default=18080)
@@ -252,7 +266,7 @@ def main():
         GUOYUAN_FRONTEND_PORT=str(args.frontend_port),
         GUOYUAN_GATEWAY_PORT=str(args.gateway_port),
         REPLAY_MODE="file",
-        ALERT_PROFILE="balanced",
+        ALERT_PROFILE=args.alert_profile,
         ALERT_PUBLISH="true",
         RESTORE_FROM="",
         FROM_DAY="1900-01-01",
@@ -288,7 +302,7 @@ def main():
         )
     folder.mkdir(parents=True, exist_ok=True)
     reference = args.frozen_daily.resolve() if args.frozen_daily else None
-    expected, states = prepare(warehouse, package, folder, reference, args.signal_profile)
+    expected, states = prepare(warehouse, package, folder, reference, args.signal_profile, args.alert_profile)
     if args.prepare_only:
         print(f"已准备 {expected['assets']} 个资产、{expected['rows']} 条日线。")
         return

@@ -43,7 +43,7 @@ test('all-asset risk ranking only includes matching as-of dates and links to the
   const params = { batch: asset.batch_id, asset: asset.wind_code, measure: asset.measure }
   const data = await (await request.get('/api/stream/alerts', { params })).json()
   if (data.status.disabled) return
-  type Summary = { code: string; measure: string; score: number; day: string; watch: boolean }
+  type Summary = { code: string; measure: string; score: number; day: string; watch: boolean; watchEntry?: boolean }
   const overview = data.history.overview as Summary[]
   const ranked = overview.filter(s => assets.some(a => a.wind_code === s.code && a.measure === s.measure &&
     a.trade_date === s.day && a.batch_id === asset.batch_id))
@@ -59,6 +59,11 @@ test('all-asset risk ranking only includes matching as-of dates and links to the
   await list.locator('.ant-segmented').getByText('持续关注', { exact: true }).click()
   await expect(rows).toHaveCount(watching.length)
   if (!watching.length) await expect(list).toContainText('均未超过关注线')
+  await list.locator('.ant-segmented').getByText('新进关注', { exact: true }).click()
+  const entries = watching.filter(s => s.watchEntry)
+  await expect(rows).toHaveCount(entries.length)
+  if (!entries.length) await expect(list).toContainText('当前没有新进关注的资产')
+  else await expect(rows.first()).toContainText(entries[0].code)
   await list.getByText('全部已评分', { exact: true }).click()
   const target = ranked.findIndex(s => s.code !== asset.wind_code)
   expect(target).toBeGreaterThanOrEqual(0)

@@ -13,7 +13,8 @@ import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
 record Policy(String profile, String version, String checksum, String source, double[] weights,
-              double watch, double gate, double cutoff, boolean example, String disabled) {
+              double watch, double gate, double cutoff, Persistence persistence, boolean example, String disabled) {
+    record Persistence(double threshold, int gap) {}
     static final String VERSION = "volatility-risk-v1";
     static final List<String> FIELDS = List.of("vol20", "vol10", "vol5", "rms3", "abs1", "mad5", "mad20",
             "down1", "down5", "yield");
@@ -35,12 +36,12 @@ record Policy(String profile, String version, String checksum, String source, do
     }
 
     static Policy disabled(String why) {
-        return new Policy("off", "", "", "", new double[0], 0, 0, 0, false, why);
+        return new Policy("off", "", "", "", new double[0], 0, 0, 0, null, false, why);
     }
 
     static Policy load(ObjectMapper json, String profile, boolean demo, Path folder) throws IOException {
         if (profile.equals("off")) return disabled("off");
-        require(Set.of("balanced", "precise", "sensitive").contains(profile), "Unknown profile");
+        require(Set.of("balanced", "precise", "sensitive", "persistent").contains(profile), "Unknown profile");
         byte[] bytes;
         if (demo) {
             try (var input = Policy.class.getResourceAsStream("/example-rule.json")) {
@@ -67,12 +68,23 @@ record Policy(String profile, String version, String checksum, String source, do
             default -> throw new IllegalArgumentException("Unknown scoring design");
         };
         double[] weights = vector(root.path("coefficients"), width, false);
-        var choice = root.path("profiles").path(profile);
+        boolean persistent = profile.equals("persistent");
+        Persistence setting = null;
+        if (root.has("persistence")) {
+            var node = root.get("persistence");
+            double threshold = number(node.path("threshold"));
+            var gap = node.path("gap");
+            require(threshold > 0 && threshold < 1 && gap.isIntegralNumber()
+                    && gap.asDouble() >= 2 && gap.asDouble() <= 20, "Invalid reminder settings");
+            setting = new Persistence(threshold, gap.asInt());
+        }
+        require(!persistent || setting != null, "No calibrated reminders in this rule");
+        var choice = root.path("profiles").path(persistent ? "balanced" : profile);
         double gate = number(choice.path("gate")), cut = number(choice.path("cutoff"));
         double watch = number(root.path("watch"));
         require(gate > 0 && gate <= 10 && cut > 0 && cut < 1 && watch > 0 && watch < 1, "Invalid thresholds");
         return new Policy(profile, id(sha(bytes), profile), sha(bytes), new String(bytes, StandardCharsets.UTF_8),
-                weights, watch, gate, cut, demo, null);
+                weights, watch, gate, cut, persistent ? setting : null, demo, null);
     }
 
     static double number(JsonNode value) {

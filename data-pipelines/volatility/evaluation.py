@@ -8,6 +8,7 @@ from pathlib import Path
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
+from persistence import persistent_flags
 from risk import (
     DESIGNS,
     FEATURES,
@@ -50,6 +51,16 @@ def read_rule(path):
     require(set(rule["profiles"]) == {"balanced", "precise", "sensitive"}, "Invalid profiles")
     for p in rule["profiles"].values():
         require(p["gate"] in (0.5, 1.0, 1.5, 2.0) and 0 < p["cutoff"] < 1, "Invalid profile")
+    if "persistence" in rule:
+        setting = rule["persistence"]
+        require(
+            isinstance(setting, dict)
+            and type(setting.get("threshold")) in (int, float)
+            and 0 < setting["threshold"] < 1
+            and type(setting.get("gap")) is int
+            and 2 <= setting["gap"] <= 20,
+            "Invalid persistence settings",
+        )
     return rule, sha
 
 
@@ -73,11 +84,19 @@ def decisions(series, model, rule, sha, profile):
     validation = series.eligible(TRAIN + ONE_DAY, VALID)
     now, previous = levels["legacy"]
     baseline = (now > 1.0) & (previous <= 1.0)
-    score, _ = levels["pooled"]
-    flags = {"baseline": baseline, "watch": score > rule["watch"]}
+    score, prior_score = levels["pooled"]
+    watch = score > rule["watch"]
+    flags = {"baseline": baseline, "watch": watch, "watch_entry": watch & (prior_score <= rule["watch"])}
     for name, setting in rule["profiles"].items():
         now, prior = levels[f"shock-{setting['gate']}"]
         flags[name] = baseline | ((now > setting["cutoff"]) & (prior <= setting["cutoff"]))
+    if "persistence" in rule:
+        setting = rule["persistence"]
+        # Run through the split, including the unscored tail of each period. No labels are consulted.
+        flags["persistent"] = persistent_flags(
+            active, flags["balanced"], score, prior_score, setting["threshold"], setting["gap"]
+        )
+    require(profile in (*rule["profiles"], "persistent") and profile in flags, "Unavailable alert profile")
     require((~(test | validation) | (active & eligible)).all(), "Invalid split masks")
     version = digest(sha, profile)
     for i in np.flatnonzero(active):
@@ -108,33 +127,68 @@ def decisions(series, model, rule, sha, profile):
             "vol20": float(series.raw[i, 0]),
             "volatility_95": high,
             **{k: bool(v[i]) for k, v in flags.items()},
+            "persistent_reminder": profile == "persistent" and bool(flags[profile][i] and not flags["balanced"][i]),
             "event_id": key if flags[profile][i] else None,
         }
 
 
-def episode_stats(rows, field):
-    # Consecutive positive forward labels overlap. Count each continuous stretch once.
-    total, covered = 0, 0
-    seen, prev = False, None
+def episode_starts(rows, field):
+    """First detection offset in each continuous positive stretch, in asset observations."""
+    found, prev = {}, None
     for row in rows:
         if not row["outcome"]:
             prev = None
             continue
         if prev != (row["wind_code"], row["ordinal"] - 1):
-            total += 1
-            seen = False
-        if row[field] and not seen:
-            covered += 1
-            seen = True
+            start = row["wind_code"], row["ordinal"]
+            found[start] = None
+        if row[field] and found[start] is None:
+            found[start] = row["ordinal"] - start[1]
         prev = (row["wind_code"], row["ordinal"])
+    return found
+
+
+def episode_stats(rows, field):
+    starts = episode_starts(rows, field)
+    total, covered = len(starts), sum(v is not None for v in starts.values())
     return {"episodes": total, "covered": covered, "coverage": covered / total if total else None}
+
+
+def added_coverage(rows, before, after):
+    """Separate more notifications from earlier or genuinely new detections. Inputs sorted by asset, day."""
+    a, b = episode_starts(rows, before), episode_starts(rows, after)
+    require(all(not row[before] or row[after] for row in rows), "Additional coverage lost a primary signal")
+    added = [row for row in rows if not row[before] and row[after] and row["outcome"] is not None]
+    gains = [old - b[key] for key, old in a.items() if old is not None and b[key] < old]
+    return {
+        "episodes": len(a),
+        "before": sum(v is not None for v in a.values()),
+        "after": sum(v is not None for v in b.values()),
+        "new_episodes": sum(a[key] is None and b[key] is not None for key in a),
+        "earlier_episodes": len(gains),
+        "observations_gained": sum(gains),
+        "first_day": sum(v == 0 for v in b.values()),
+        "extra_signals": len(added),
+        "extra_hits": sum(int(row["outcome"]) for row in added),
+    }
+
+
+def coverage_study(rows, base, proposed):
+    # A watch entry is a non-paging flag. Never add it to the event stream or include it in alert precision.
+    enriched = [{**row, "combined": row[proposed] or row["watch_entry"]} for row in rows]
+    return {
+        "reminders": added_coverage(rows, base, proposed),
+        "watch_entries": added_coverage(enriched, proposed, "combined"),
+    }
 
 
 def summarize(rows):
     eligible = [r for r in rows if r["outcome"] is not None]
     y = np.asarray([r["outcome"] for r in eligible], dtype=bool)
     result = {}
-    for name in ("baseline", "balanced", "precise", "sensitive", "watch"):
+    for name in ("baseline", "balanced", "precise", "sensitive", "watch", "persistent"):
+        if name == "persistent" and (not rows or name not in rows[0]):
+            continue
         signal = np.asarray([r[name] for r in eligible], dtype=bool)
         result[name] = {
             **counts(signal, y),
@@ -151,13 +205,13 @@ def by_field(rows, field):
     return {key: summarize(group) for key, group in groups.items()}
 
 
-def resample(rows, repetitions=2000):
+def resample(rows, repetitions=2000, *, before="baseline", after="balanced"):
     """Paired month-block bootstrap. Keep same-day cross-asset shocks and adjacent labels together."""
     months = defaultdict(lambda: np.zeros(5))
     for r in rows:
         if r["outcome"] is None:
             continue
-        a, b, y = r["baseline"], r["balanced"], r["outcome"]
+        a, b, y = r[before], r[after], r["outcome"]
         months[r["trade_date"][:7]] += (a, b, y, a and y, b and y)
     if len(months) < 3:
         return None
@@ -215,6 +269,10 @@ def audit(series, folder, selected, profile, out):
         "by_asset": by_field(test, "wind_code"),
         "bootstrap": resample(test),
     }
+    if "persistence" in rule:
+        report["persistence"] = rule["persistence"]
+        report["reminder_bootstrap"] = resample(test, before="balanced", after="persistent")
+        report["coverage_study"] = coverage_study(scored, "balanced", "persistent")
     out.mkdir(parents=True, exist_ok=False)
     (out / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf8")
     pq.write_table(pa.Table.from_pylist(rows), out / "reference.parquet", compression="zstd")
@@ -238,6 +296,9 @@ def render(report, rows, rule, target):
         "stats": stats,
         "design": report["design"],
         "profiles": rule["profiles"],
+        "persistence": rule.get("persistence"),
+        "reminder_bootstrap": report.get("reminder_bootstrap"),
+        "coverage_study": report.get("coverage_study"),
         "watch": rule["watch"],
         "sha": report["sha256"],
         "bootstrap": report["bootstrap"],

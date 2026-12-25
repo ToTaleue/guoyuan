@@ -8,7 +8,8 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from compare_models import paired_test, rule_sha, select_candidate
-from evaluation import digest, episode_stats, read_rule
+from evaluation import added_coverage, decisions, digest, episode_stats, read_rule
+from persistence import calibrate, persistent_flags
 from risk import (
     FEATURES,
     TRAIN,
@@ -77,9 +78,49 @@ class RiskTest(unittest.TestCase):
                 load_rule()
             rule["coefficients"] += [0] * 7
             self.assertNotEqual(original, load_rule()[1])
+            for threshold, gap in ((0, 3), (1, 3), ("0.4", 3), (True, 3), (0.4, 1), (0.4, 21), (0.4, 3.0)):
+                rule["persistence"] = {"threshold": threshold, "gap": gap}
+                with self.assertRaisesRegex(ValueError, "persistence"):
+                    load_rule()
+            rule["persistence"] = {"threshold": 0.4, "gap": 3}
+            self.assertEqual(load_rule()[0]["persistence"]["gap"], 3)
             rule["design"] = "unrecognized"
             with self.assertRaisesRegex(ValueError, "Unknown risk design"):
                 load_rule()
+
+    def test_persistent_edge_cooldown_reset_and_primary_priority(self):
+        score = np.full(12, 0.4)
+        score[6] = np.nan
+        score[9] = 0.39
+        prior = np.r_[np.nan, score[:-1]]
+        primary = np.zeros(12, dtype=bool)
+        primary[[2, 5]] = True
+        flags = persistent_flags(np.isfinite(score), primary, score, prior, 0.4, 3)
+        self.assertEqual(np.flatnonzero(flags).tolist(), [1, 2, 5, 8, 11])
+        self.assertEqual(np.flatnonzero(primary).tolist(), [2, 5])
+        # A longer gap isolates the reset after missing prior factors.
+        flags = persistent_flags(np.isfinite(score), primary, score, prior, 0.4, 10)
+        self.assertEqual(np.flatnonzero(flags).tolist(), [1, 2, 5, 8])
+        with self.assertRaisesRegex(ValueError, "final period"):
+            calibrate([series()], {})
+
+    def test_unscored_year_end_still_sets_cooldown_and_never_uses_outcomes(self):
+        s = series()
+        s.raw[s.days > TRAIN, :9] = 0.1
+        model = {"wind_code": s.code, "measure": s.measure, "feature_version": "guoyuan-daily-v1",
+                 "model_version": "b" * 64, "train_end": str(TRAIN), "volatility_95": s.scale(TRAIN)}
+        rule = {"coefficients": [0] * 11, "watch": 0.2, "profiles": {"balanced": {"gate": 2.0, "cutoff": .9}}}
+        with self.assertRaisesRegex(ValueError, "Unavailable"):
+            list(decisions(s, model, rule, "abc", "persistent"))
+        rule["persistence"] = {"threshold": 0.5, "gap": 5}
+        rows = list(decisions(s, model, rule, "abc", "persistent"))
+        triggered = {r["trade_date"]: r["outcome"] for r in rows if r["persistent_reminder"]}
+        self.assertIsNone(triggered["2024-12-31"])
+        self.assertNotIn("2025-01-01", triggered)
+        self.assertIn("2025-01-05", triggered)
+        s.future[:] = 0
+        replay = list(decisions(s, model, rule, "abc", "persistent"))
+        self.assertEqual([r["event_id"] for r in rows], [r["event_id"] for r in replay])
 
     def test_score_metrics_group_ties_and_ignore_order(self):
         expected = score_metrics([1, 0, 1], [0.8, 0.8, 0.2])
@@ -195,6 +236,21 @@ class RiskTest(unittest.TestCase):
             (p / "rule.sha256").write_text("a" * 64, encoding="ascii")
             with self.assertRaisesRegex(ValueError, "checksum"):
                 read_rule(p)
+
+    def test_incremental_coverage_does_not_count_repeats_as_discovery(self):
+        rows = [
+            {"wind_code": "A", "ordinal": i, "outcome": i not in (3, 7),
+             "before": i in (2, 4), "after": i in (0, 1, 2, 3, 4, 5, 8)}
+            for i in range(10)
+        ]
+        rows.append({"wind_code": "B", "ordinal": 10, "outcome": True, "before": False, "after": False})
+        self.assertEqual(added_coverage(rows, "before", "after"), {
+            "episodes": 4, "before": 2, "after": 3, "new_episodes": 1, "earlier_episodes": 1,
+            "observations_gained": 2, "first_day": 3, "extra_signals": 5, "extra_hits": 4,
+        })
+        rows[4]["after"] = False
+        with self.assertRaisesRegex(ValueError, "lost a primary"):
+            added_coverage(rows, "before", "after")
 
 
 if __name__ == "__main__":

@@ -19,15 +19,18 @@ def main():
     fit = commands.add_parser("freeze", help="Use only the single-asset DWS through 2024")
     fit.add_argument("--daily-file", type=Path, required=True)
     fit.add_argument("--design", choices=DESIGNS, default="base", help="Optional tail-response terms")
+    fit.add_argument("--persistent", action="store_true", help="Calibrate and freeze reminder settings")
     run = commands.add_parser("audit", help="Read the locked rule and verify the legacy baseline")
     run.add_argument("--daily-dir", type=Path, required=True)
     run.add_argument("--rule-dir", type=Path, required=True)
-    run.add_argument("--profile", choices=BUDGETS, default="balanced")
+    run.add_argument("--profile", choices=(*BUDGETS, "persistent"), default="balanced")
     for sub in (fit, run):
         sub.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if args.command == "freeze":
-        summary = freeze(load(args.daily_file), args.output, design_name=args.design)
+        summary = freeze(
+            load(args.daily_file), args.output, design_name=args.design, persistent=args.persistent
+        )
         print(
             json.dumps(
                 {

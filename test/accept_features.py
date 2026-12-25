@@ -217,6 +217,17 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         check(row["equityAssetIds"] == ids == [m["assetId"] for m in votes["members"]], "Vote ID mismatch")
         if votes["modelLabel"] and votes["referenceLabel"]:
             comparable += 1
+            if "momentum_scaled_20" in (current.get("modelFeatures") or []):
+                check(votes["contextVersion"] == "guoyuan-equity-context-v1", "Missing context version")
+                check(votes["contextReason"] in ("two_votes", "risk_on", "unchanged", "incomplete"),
+                      "Unknown confirmation reason")
+                changed = votes["contextReason"] in ("two_votes", "risk_on")
+                if changed:
+                    check(votes["modelLabel"] == "震荡／分化" and votes["contextLabel"] == "偏多"
+                          and min(votes["strongRsiCount"], votes["positiveMomentumCount"]) >= 3,
+                          "Invalid breadth confirmation")
+                else:
+                    check(votes["modelLabel"] == votes["contextLabel"], "Unexpected change of vote")
     check(comparable, "No comparable equity votes")
     for scope in ({"batchId": market}, {"batchId": market, "windCode": current["windCode"]}):
         events = feature("events", {**scope, "limit": 2})
@@ -245,9 +256,25 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     for rows in risk["history"].values():
         for row in rows:
             check(assets[row["windCode"]]["assetId"] == row["assetId"], "Alert ID mismatch")
+            if "watchThreshold" in row and "watchEntry" in row:
+                check(row["watchEntry"] == (row.get("previousScore", 1) <= row["watchThreshold"] < row["score"]),
+                      "Unexpected watch entry")
+            if risk["status"].get("profile") == "persistent" and "crossing" in row:
+                primary = row["crossing"] or row["newShock"]
+                check(not (row["persistentReminder"] and primary), "Duplicate same-day reminder")
+                check(bool(row["eventId"]) == (row["persistentReminder"] or primary), "Missing alert cause")
+                check(0 <= row["cooldownRemaining"] < row["reminderGap"], "Invalid reminder cooldown")
     report = feature("research", {"batchId": market})
     if require_research:
         check(report["available"] and report["batchId"] == market, "Research unavailable")
+        if not precomputed and risk["status"].get("profile") == "persistent":
+            alerts = report["alerts"]
+            check(alerts["persistentEnabled"] and alerts["selected"], "Missing frozen reminder settings")
+            study = alerts["test"]["coverageStudy"]["reminders"]
+            check(study["before"] + study["newEpisodes"] == study["after"], "Invalid reminder coverage")
+            for row in risk["history"]["latest"]:
+                check(row["reminderGap"] == alerts["selected"]["gap"]
+                      and row["reminderThreshold"] == alerts["selected"]["threshold"], "Alert rule mismatch")
         feature("research", {"batchId": stale}, status=409)
     if check_schema:
         check(validated == schemas.keys(), "Incomplete OpenAPI response validation")

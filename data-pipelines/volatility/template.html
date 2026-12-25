@@ -69,7 +69,7 @@ tr.selected,tbody tr:hover{background:#eff8f6;color:var(--sea)}
 <div class="compare">
 <section><div class="row"><h2>每档发出多少次通知</h2><div class="legend"><span>命中</span><span>误报</span></div></div>
 <div id="bars"></div><p id="trade" class="summary"></p></section>
-<section><h2>触发规则与持续关注</h2><p id="gate" class="rule"></p><p id="watch"></p><p class="summary hint" id="episodes"></p></section>
+<section><h2>触发规则与持续关注</h2><p id="gate" class="rule"></p><p id="watch"></p><p class="summary hint" id="episodes"></p><p id="coverage"></p></section>
 </div>
 <section><h2>同一批资产日上的表现</h2>
 <div class="scroll"><table><thead><tr><th>通知规则</th><th>可评分通知</th><th>命中</th><th>误报</th><th>漏报</th><th>精确率</th><th>召回率</th><th>F1</th><th>覆盖区段</th></tr></thead><tbody id="plans"></tbody></table></div>
@@ -87,6 +87,11 @@ tr.selected,tbody tr:hover{background:#eff8f6;color:var(--sea)}
 const el = id => document.getElementById(id)
 const d = JSON.parse(el('bundle').textContent)
 const names = { baseline:'原规则', balanced:'均衡', precise:'精确优先', sensitive:'召回优先' }
+if (d.persistence) {
+  names.persistent='持续提醒'
+  d.profiles.persistent=d.profiles.balanced
+  el('profile').add(new Option(names.persistent,'persistent'))
+}
 const fmt = n => n == null ? '—' : n.toLocaleString('zh-CN')
 const pct = n => n == null ? '—' : (n*100).toFixed(2)+'%'
 const signed = n => (n>0 ? '+' : '')+fmt(n)
@@ -128,9 +133,15 @@ function render(){
   }
   el('trade').textContent='相较原规则，'+names[key]+'档的命中数变化 '+signed(v.hits-b.hits)+' 次，误报数变化 '+signed(v.false_positives-b.false_positives)+' 次。'
   el('gate').textContent='保留原 20 日波动上穿提醒。风险分超过 '+(100*d.profiles[key].cutoff).toFixed(0)+' 分且单日绝对变化达到历史阈值的 '+d.profiles[key].gate+' 倍时，新增冲击提醒。连续满足时仅在进入当日提醒，同日合并。'
+  if (key==='persistent') el('gate').textContent+=' 连续两次风险分均达到 '+Math.round(100*d.persistence.threshold)+' 分，距上次通知至少 '+d.persistence.gap+' 次观测时补发。冷却期内仍保留上穿与冲击提醒。'
   const w=a.watch
   el('watch').textContent='风险分超过 '+(d.watch*100).toFixed(0)+' 分时持续标记。关注了 '+fmt(w.signals)+' 个资产日，覆盖 '+fmt(w.hits)+' 个正例，覆盖率 '+pct(w.recall)+'。此标记不单独发通知。'
   el('episodes').textContent=names[key]+'档覆盖了 '+v.episodes+' 个连续高波动区段中的 '+v.covered+' 个，覆盖率 '+pct(v.coverage)+'。'
+  el('coverage').textContent=''
+  if (key==='persistent' && mode==='test' && d.coverage_study) {
+    const {reminders:r,watch_entries:e}=d.coverage_study
+    el('coverage').textContent='较均衡档补发 '+r.extra_signals+' 次，命中 '+r.extra_hits+' 次。新增覆盖 '+r.new_episodes+' 段，另有 '+r.earlier_episodes+' 段首次命中合计提前 '+r.observations_gained+' 期。若同时查看首次上穿关注线的标记，扣除同日通知后还有 '+e.extra_signals+' 次标记、'+e.extra_hits+' 次命中，可多发现 '+e.new_episodes+' 段。标记不计入通知。'
+  }
   el('tail').textContent='这段历史共生成 '+fmt(v.all_signals)+' 条'+names[key]+'档通知，其中 '+fmt(v.all_signals-v.signals)+' 条缺少完整的后续 5 个观测，未计入评分。'
   el('breakdown').textContent='按资产查漏报 · '+names[key]+'档'
   el('assets').replaceChildren()
@@ -143,10 +154,10 @@ function render(){
       fmt(m.baseline.hits),fmt(z.hits),fmt(z.false_positives),fmt(z.missed),pct(z.precision),pct(z.recall)],total))
   }
   if (!el('assets').children.length) el('assets').append(line(['无匹配资产']))
-  const boot=d.bootstrap
+  const boot=key==='persistent'?d.reminder_bootstrap:key==='balanced'?d.bootstrap:null
   const range = v => v ? v.map(x=>(x*100).toFixed(2)).join(' 至 ')+' 个百分点' : '—'
-  el('bands').textContent=mode==='test' && key==='balanced' && boot ?
-    '按 '+boot.months+' 个自然月成对重采样 '+fmt(boot.repetitions)+' 次。均衡档相对原规则的差值 95% 分位区间为精确率 '+range(boot.delta_95.precision)+'，召回率 '+range(boot.delta_95.recall)+'。月份有限，区间仅作稳定性参考。':''
+  el('bands').textContent=mode==='test' && boot ?
+    '按 '+boot.months+' 个自然月成对重采样 '+fmt(boot.repetitions)+' 次。'+(key==='persistent'?'持续提醒相对均衡档':'均衡档相对原规则')+'的差值 95% 分位区间为精确率 '+range(boot.delta_95.precision)+'，召回率 '+range(boot.delta_95.recall)+'。月份有限，区间仅作稳定性参考。':''
   el('hash').textContent=(d.design==='excess-v1'?'超阈值特征模型':'基础模型')+'　规则文件 SHA-256　'+d.sha
 }
 el('profile').value=d.profile
