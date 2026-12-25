@@ -69,6 +69,19 @@ class Warehouse {
             throw new IllegalArgumentException("Invalid history range");
     }
 
+    List<JsonNode> states(String batch, LocalDate from, LocalDate to) {
+        if (!batch.matches("[0-9a-f]{64}") || from.getYear() < 1900 || to.getYear() > 2299
+                || from.isAfter(to) || from.plusDays(59).isBefore(to))
+            throw new IllegalArgumentException("Invalid state range");
+        return query("""
+            SELECT batch_id, wind_code, measure, trade_date, state_name
+            FROM guoyuan.daily FINAL
+            WHERE batch_id = {batch:String} AND NOT simulated
+              AND trade_date BETWEEN {from:Date32} AND {to:Date32}
+            ORDER BY wind_code, measure, trade_date
+            """, Map.of("batch", batch, "from", from.toString(), "to", to.toString()));
+    }
+
     // Normalize each prediction first. Sum missing dimensions as zero, then weight each asset equally.
     List<JsonNode> importance(String batch, LocalDate asOf) {
         range(batch, 1, asOf);

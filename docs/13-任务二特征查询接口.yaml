@@ -54,6 +54,36 @@ paths:
         '404': {$ref: '#/components/responses/UnknownAsset'}
         '409': {$ref: '#/components/responses/NewBatch'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /states:
+    get:
+      operationId: getMarketStates
+      summary: 按自然日读取跨资产市场状态
+      description: 起止日期均包含，最多 60 个自然日。有行情但未完成模型推断时 stateName 为 null。没有行情的资产与日期组合不返回。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: 按 Wind 代码、指标和日期排序的日频状态
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required: [batchId, assetId, windCode, measure, tradeDate, stateName]
+                  properties:
+                    batchId: {type: string}
+                    assetId: {type: string}
+                    windCode: {type: string}
+                    measure: {type: string, enum: [close, yield]}
+                    tradeDate: {type: string, format: date}
+                    stateName: {type: [string, 'null']}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /importance:
     get:
       operationId: getGlobalFeatureImportance

@@ -38,6 +38,10 @@ class MarketApi {
     @GetMapping("/latest")
     Projection.Snapshot latest() { return projection.latest(); }
 
+    List<JsonNode> states(String batch, LocalDate from, LocalDate to) {
+        return db.states(batch, from, to);
+    }
+
     @GetMapping("/importance")
     List<JsonNode> importance(@RequestParam String batch,
                               @RequestParam(defaultValue = "2299-12-31") LocalDate asOf) {

@@ -28,6 +28,7 @@ class FeatureApi {
             "health", Set.of(), "catalog", Set.of(), "latest", Set.of("batchId"), "research", Set.of("batchId"),
             "importance", Set.of("batchId", "asOf"),
             "history", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before"),
+            "states", Set.of("batchId", "from", "to"),
             "groups", Set.of("batchId", "votes", "tradeDate", "limit", "before"),
             "events", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before", "eventType"),
             "alerts", Set.of("batchId", "assetId", "windCode", "measure", "limit", "before"));
@@ -89,6 +90,12 @@ class FeatureApi {
         var asset = market.resolve(assetId, windCode, measure);
         var page = page(tradeDate, before, limit, 600);
         return rows(stream.history(batchId, asset.code(), asset.measure(), page.limit, page.before), market, tradeDate);
+    }
+
+    @GetMapping("/states")
+    JsonNode states(@RequestParam String batchId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        var market = directory.current(batchId);
+        return rows(stream.states(batchId, from, to), market, null);
     }
 
     @GetMapping("/importance")
