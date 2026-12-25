@@ -4,6 +4,19 @@
 
 [任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
 
+## 更新工作台的经济日历
+
+已有工作台继续使用原历史包启动。日历修正包单独导入到同一个 Compose 项目。导入会核对行情和指标的批次清单、日历原件与行数，以及已发布的日历字典定义。新日历通过入库核对后，查询服务按就绪时间读取新批次。已有数据目录和特征包继续沿用启动时的配置。
+
+```sh
+rtk proxy uv run --no-project --python 3.13 --with pyarrow==26.0.1 \
+  python data-pipelines/ingest/package_history.py --output-dir cleaned-data/warehouse-calendar-cleaned
+rtk proxy env GUOYUAN_PACKAGE_DIR=./cleaned-data/warehouse-calendar-cleaned \
+  docker compose run --rm --no-deps --build import-history --calendar-update
+```
+
+工作台使用自定义项目名时，在 `docker compose` 后加 `-p` 和该项目名。导入结束后刷新「数据目录」，查看经济日历的批次标识和质量检查结果。重复执行同一更新会复核已就绪的批次。
+
 ## 实时回放与预警
 
 先按根目录 README 启动工作台。本机通过 HTTP 打开工作台时，在 `.env` 设置 `GUOYUAN_SECURE_COOKIE=false`。通过 HTTPS 部署时使用默认值。回放连接到工作台的 `features` 网络，工作台用了自定义 Compose 工程名时，把该名称传给 `GUOYUAN_WORKBENCH_PROJECT`。

@@ -56,9 +56,25 @@ rtk proxy python3 'data-pipelines/cleaning/日历数据/clean_calendar.py'
 | `calendar_catalog.csv` | 字典暂存，含地区、分类、值类型和统计口径。`vote_options` 按源字段顺序登记，入库时按 `series_code` 分配或沿用 `series_id`。 |
 | `calendar_rejects.csv` | 排除或拒收记录，保留原始字段及原因。 |
 | `calendar_value_issues.csv` | 无法确认含义的值及对应的工作表、行、列和原文。 |
+| `calendar_value_corrections.csv` | 已核实的值修正，含工作表、行、列、原文、修正值和证据链接。 |
 | `calendar_unmatched.csv` | 按地区和规范化名称汇总未匹配序列的记录，含条数及原行示例。 |
 | `calendar_quality.json` | 源文件哈希、全量对账、序列覆盖以及前值、预测值、实际值各状态计数。 |
 
-本次读入 185,753 条，输出 185,752 条，合并 0 条，排除 1 条。输出记录中有 160,089 条匹配到 3,003 个序列或事件，25,663 条保留在日历中等待归类。两条记者会记录共用一个事件编码，各自有独立的发布 ID。值明细解析得到 153 个区间、76 组票数，另有 14 个值待复核。
+原始工作簿有 185,753 条记录，接受 185,752 条，排除 1 条。首版有 160,089 条匹配到 3,003 个序列或事件。本次复核未匹配名单后，补充财政、人口与旅游类别，以及 ISM 调查、地区联储调查、政策利率与操作等分组。最终有 185,752 条匹配到 3,799 个序列或事件，匹配率从 86.18% 提升至 100%。
+
+- 德国 26 条按「工业与贸易 → 工业生产与订单」归入制造业消费品新订单金额指数。德国联邦银行同期《季调经济统计》第 21 页的金额指数（2021 年 = 100）显示，2025 年 7 月为 111.5 点，与工作簿该月数据一致。 [德国联邦银行季调经济统计](https://www.bundesbank.de/resource/blob/966494/e128d4c056fa8b717dad8e91e8ada387/472B63F073F071307366337C94F8C870/2025-09-18-11-12-35-saisonbereinigte-wirtschaftszahlen-data.pdf#page=21)
+- 香港 9 条在「社会保障 → 强积金」共用积金局规定储蓄率序列。源表以千分比存储，例如 2.5‰ 对应积金局公布的 0.2500%。 [积金局 2024 年公布](https://www.mpfa.org.hk/en/info-centre/fund-information/prescribed-savings-rate/2024) · [积金局 2025 年公布](https://www.mpfa.org.hk/en/info-centre/fund-information/prescribed-savings-rate/2025)
+
+逐条核对了首版 3,003 个序列定义、全部发布 ID 和源行。对 11 条发布记录涉及的 14 个异常值，[值修正清单](patches/value_corrections.csv) 记录了其中 10 个值的依据及修正结果。脚本按工作簿哈希、工作表、行、列及原文应用修正，保留原单元格文本。源发布的修订前值另存为明细，英央行投票按字典定义保存分项票数。
+
+剩余 4 个值的结构化字段保留 `NULL`，并在 `calendar_value_issues.csv` 标为待复核。其中三个是美国 GDP 平减指数、英国央行资产购买投票和英国央行利率投票的当期市场预测，另一个是澳大利亚央行商品价格指数（澳元计价）2021 年 5 月发布的前值。
+
+从同一源工作簿生成独立交付包，供新仓库加载。
+
+```bash
+rtk proxy uv run --with 'pyarrow==26.0.1' python data-pipelines/ingest/package_history.py --output-dir cleaned-data/warehouse-calendar-cleaned
+```
+
+已有工作台可将新日历批次导入当前项目。新包复用原行情和指标批次。 [工作台更新步骤](../../../deploy/README.md#更新工作台的经济日历)
 
 按 `源记录 = 接受 + 合并 + 拒收` 对账。`series_code` 在已确认的别名间复用，其余按地区和保留统计口径的规范化名称生成。缺少源时区或可用时间的发布记录保留 `available_at` 为空。

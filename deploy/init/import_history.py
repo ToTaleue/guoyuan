@@ -1,5 +1,8 @@
+import argparse
+import csv
 from hashlib import sha256
 import io
+import json
 import os
 from pathlib import Path
 from urllib.error import HTTPError
@@ -24,6 +27,7 @@ BUSINESS_KEYS = {
     'dwd_indicator_value': 'indicator_id, observation_date',
     'dwd_calendar_release': 'release_id',
 }
+CALENDAR = 'dwd_calendar_release'
 CALENDAR_VALUES = ('former', 'forecast', 'actual')
 
 
@@ -234,7 +238,34 @@ def import_dataset(cursor, s3, package_id, dataset):
         raise
 
 
-def import_package(cursor, manifest):
+def calendar_revision(cursor, s3, manifest):
+    cursor.execute("SELECT package_id FROM ingest_package WHERE status = 'ready' "
+                   'ORDER BY ready_at DESC, package_id DESC LIMIT 1')
+    current = cursor.fetchone()
+    if current is None:
+        raise ValueError('Import the initial history package before a calendar update')
+    key = f'packages/{current[0]}/manifest.json'
+    with s3.get_object(Bucket=BUCKET, Key=key)['Body'] as body:
+        previous = json.load(body)
+    previous_datasets = {item['dataset']: item for item in previous['datasets']}
+    datasets = {item['dataset']: item for item in manifest['datasets']}
+    calendar = datasets[CALENDAR]
+    previous_calendar = previous_datasets[CALENDAR]
+    if (manifest['schema_version'] != previous['schema_version']
+            or any(dataset != previous_datasets[name] for name, dataset in datasets.items() if name != CALENDAR)
+            or calendar['sources'] != previous_calendar['sources']
+            or calendar['facts']['rows'] != previous_calendar['facts']['rows']):
+        raise ValueError('Calendar update requires the same price and indicator batches, calendar sources and row count')
+    key = product_key(previous_calendar, previous_calendar['dictionary'])
+    with s3.get_object(Bucket=BUCKET, Key=key)['Body'] as body:
+        archived = io.StringIO(body.read().decode('utf-8'))
+    definitions = {row['series_code']: row for row in csv_rows(PACKAGE / calendar['dictionary']['path'])}
+    if any(definitions.get(row['series_code']) != row for row in csv.DictReader(archived, strict=True)):
+        raise ValueError('Calendar update must preserve published series definitions')
+    return calendar
+
+
+def import_package(cursor, manifest, *, calendar_update=False):
     package_id = manifest['package_id']
     cursor.execute("SELECT GET_LOCK('guoyuan_history_import', 30)")
     if cursor.fetchone()[0] != 1:
@@ -254,19 +285,25 @@ def import_package(cursor, manifest):
             """)
         print('dwd_content_item: added content_date_id index')
     apply_ddl('clickhouse', clickhouse)
-    cursor.execute('SELECT package_id FROM ingest_package WHERE package_id <> %s LIMIT 1', (package_id,))
-    if cursor.fetchone():
-        raise ValueError('This deployment already has a different package. Use a separate Compose project for the new initial snapshot.')
+    datasets = manifest['datasets']
+    s3 = boto3.client('s3', endpoint_url='http://seaweedfs:8333', config=Config(s3={'addressing_style': 'path'}))
+    if calendar_update:
+        datasets = [calendar_revision(cursor, s3, manifest)]
+    else:
+        cursor.execute('SELECT package_id FROM ingest_package WHERE package_id = %s LIMIT 1', (package_id,))
+        if cursor.fetchone() is None:
+            cursor.execute('SELECT package_id FROM ingest_package LIMIT 1')
+            if cursor.fetchone():
+                raise ValueError('This deployment already has a different package. Use --calendar-update for a calendar revision or a separate Compose project for a new initial snapshot.')
     cursor.execute('INSERT INTO ingest_package (package_id, schema_version, status) '
                    "VALUES (%s, %s, 'running') AS incoming ON DUPLICATE KEY UPDATE package_id = incoming.package_id",
                    (package_id, manifest['schema_version']))
     try:
-        s3 = boto3.client('s3', endpoint_url='http://seaweedfs:8333', config=Config(s3={'addressing_style': 'path'}))
         ensure_bucket(s3)
         path = PACKAGE / 'manifest.json'
         with path.open('rb') as stream:
             archive_object(s3, f'packages/{package_id}/manifest.json', stream, digest(path), path.stat().st_size)
-        for dataset in manifest['datasets']:
+        for dataset in datasets:
             import_dataset(cursor, s3, package_id, dataset)
         cursor.execute("UPDATE ingest_package SET status = 'ready', error = NULL, "
                        'ready_at = COALESCE(ready_at, UTC_TIMESTAMP(6)) WHERE package_id = %s', (package_id,))
@@ -278,12 +315,15 @@ def import_package(cursor, manifest):
 
 
 def main():
+    parser = argparse.ArgumentParser(description='Import a structured history package')
+    parser.add_argument('--calendar-update', action='store_true', help='Apply a calendar revision to an existing warehouse')
+    args = parser.parse_args()
     manifest = read_manifest(PACKAGE)
     with pymysql.connect(host='mysql', user='guoyuan', password=os.environ['MYSQL_PASSWORD'],
                          database=DATABASE, charset='utf8mb4', autocommit=True) as connection:
         with connection.cursor() as cursor:
             cursor.execute("SET time_zone = '+00:00'")
-            import_package(cursor, manifest)
+            import_package(cursor, manifest, calendar_update=args.calendar_update)
 
 
 if __name__ == '__main__':
