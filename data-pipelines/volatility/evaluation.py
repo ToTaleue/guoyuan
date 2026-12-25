@@ -173,12 +173,49 @@ def added_coverage(rows, before, after):
     }
 
 
+def concentration(rows, before, after, group_key):
+    """Omit each whole month or asset from both sides. Do not refit or reset the decision history."""
+    groups = defaultdict(lambda: np.zeros(5, dtype=np.int64))
+    for row in rows:
+        if row["outcome"] is None:
+            continue
+        a, b, y = row[before], row[after], row["outcome"]
+        groups[group_key(row)] += (a, b, y, a and y, b and y)
+    if len(groups) < 2:
+        return None
+    peak = max(sorted(groups), key=lambda k: groups[k][4] - groups[k][3])
+    values = np.array(list(groups.values()))
+    total = values.sum(axis=0)
+    a, b, y, ha, hb = (total - values).T
+
+    def limits(delta):
+        finite = delta[np.isfinite(delta)]
+        return [float(finite.min()), float(finite.max())] if finite.size else None
+
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ranges = {
+            "precision": limits(hb / b - ha / a),
+            "recall": limits((hb - ha) / y),
+            "f1": limits(2 * hb / (b + y) - 2 * ha / (a + y)),
+        }
+    x, z, _, hit_x, hit_z = (total - groups[peak]).tolist()
+    return {
+        "groups": len(groups),
+        "delta_range": ranges,
+        "peak": peak if groups[peak][4] > groups[peak][3] else None,
+        "peak_extra_hits": int(groups[peak][4] - groups[peak][3]),
+        "without_peak": {"before_hits": hit_x, "before_signals": x, "after_hits": hit_z, "after_signals": z},
+    }
+
+
 def coverage_study(rows, base, proposed):
     # A watch entry is a non-paging flag. Never add it to the event stream or include it in alert precision.
     enriched = [{**row, "combined": row[proposed] or row["watch_entry"]} for row in rows]
     return {
         "reminders": added_coverage(rows, base, proposed),
         "watch_entries": added_coverage(enriched, proposed, "combined"),
+        "by_month": concentration(rows, base, proposed, lambda r: r["trade_date"][:7]),
+        "by_asset": concentration(rows, base, proposed, lambda r: r["wind_code"]),
     }
 
 

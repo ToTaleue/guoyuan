@@ -11,12 +11,17 @@ type Coverage = {
   episodes: number; before: number; after: number; newEpisodes: number; earlierEpisodes: number
   observationsGained: number; extraSignals: number; extraHits: number
 }
+type Concentration = {
+  groups: number; peak: string | null; peakExtraHits: number
+  deltaRange: { precision: number[] | null; recall: number[] | null; f1: number[] | null }
+  withoutPeak: { beforeHits: number; beforeSignals: number; afterHits: number; afterSignals: number }
+}
 type Report = { available: false } | {
   available: true; version: string; checksum: string
   allocation: { results: Record<string, Record<string, Record<string, Performance>>> }
   alerts: { scoreDesign?: string; watch?: number; persistentEnabled?: boolean; selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
     test: { first: string; lastEligible: string; balanced: Score; proposed: Score; legacy: Score
-      coverageStudy?: { reminders: Coverage; watchEntries: Coverage }
+      coverageStudy?: { reminders: Coverage; watchEntries: Coverage; byMonth?: Concentration; byAsset?: Concentration }
       monthBlockBootstrap: { delta95: { precision: number[]; recall: number[]; f1: number[] } } | null } }
 }
 const strategies = [['equal', '等权'], ['inverse', '逆波动'], ['regime', '逆波动 + 状态'], ['context', '逆波动 + 跨资产确认']] as const
@@ -34,6 +39,8 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
   const interval = test.monthBlockBootstrap?.delta95
   const reminders = test.coverageStudy?.reminders
   const entries = test.coverageStudy?.watchEntries
+  const months = test.coverageStudy?.byMonth
+  const assets = test.coverageStudy?.byAsset
   return <>
     <div className="fh-line">
       <strong>四指数配置模拟</strong>
@@ -85,7 +92,7 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
     {selected && interval?.precision && <p className="fh-note">持续提醒相对均衡档的精确率变化，按月分组重采样的 95% 区间为
       {fmt(100 * interval.precision[0])} 至 {fmt(100 * interval.precision[1])} 个百分点。
       {interval.precision[0] <= 0 && interval.precision[1] >= 0 && '区间包含零，精确率改善仍有不确定性。'}</p>}
-    {selected && reminders && entries && <div className="fh-source">
+    {selected && reminders && entries && <div className="fh-coverage">
       <strong>独立风险段覆盖 · {reminders.after} / {reminders.episodes}</strong>
       <p>同一资产的连续正例合为一段。补发 {reminders.extraSignals} 次，命中 {reminders.extraHits} 次。
         相比均衡档的 {reminders.before} 段，新增覆盖 {reminders.newEpisodes} 段，
@@ -93,6 +100,15 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
       <p>风险分首次上穿关注线{data.alerts.watch != null && `（${pct(data.alerts.watch)}）`}只在清单标记。
         扣除同日已有通知后，{entries.extraSignals} 次标记中有 {entries.extraHits} 次命中，
         可额外覆盖 {entries.newEpisodes} 段。标记不计入通知精确率。</p>
+      {months?.peak && <details>
+        <summary>补发命中是否集中在少数月份或资产</summary>
+        <p>{months.peak} 贡献了 {months.peakExtraHits} / {reminders.extraHits} 次额外命中。
+          剔除该月后，均衡档命中 {months.withoutPeak.beforeHits} / {months.withoutPeak.beforeSignals}，
+          持续提醒命中 {months.withoutPeak.afterHits} / {months.withoutPeak.afterSignals}。</p>
+        {months.deltaRange.precision && assets?.deltaRange.precision && <p>保持规则和冷却记录不变，每次剔除一个月，
+          精确率差值为 {fmt(months.deltaRange.precision[0] * 100)} 至 {fmt(months.deltaRange.precision[1] * 100)} 个百分点。
+          每次剔除一个资产，差值为 {fmt(assets.deltaRange.precision[0] * 100)} 至 {fmt(assets.deltaRange.precision[1] * 100)} 个百分点。</p>}
+      </details>}
     </div>}
     <details className="fh-source"><summary>研究范围和版本</summary>
       源文件未提供实际发布时间。历史模拟仅用于赛题研究，不构成投资建议。<br/>{data.version} · {data.checksum}</details>

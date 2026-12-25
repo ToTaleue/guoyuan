@@ -8,7 +8,14 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from compare_models import paired_test, rule_sha, select_candidate
-from evaluation import added_coverage, decisions, digest, episode_stats, read_rule
+from evaluation import (
+    added_coverage,
+    concentration,
+    decisions,
+    digest,
+    episode_stats,
+    read_rule,
+)
 from persistence import calibrate, persistent_flags
 from risk import (
     FEATURES,
@@ -251,6 +258,26 @@ class RiskTest(unittest.TestCase):
         rows[4]["after"] = False
         with self.assertRaisesRegex(ValueError, "lost a primary"):
             added_coverage(rows, "before", "after")
+
+    def test_concentration_drops_whole_groups_on_both_sides_and_skips_unscored_days(self):
+        rows = [
+            {"month": month, "a": a, "b": b, "outcome": y}
+            for month, a, b, y in [
+                ("jan", True, True, False), ("jan", False, True, True),
+                ("feb", True, True, True), ("feb", False, True, False),
+                ("mar", True, True, None),
+            ]
+        ]
+        result = concentration(rows, "a", "b", lambda r: r["month"])
+        self.assertEqual(result["groups"], 2)
+        self.assertEqual(result["peak"], "jan")
+        self.assertEqual(result["peak_extra_hits"], 1)
+        self.assertEqual(result["without_peak"], {
+            "before_hits": 1, "before_signals": 1, "after_hits": 1, "after_signals": 2,
+        })
+        self.assertEqual(result["delta_range"]["precision"], [-.5, .5])
+        self.assertEqual(result["delta_range"]["recall"], [0., 1.])
+        self.assertIsNone(concentration(rows[:2], "a", "b", lambda r: r["month"]))
 
 
 if __name__ == "__main__":

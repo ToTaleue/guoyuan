@@ -80,7 +80,7 @@ tr.selected,tbody tr:hover{background:#eff8f6;color:var(--sea)}
 <div id="method"><h2>读数说明</h2>
 <p>按观测日计算。若随后 5 次日变化的样本标准差超过该资产训练期 20 日波动率的第 95 分位，当天记作正例。价格使用简单收益率，国债使用收益率变化的基点数。相邻标签可能重叠，分段覆盖按连续正例合并，每段最多计一次。无分母时显示“—”。</p>
 <p>模型训练截至 2023 年末，阈值选择使用 2019 至 2024 年逐年向前验证。测试期从 2025 年开始。持续关注标记与独立通知分别统计。切换档位仅用于复盘，不会改动运行中的服务。结果来自历史回放，不能直接推断实盘表现。</p>
-<p id="bands"></p><p id="hash"></p></div>
+<p id="bands"></p><p id="stability"></p><p id="hash"></p></div>
 </main>
 <script id="bundle" type="application/json">__RISK_PAYLOAD__</script>
 <script>
@@ -138,9 +138,15 @@ function render(){
   el('watch').textContent='风险分超过 '+(d.watch*100).toFixed(0)+' 分时持续标记。关注了 '+fmt(w.signals)+' 个资产日，覆盖 '+fmt(w.hits)+' 个正例，覆盖率 '+pct(w.recall)+'。此标记不单独发通知。'
   el('episodes').textContent=names[key]+'档覆盖了 '+v.episodes+' 个连续高波动区段中的 '+v.covered+' 个，覆盖率 '+pct(v.coverage)+'。'
   el('coverage').textContent=''
+  el('stability').textContent=''
   if (key==='persistent' && mode==='test' && d.coverage_study) {
-    const {reminders:r,watch_entries:e}=d.coverage_study
+    const {reminders:r,watch_entries:e,by_month:m,by_asset:c}=d.coverage_study
     el('coverage').textContent='较均衡档补发 '+r.extra_signals+' 次，命中 '+r.extra_hits+' 次。新增覆盖 '+r.new_episodes+' 段，另有 '+r.earlier_episodes+' 段首次命中合计提前 '+r.observations_gained+' 期。若同时查看首次上穿关注线的标记，扣除同日通知后还有 '+e.extra_signals+' 次标记、'+e.extra_hits+' 次命中，可多发现 '+e.new_episodes+' 段。标记不计入通知。'
+    if (m?.peak && m.delta_range.precision && c?.delta_range.precision) {
+      const skip=m.without_peak
+      const interval=xs=>xs.map(x=>(100*x).toFixed(2)).join(' 至 ')+' 个百分点'
+      el('stability').textContent=m.peak+' 贡献了 '+m.peak_extra_hits+' / '+r.extra_hits+' 次补发命中。剔除当月，均衡档命中 '+skip.before_hits+'/'+skip.before_signals+'，持续提醒命中 '+skip.after_hits+'/'+skip.after_signals+'。固定决策，每次排除一个月，精确率差值为 '+interval(m.delta_range.precision)+'。每次排除一个资产，差值为 '+interval(c.delta_range.precision)+'。'
+    }
   }
   el('tail').textContent='这段历史共生成 '+fmt(v.all_signals)+' 条'+names[key]+'档通知，其中 '+fmt(v.all_signals-v.signals)+' 条缺少完整的后续 5 个观测，未计入评分。'
   el('breakdown').textContent='按资产查漏报 · '+names[key]+'档'
