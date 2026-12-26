@@ -13,12 +13,16 @@ type Signal = {
   cepVerified: boolean | null; cepGap: number | null
   sourceLine: number; sourceFileId: string; macdDif: number | null; macdDea: number | null
 }
+type Onset = {
+  onsetAlert?: boolean; onsetScore?: number | null; onsetThreshold?: number
+  onsetQuiet?: number; onsetGap?: number; onsetRemaining?: number; onsetReady?: boolean
+}
 type RiskHistory = {
   status: { disabled: string | null; consuming: boolean; profile: string }
-  history: { latest?: { tradeDate: string; score: number; previousScore?: number; watch: boolean
-    watchThreshold: number; watchEntry?: boolean; cooldownRemaining?: number }[]
-    events: { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string
-    persistentReminder?: boolean; reminderThreshold?: number; reminderGap?: number }[] }
+  history: { latest?: (Onset & { tradeDate: string; score: number; previousScore?: number; watch: boolean
+    watchThreshold: number; watchEntry?: boolean; cooldownRemaining?: number })[]
+    events: (Onset & { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string
+    persistentReminder?: boolean; reminderThreshold?: number; reminderGap?: number })[] }
 }
 
 export function SignalDetail({ item }: { item: Signal }) {
@@ -98,6 +102,9 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
       {current.previousScore != null && ` ${pct(current.previousScore)} →`} {pct(current.score)}，关注线 {pct(current.watchThreshold)}。
       {current.watchEntry && '上穿关注线仅作提示。'}
       {!!current.cooldownRemaining && `未来 ${current.cooldownRemaining} 期暂停补发，波动上穿与冲击照常通知。`}
+      {current.onsetThreshold != null && <>首发分 {pct(current.onsetScore)}，触发线 {pct(current.onsetThreshold)}。
+        {current.onsetAlert ? '本期已发首发提醒。' : current.onsetReady === false && '未满足连续静默条件。'}
+        {!!current.onsetRemaining && `接下来 ${current.onsetRemaining} 期暂停首发，不影响原有提醒。`}</>}
     </p>}
     {risks.error ? <p className="fh-note">预警服务不可用 <button onClick={risks.reload}>重试</button></p> :
       !risks.data ? <p className="fh-note">正在获取预警…</p> :
@@ -105,7 +112,9 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
       !risks.data.status.consuming ? <p className="fh-note">实时预警消费已暂停</p> :
       !risks.data.history.events.length ? <p className="fh-note">暂无高波动预警</p> :
       risks.data.history.events.map(item => <div key={item.eventId} className="fh-caption">
-        <span>{item.tradeDate} · {item.persistentReminder && item.reminderThreshold != null
+        <span>{item.tradeDate} · {item.onsetAlert
+          ? `首发提醒 · 首发分 ${pct(item.onsetScore)}，触发线 ${pct(item.onsetThreshold)}，前 ${item.onsetQuiet} 期无原规则通知`
+          : item.persistentReminder && item.reminderThreshold != null
           ? `持续风险补发 · 连续两期 ≥ ${pct(item.reminderThreshold)}，间隔至少 ${item.reminderGap} 期`
           : [item.crossing && '波动上穿', item.newShock && '冲击触发'].filter(Boolean).join(' / ')}</span>
         <span>风险分数 {pct(item.score)}</span>

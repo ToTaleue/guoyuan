@@ -44,6 +44,9 @@
 .fh-coverage { margin: 14px 0; padding: 14px 16px; border-left: 3px solid var(--fh-accent); background: var(--fh-soft); font-size: 13px; line-height: 1.7 }
 .fh-coverage p { margin: 6px 0 }
 .fh-coverage summary { color: var(--fh-accent); cursor: pointer; font-weight: 600 }
+.fh-onset-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 }
+.fh-onset-metrics span { border-top: 1px solid var(--fh-border); padding-top: 6px; font-size: 12px }
+.fh-onset-metrics b { display: block; color: var(--fh-accent); font-size: 18px; font-variant-numeric: tabular-nums }
 .fh-tabs { display: flex; flex-wrap: wrap; gap: 6px 10px; border-bottom: 1px solid var(--fh-border); margin-bottom: 18px }
 .fh-tabs button { padding: 7px 4px 13px; border: none; border-bottom: 2px solid transparent; border-radius: 0; font-size: 14px }
 .fh-tabs button[aria-pressed=true] { background: transparent; border-color: var(--fh-accent); font-weight: 600 }
@@ -105,6 +108,7 @@
   .fh-matrix b { font-size: clamp(9px,3.1cqi,11px) }
 }
 @media(max-width: 640px) {
+  .fh-onset-metrics { grid-template-columns: 1fr 1fr }
   .feature-page { padding: 12px }
   .fh-tools { width: 100% }
 }
