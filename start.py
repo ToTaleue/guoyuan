@@ -53,9 +53,11 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
 
     daily, rule, replay = (folder / name for name in ("daily", "rule", "replay"))
     require(signal_profile in ("classic", "enhanced"), "Unknown signal profile")
-    require(alert_profile in ("balanced", "persistent"), "Unknown alert profile")
-    persistent = alert_profile == "persistent"
+    require(alert_profile in ("balanced", "persistent", "discovery"), "Unknown alert profile")
+    discovery = alert_profile == "discovery"
+    persistent = alert_profile in ("persistent", "discovery")
     enhanced = signal_profile == "enhanced"
+    require(not discovery or enhanced, "Discovery requires --signal-profile enhanced.")
     design = "excess-v1" if enhanced else "base"
     pinned = frozen_models(frozen_daily, package) if frozen_daily is not None else None
     if not daily.exists():
@@ -83,24 +85,30 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
             "volatility/run.py", "freeze", "--daily-file", daily / "dws_asset_daily.parquet",
             "--output", rule, "--design", design,
             *(["--persistent"] if persistent else []),
+            *(["--discovery"] if discovery else []),
         )
     require(digest(rule / "rule.json") == (rule / "rule.sha256").read_text().strip(), "Damaged risk rule")
     frozen_rule = load(rule / "rule.json")
     require(frozen_rule.get("design", "base") == design,
             "Risk rule differs from --signal-profile. Choose a new --name.")
-    require(("persistence" in frozen_rule) == persistent,
+    require(("persistence" in frozen_rule) == persistent and ("onset" in frozen_rule) == discovery,
             "Risk rule differs from --alert-profile. Choose a new --name.")
     study = folder / "research"
     if not study.exists():
         compute("research/run.py", "--daily-dir", daily, "--rule-dir", rule, "--output", study)
     report = study / "summary" / "research.json"
     research = load(report)
+    onset = research["alerts"]["test"].get("onset_study")
     require(
         digest(report) == report.with_suffix(".sha256").read_text().strip()
         and research["daily_manifest_sha256"] == digest(daily / "manifest.json")
         and research["alerts"]["rule_sha256"] == digest(rule / "rule.json")
         and (not persistent or (research["alerts"].get("persistent_enabled")
                                 and "coverage_study" in research["alerts"]["test"]))
+        and (onset is not None) == discovery
+        and (not discovery or ("missed" in onset and all(
+            onset.get(k) == frozen_rule["onset"][k] for k in ("threshold", "quiet", "gap")
+        )))
         and all(
             digest(study / name) == research["audit"][name] for name in ("allocation.csv", "selection.json")
         ),
@@ -238,9 +246,9 @@ def main():
     parser.add_argument("--signal-profile", choices=("classic", "enhanced"),
                         default=os.getenv("GUOYUAN_SIGNAL_PROFILE", "classic"),
                         help="Select the four-index regime inputs and volatility scoring design")
-    parser.add_argument("--alert-profile", choices=("balanced", "persistent"),
+    parser.add_argument("--alert-profile", choices=("balanced", "persistent", "discovery"),
                         default=os.getenv("GUOYUAN_ALERT_PROFILE", "balanced"),
-                        help="Optionally add calibrated reminders for persistent high risk")
+                        help="Add ongoing reminders or enable reminders plus first alerts with enhanced signals")
     parser.add_argument("--name", default="guoyuan-hub")
     parser.add_argument("--frontend-port", type=int, default=18000)
     parser.add_argument("--gateway-port", type=int, default=18080)

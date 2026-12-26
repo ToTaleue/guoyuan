@@ -259,19 +259,32 @@ def verify(port, username, password, require_research=False, *, internal=False, 
             if "watchThreshold" in row and "watchEntry" in row:
                 check(row["watchEntry"] == (row.get("previousScore", 1) <= row["watchThreshold"] < row["score"]),
                       "Unexpected watch entry")
-            if risk["status"].get("profile") == "persistent" and "crossing" in row:
+            if risk["status"].get("profile") in ("persistent", "discovery") and "crossing" in row:
                 primary = row["crossing"] or row["newShock"]
-                check(not (row["persistentReminder"] and primary), "Duplicate same-day reminder")
-                check(bool(row["eventId"]) == (row["persistentReminder"] or primary), "Missing alert cause")
+                causes = int(primary) + int(row["persistentReminder"]) + int(row.get("onsetAlert", False))
+                check(int(bool(row["eventId"])) == causes, "Missing or duplicate alert cause")
                 check(0 <= row["cooldownRemaining"] < row["reminderGap"], "Invalid reminder cooldown")
+                if risk["status"]["profile"] == "discovery":
+                    check(0 <= row["onsetRemaining"] < row["onsetGap"], "Invalid onset cooldown")
+                    check(not row["onsetAlert"] or row["onsetReady"] and row["onsetScore"] > row["onsetThreshold"],
+                          "Invalid onset trigger")
     report = feature("research", {"batchId": market})
     if require_research:
         check(report["available"] and report["batchId"] == market, "Research unavailable")
-        if not precomputed and risk["status"].get("profile") == "persistent":
+        if not precomputed and risk["status"].get("profile") in ("persistent", "discovery"):
             alerts = report["alerts"]
             check(alerts["persistentEnabled"] and alerts["selected"], "Missing frozen reminder settings")
             study = alerts["test"]["coverageStudy"]["reminders"]
             check(study["before"] + study["newEpisodes"] == study["after"], "Invalid reminder coverage")
+            if risk["status"]["profile"] == "discovery":
+                onset = alerts["test"]["onsetStudy"]
+                check(onset["persistent"] == alerts["test"]["proposed"], "Wrong discovery benchmark")
+                check(onset["covered"] == study["after"] + onset["added"], "Wrong discovery coverage")
+                check(onset["calmBefore"] <= onset["freshBefore"] <= onset["before"] <= onset["added"],
+                      "Wrong onset timing")
+                check(sum(onset["missed"].values()) + onset["covered"] == onset["episodes"], "Missed risk counts")
+                check(all(r["onsetThreshold"] == onset["threshold"] for r in risk["history"]["latest"]),
+                      "Wrong onset threshold")
             for row in risk["history"]["latest"]:
                 check(row["reminderGap"] == alerts["selected"]["gap"]
                       and row["reminderThreshold"] == alerts["selected"]["threshold"], "Alert rule mismatch")

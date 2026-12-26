@@ -72,6 +72,30 @@ class FeatureApiTest {
         assertFalse(view.has("wind_code"));
     }
 
+    @Test void firstAlertsKeepTheirOwnScoreAndAssetIdentityBelowTheWatchLine() {
+        var raw = json.readTree("""
+            {"history":{"overview":[{"code":"A.SH","day":"2026-01-02","measure":"close","watch":false,
+               "onsetAlert":true,"onsetScore":0.07}],
+             "events":[{"wind_code":"A.SH","measure":"close","watch":false,"onset_score":0.07,
+               "onset_alert":true,"onset_threshold":0.065,"onset_remaining":4,"cooldown_remaining":0}]},
+             "alerts":{"test":{"onset_study":{"fresh_before":6,"matched_control":{"fresh_before":1}}}}}
+            """);
+        var view = FeaturePayload.convert(raw, market);
+        var row = view.get("history").get("overview").get(0);
+        assertEquals(ID, row.get("assetId").asString());
+        assertEquals(BATCH, row.get("batchId").asString());
+        assertFalse(row.get("watch").asBoolean());
+        assertTrue(row.get("onsetAlert").asBoolean());
+        var event = view.get("history").get("events").get(0);
+        assertEquals(row.get("onsetScore"), event.get("onsetScore"));
+        assertEquals(0.065, event.get("onsetThreshold").asDouble());
+        assertEquals(4, event.get("onsetRemaining").asInt());
+        assertEquals(0, event.get("cooldownRemaining").asInt());
+        var study = view.get("alerts").get("test").get("onsetStudy");
+        assertEquals(6, study.get("freshBefore").asInt());
+        assertEquals(1, study.get("matchedControl").get("freshBefore").asInt());
+    }
+
     @Test void modelFieldsReconstructEquityInputsAndKeepRawValues() {
         var raw = json.readTree("""
             {"wind_code":"A.SH","measure":"close","value":"120.0","volatility_20":0.01,

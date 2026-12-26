@@ -60,27 +60,67 @@ record Decision(String batch, String code, String measure, LocalDate day, String
             row.put("previous_score", priorScore).put("previous_shock", prior[4])
                     .put("previous_volatility_20", prior[0] * high);
         }
+        if (rule.onset() != null) {
+            row.put("onset_threshold", rule.onset().threshold()).put("onset_gap", rule.onset().gap())
+                    .put("onset_quiet", rule.onset().quiet()).put("onset_version", OnsetModel.VERSION);
+            if (prior == null) row.putNull("onset_score");
+            else row.put("onset_score", rule.onset().score(x, prior));
+        }
         return new Decision(batch, code, measure, day, model, id(line), high, trainEnd, event,
                 json.writeValueAsString(row));
     }
 
-    record Timed(Decision decision, int remaining) {}
+    record Timing(int remaining, int quiet, int onsetRemaining) {
+        static final Timing EMPTY = new Timing(0, 0, 0);
+
+        static Timing read(JsonNode last, Policy policy) {
+            int remaining = counter(last, "cooldown_remaining", policy.persistence().gap() - 1);
+            var onset = policy.onset();
+            return onset == null ? new Timing(remaining, 0, 0) : new Timing(remaining,
+                    counter(last, "quiet_observations", onset.quiet()),
+                    counter(last, "onset_remaining", onset.gap() - 1));
+        }
+
+        private static int counter(JsonNode last, String key, int max) {
+            var n = last.path(key);
+            require(n.isIntegralNumber() && n.asDouble() >= 0 && n.asDouble() <= max, "Invalid " + key);
+            return n.asInt();
+        }
+    }
+    record Timed(Decision decision, Timing timing) {}
 
     /** Consume one valid observation. Missing prior factors break a continuous risk window. */
-    Timed withReminder(Policy policy, int cooldown, ObjectMapper json) {
+    Timed withReminder(Policy policy, Timing timing, ObjectMapper json) {
         var setting = policy.persistence();
+        int cooldown = timing.remaining();
         require(setting != null && cooldown >= 0 && cooldown < setting.gap(), "Invalid reminder state");
         ObjectNode row = (ObjectNode) json.readTree(payload);
         if (!row.has("previous_score")) cooldown = 0;
         boolean extra = eventId == null && cooldown == 0 && row.has("previous_score")
                 && row.get("previous_score").asDouble() >= setting.threshold()
                 && row.required("score").asDouble() >= setting.threshold();
-        String event = extra ? eventKey(batch, code, measure, day, row.required("feature_version").asString(),
+        // The baseline advances independently. An onset must never suppress an existing alert.
+        boolean baseline = eventId != null || extra;
+        int remaining = baseline ? setting.gap() - 1 : Math.max(0, cooldown - 1);
+        int quiet = 0, wait = 0;
+        boolean first = false;
+        var onset = policy.onset();
+        if (onset != null) {
+            boolean contiguous = row.has("previous_score");
+            int prior = contiguous ? timing.quiet() : 0;
+            int pending = contiguous ? timing.onsetRemaining() : 0;
+            boolean ready = !baseline && prior == onset.quiet();
+            first = ready && pending == 0 && number(row.required("onset_score")) > onset.threshold();
+            quiet = baseline ? 0 : Math.min(onset.quiet(), prior + 1);
+            wait = first ? onset.gap() - 1 : Math.max(0, pending - 1);
+            row.put("onset_alert", first).put("onset_ready", ready)
+                    .put("quiet_observations", quiet).put("onset_remaining", wait);
+        }
+        String event = extra || first ? eventKey(batch, code, measure, day, row.required("feature_version").asString(),
                 model, policy) : eventId;
-        int remaining = event != null ? setting.gap() - 1 : Math.max(0, cooldown - 1);
         row.put("persistent_reminder", extra).put("reminder_threshold", setting.threshold())
                 .put("reminder_gap", setting.gap()).put("cooldown_remaining", remaining).put("event_id", event);
         return new Timed(new Decision(batch, code, measure, day, model, inputHash, volatility95, trainEnd,
-                event, json.writeValueAsString(row)), remaining);
+                event, json.writeValueAsString(row)), new Timing(remaining, quiet, wait));
     }
 }

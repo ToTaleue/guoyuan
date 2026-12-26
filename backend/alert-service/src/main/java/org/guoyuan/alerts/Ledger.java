@@ -1,5 +1,6 @@
 package org.guoyuan.alerts;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -16,7 +17,9 @@ import tools.jackson.databind.ObjectMapper;
 class Ledger {
     record Pending(String eventId, String payload) {}
     record Stats(long decisions, long events, long pending) {}
-    record Score(String code, String measure, String day, double score, boolean watch, boolean watchEntry) {}
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    record Score(String code, String measure, String day, double score, boolean watch, boolean watchEntry,
+                 Boolean onsetAlert, Double onsetScore) {}
     record History(List<JsonNode> latest, List<JsonNode> events, List<JsonNode> recent, List<Score> overview) {}
 
     private final JdbcTemplate db;
@@ -71,7 +74,7 @@ class Ledger {
 
     private record Series(String batch, String code, String measure) {}
     private record Observation(Series series, LocalDate day) {}
-    private record Cursor(LocalDate day, int remaining) {}
+    private record Cursor(LocalDate day, Decision.Timing timing) {}
 
     // Read the committed prefix under the same lock as the daily decision and outbox write.
     // No in-memory cursor survives a failed SQL transaction or a Kafka offset retry.
@@ -81,9 +84,9 @@ class Ledger {
                 WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?
                 ORDER BY trade_date DESC LIMIT 1 FOR UPDATE
                 """, (r,i) -> new Cursor(r.getObject(1, LocalDate.class),
-                json.readTree(r.getString(2)).required("cooldown_remaining").asInt()),
+                Decision.Timing.read(json.readTree(r.getString(2)), rule)),
                 rule.version(), key.batch(), key.code(), key.measure());
-        return last.isEmpty() ? new Cursor(null, 0) : last.getFirst();
+        return last.isEmpty() ? new Cursor(null, Decision.Timing.EMPTY) : last.getFirst();
     }
 
     private List<Decision> applyReminders(List<Decision> rows) {
@@ -106,8 +109,8 @@ class Ledger {
                 Policy.require(stored.equals(List.of(row.inputHash())), "Conflicting or out-of-order risk observation");
                 continue;
             }
-            var step = row.withReminder(rule, cursor.remaining(), json);
-            cursors.put(key, new Cursor(row.day(), step.remaining()));
+            var step = row.withReminder(rule, cursor.timing(), json);
+            cursors.put(key, new Cursor(row.day(), step.timing()));
             decisions.add(step.decision());
         }
         return decisions;
@@ -160,7 +163,9 @@ class Ledger {
                     var result = json.readTree(r.getString(4));
                     return new Score(r.getString(1), r.getString(2), r.getString(3),
                             result.required("score").asDouble(), result.required("watch").asBoolean(),
-                            result.path("watch_entry").asBoolean(false));
+                            result.path("watch_entry").asBoolean(false),
+                            result.has("onset_alert") ? result.get("onset_alert").asBoolean() : null,
+                            result.hasNonNull("onset_score") ? result.get("onset_score").asDouble() : null);
                 }, rule.version(),batch);
         return new History(current, events, recent, overview);
     }

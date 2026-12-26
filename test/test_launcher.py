@@ -38,12 +38,27 @@ class LauncherTest(unittest.TestCase):
                     start.prepare(path, "example", path, alert_profile=profile)
             with self.assertRaisesRegex(SystemExit, "Unknown alert profile"):
                 start.prepare(path, "example", path, alert_profile="typo")
-            from modeling.regime.features import EQUITIES, EQUITY_VERSION
+            with self.assertRaisesRegex(SystemExit, "--signal-profile enhanced"):
+                start.prepare(path, "example", path, alert_profile="discovery")
+            from modeling.regime.features import (
+                CONTEXT_VERSION,
+                EQUITIES,
+                EQUITY_VERSION,
+            )
 
             models = {code: {"input_version": EQUITY_VERSION} for code in EQUITIES}
             (daily / "models.json").write_text(json.dumps(models), encoding="utf8")
             with self.assertRaisesRegex(SystemExit, "stale equity context"):
                 start.prepare(path, "example", path, signal_profile="enhanced")
+            metadata = {"package_id": "example", "cn_equity": {"context_version": CONTEXT_VERSION}}
+            (daily / "report.json").write_text(json.dumps(metadata), encoding="utf8")
+            cfg = {"design": "excess-v1", "persistence": {"threshold": .4, "gap": 3}}
+            for requested in ("discovery", "persistent"):
+                (rule / "rule.json").write_text(json.dumps(cfg), encoding="utf8")
+                (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
+                with self.assertRaisesRegex(SystemExit, "Risk rule differs"):
+                    start.prepare(path, "example", path, signal_profile="enhanced", alert_profile=requested)
+                cfg["onset"] = {"threshold": .065, "quiet": 3, "gap": 5}
 
     def test_locked_models_require_intact_files_and_the_same_package(self):
         with tempfile.TemporaryDirectory() as folder:
