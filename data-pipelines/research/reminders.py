@@ -6,6 +6,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "volatility"))
+import calm
+import calm_review
 import onset_review
 from evaluation import coverage_study, read_rule, resample
 from persistence import Block, blocks, calibrate, evaluate, reminders
@@ -54,6 +56,8 @@ def research(daily, rules, path):
     profile = rule["profiles"]["balanced"]
     design_name = rule.get("design", "base")
     selection = calibrate(load(source, through=VALID), profile, design_name)
+    if "onset" in rule:
+        selection["calm_review"] = calm.freeze(load(source, through=TRAIN), rule, sha)
     # Persist the selection trace before opening any post-validation rows.
     path.write_text(json.dumps(selection, indent=2, allow_nan=False), encoding="utf8")
     choice = selection.pop("selected")
@@ -79,6 +83,9 @@ def research(daily, rules, path):
     if "onset" in rule:
         test["onset_study"] = onset_review.review(series, rule, holdout)
         require(test["onset_study"]["persistent"] == test["proposed"], "Different reminder baselines")
+        test["calm_review"] = calm_review.study(
+            series, holdout, rule, sha, selection["calm_review"], output=path.parent
+        )
     return {
         "rule_sha256": sha,
         "persistent_enabled": "persistence" in rule,

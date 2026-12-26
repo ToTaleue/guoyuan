@@ -99,6 +99,9 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
     report = study / "summary" / "research.json"
     research = load(report)
     onset = research["alerts"]["test"].get("onset_study")
+    # Older discovery bundles predate the offline review.
+    review = research["alerts"]["test"].get("calm_review")
+    review_files = ("calm-review.csv", "calm-outcomes.csv")
     require(
         digest(report) == report.with_suffix(".sha256").read_text().strip()
         and research["daily_manifest_sha256"] == digest(daily / "manifest.json")
@@ -106,11 +109,14 @@ def prepare(warehouse, package, folder, frozen_daily=None, signal_profile="class
         and (not persistent or (research["alerts"].get("persistent_enabled")
                                 and "coverage_study" in research["alerts"]["test"]))
         and (onset is not None) == discovery
+        and all((review is not None) == (name in research["audit"]) for name in review_files)
+        and (review is None or (discovery and review["notifications_enabled"] is False))
         and (not discovery or ("missed" in onset and all(
             onset.get(k) == frozen_rule["onset"][k] for k in ("threshold", "quiet", "gap")
         )))
         and all(
-            digest(study / name) == research["audit"][name] for name in ("allocation.csv", "selection.json")
+            (study / name).is_file() and digest(study / name) == research["audit"][name]
+            for name in ("allocation.csv", "selection.json") + (review_files if review is not None else ())
         ),
         "Research artifact is stale or damaged. Choose a new --name.",
     )

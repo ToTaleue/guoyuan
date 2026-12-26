@@ -6,6 +6,7 @@ import json
 import numpy as np
 import pyarrow as pa
 import pyarrow.parquet as pq
+from calm_review import study
 from evaluation import read_rule
 from onset_review import extra, summarize, tracks
 from persistence import blocks
@@ -98,6 +99,11 @@ def forward(reference, daily):
     setting = rule["onset"]
     current_tracks = list(tracks(universe, parts, TRAIN, rule, setting["coefficients"]))
     review = summarize(current_tracks, rule, setting["threshold"])
+    if "calm_review" in frozen["alerts"].get("test", {}):
+        selection = reference / "research" / "selection.json"
+        require(checksum(selection) == frozen["audit"]["selection.json"], "Corrupt review selection")
+        settings = json.loads(selection.read_bytes())["calm_review"]
+        report["calm_review"] = study(universe, parts, rule, sha, settings, after=boundary)
     pending = 0
     for t in current_tracks:
         flags = t.baseline | extra(t, setting["threshold"], setting["gap"])

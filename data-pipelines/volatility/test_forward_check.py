@@ -5,6 +5,7 @@ import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+import calm
 import numpy as np
 import onset
 import pyarrow as pa
@@ -36,14 +37,15 @@ def snapshot(folder, data):
     (folder / "manifest.json").write_text(json.dumps(meta))
 
 
-def reference(root):
+def reference(root, *, quiet=False):
     snapshot(root / "daily", table(0, "old"))
     rule = {
         "design": "excess-v1", "features": FEATURES, "version": VERSION,
         "train_end": str(TRAIN), "validation_end": str(VALID), "coefficients": [-8] + [0] * 17, "watch": .23,
         "profiles": {name: {"gate": 1., "cutoff": .36} for name in ("balanced", "sensitive", "precise")},
         "persistence": {"threshold": .4, "gap": 3},
-        "onset": {"version": onset.VERSION, "coefficients": [0.] * 59, "threshold": .065, "quiet": 3, "gap": 5},
+        "onset": {"version": onset.VERSION, "coefficients": [-5. if quiet else 0.] + [0.] * 58,
+                  "threshold": .065, "quiet": 3, "gap": 5},
     }
     path = root / "rule"
     path.mkdir()
@@ -54,11 +56,35 @@ def reference(root):
               "daily_manifest_sha256": checksum(root / "daily" / "manifest.json")}
     summary = root / "research" / "summary"
     summary.mkdir(parents=True)
+    if quiet:
+        selection = root / "research" / "selection.json"
+        selection.write_text(json.dumps({"calm_review": {
+            "version": calm.VERSION, "rule_sha256": sha, "train_end": str(TRAIN),
+            "coefficients": [0.] * calm.WIDTH, "limits": calm.LIMITS,
+        }}))
+        frozen["audit"] = {"selection.json": checksum(selection)}
+        frozen["alerts"]["test"] = {"calm_review": {"version": calm.VERSION}}
     (summary / "research.json").write_text(json.dumps(frozen))
     (summary / "research.sha256").write_text(checksum(summary / "research.json"))
 
 
 class ForwardCheck(unittest.TestCase):
+    def test_review_queue_carries_cooldown_without_refitting_or_creating_notifications(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            reference(root, quiet=True)
+            latest = root / "latest"
+            snapshot(latest, table(8, "later"))
+            result = forward(root, latest)
+            self.assertEqual(result["study"]["combined"]["signals"], 0)
+            # Last 2024 selection on Dec 29. Jan 3 has a label, Jan 8 is still pending.
+            q = result["calm_review"]["queues"]["joint"]
+            self.assertEqual((q["reviewed"], q["pending"], q["hits"]), (1, 1, 0))
+            self.assertFalse(result["calm_review"]["verified_availability"])
+            (root / "research" / "selection.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "Corrupt review selection"):
+                forward(root, latest)
+
     def test_no_double_counting_and_cooldown_continues_across_batch_boundary(self):
         with TemporaryDirectory() as tmp:
             root = Path(tmp)
