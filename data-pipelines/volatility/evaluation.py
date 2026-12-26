@@ -6,6 +6,8 @@ from collections import defaultdict
 from pathlib import Path
 
 import numpy as np
+import onset
+import onset_review
 import pyarrow as pa
 import pyarrow.parquet as pq
 from persistence import persistent_flags
@@ -62,6 +64,9 @@ def read_rule(path):
             and 2 <= setting["gap"] <= 20,
             "Invalid persistence settings",
         )
+    if "onset" in rule:
+        require(design_name == "excess-v1" and "persistence" in rule, "Incomplete discovery rule")
+        onset.validate(rule["onset"])
     return rule, sha
 
 
@@ -97,7 +102,13 @@ def decisions(series, model, rule, sha, profile):
         flags["persistent"] = persistent_flags(
             active, flags["balanced"], score, prior_score, setting["threshold"], setting["gap"]
         )
-    require(profile in (*rule["profiles"], "persistent") and profile in flags, "Unavailable alert profile")
+    if "onset" in rule:
+        config = rule["onset"]
+        prediction = onset.scores(series, high, config["coefficients"])
+        quiet = onset.ready(active, flags["persistent"], config["quiet"])
+        addition = onset.admitted(quiet, prediction, config["threshold"], config["gap"], active)
+        flags["discovery"] = flags["persistent"] | addition
+    require(profile in (*rule["profiles"], "persistent", "discovery") and profile in flags, "Unavailable alert profile")
     require((~(test | validation) | (active & eligible)).all(), "Invalid split masks")
     version = digest(sha, profile)
     for i in np.flatnonzero(active):
@@ -128,7 +139,12 @@ def decisions(series, model, rule, sha, profile):
             "vol20": float(series.raw[i, 0]),
             "volatility_95": high,
             **{k: bool(v[i]) for k, v in flags.items()},
-            "persistent_reminder": profile == "persistent" and bool(flags[profile][i] and not flags["balanced"][i]),
+            "persistent_reminder": profile in ("persistent", "discovery")
+            and bool(flags["persistent"][i] and not flags["balanced"][i]),
+            **({
+                "onset_score": float(prediction[i]) if np.isfinite(prediction[i]) else None,
+                "onset_alert": bool(addition[i]), "onset_ready": bool(quiet[i]),
+            } if profile == "discovery" else {}),
             "event_id": key if flags[profile][i] else None,
         }
 
@@ -264,8 +280,8 @@ def summarize(rows):
     eligible = [r for r in rows if r["outcome"] is not None]
     y = np.asarray([r["outcome"] for r in eligible], dtype=bool)
     result = {}
-    for name in ("baseline", "balanced", "precise", "sensitive", "watch", "persistent"):
-        if name == "persistent" and (not rows or name not in rows[0]):
+    for name in ("baseline", "balanced", "precise", "sensitive", "watch", "persistent", "discovery"):
+        if name in ("persistent", "discovery") and (not rows or name not in rows[0]):
             continue
         signal = np.asarray([r[name] for r in eligible], dtype=bool)
         result[name] = {
@@ -355,9 +371,23 @@ def audit(series, folder, selected, profile, out):
             scored, "balanced", "persistent", history=history,
             gate=rule["profiles"]["balanced"]["gate"], gap=rule["persistence"]["gap"],
         )
+    if "onset" in rule:
+        trace = []
+        study = onset_review.review(series, rule, trace=trace)
+        for field in ("eligible", "outcomes", "hits", "signals", "false_positives"):
+            require(study["combined"][field] == split["test"]["discovery"][field], "Inconsistent onset audit")
+        require(study["covered"] == split["test"]["discovery"]["covered"], "Inconsistent onset episodes")
+        report["onset_study"] = study
+        report["onset_bootstrap"] = resample(test, before="persistent", after="discovery")
+        report["onset_sensitivity"] = {
+            "by_asset": concentration(scored, "persistent", "discovery", lambda r: r["wind_code"]),
+            "by_month": concentration(scored, "persistent", "discovery", lambda r: r["trade_date"][:7]),
+        }
     out.mkdir(parents=True, exist_ok=False)
     (out / "report.json").write_text(json.dumps(report, indent=2, allow_nan=False), encoding="utf8")
     pq.write_table(pa.Table.from_pylist(rows), out / "reference.parquet", compression="zstd")
+    if "onset" in rule:
+        pq.write_table(pa.Table.from_pylist(trace), out / "onset_episodes.parquet", compression="zstd")
     render(report, rows, rule, out / "report.html")
     return report
 
@@ -381,6 +411,9 @@ def render(report, rows, rule, target):
         "persistence": rule.get("persistence"),
         "reminder_bootstrap": report.get("reminder_bootstrap"),
         "coverage_study": report.get("coverage_study"),
+        "onset_study": report.get("onset_study"),
+        "onset_bootstrap": report.get("onset_bootstrap"),
+        "onset_sensitivity": report.get("onset_sensitivity"),
         "watch": rule["watch"],
         "sha": report["sha256"],
         "bootstrap": report["bootstrap"],

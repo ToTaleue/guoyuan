@@ -6,6 +6,7 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "volatility"))
+import onset_review
 from evaluation import coverage_study, read_rule, resample
 from persistence import Block, blocks, calibrate, evaluate, reminders
 from risk import TRAIN, VALID, load, require
@@ -74,6 +75,10 @@ def research(daily, rules, path):
     )
     for block in holdout:
         block.eligible &= block.days > VALID
+    test = test_comparison(holdout, setting, rule["watch"], profile["gate"])
+    if "onset" in rule:
+        test["onset_study"] = onset_review.review(series, rule, holdout)
+        require(test["onset_study"]["persistent"] == test["proposed"], "Different reminder baselines")
     return {
         "rule_sha256": sha,
         "persistent_enabled": "persistence" in rule,
@@ -83,5 +88,5 @@ def research(daily, rules, path):
         "selected": choice,
         "baseline_validation": selection["validation_base"],
         "candidate_count": len(selection["candidates"]),
-        "test": test_comparison(holdout, setting, rule["watch"], profile["gate"]),
+        "test": test,
     }

@@ -5,6 +5,7 @@ import json
 from collections import defaultdict
 
 import numpy as np
+import onset_review
 from persistence import calibrate
 from risk import (
     FEATURES,
@@ -111,7 +112,8 @@ def select(records):
     return choices
 
 
-def freeze(series, directory, *, design_name="base", persistent=False):
+def freeze(series, directory, *, design_name="base", persistent=False, discovery=False):
+    require(not discovery or design_name == "excess-v1", "Discovery requires --design excess-v1")
     folds, weights = out_of_fold(series, design_name=design_name)
     results = list(candidates(folds))
     choices = select(results)
@@ -129,11 +131,13 @@ def freeze(series, directory, *, design_name="base", persistent=False):
     }
     if design_name != "base":
         config["design"] = design_name
-    if persistent:
+    if persistent or discovery:
         trace = calibrate(series, config["profiles"]["balanced"], design_name)
         chosen = trace["selected"]
         require(chosen, "No validated persistent reminder setting")
         config["persistence"] = {key: chosen[key] for key in ("threshold", "gap")}
+    if discovery:
+        config["onset"], onset_trace = onset_review.calibrate(series, config)
     data = json.dumps(config, allow_nan=False, sort_keys=True, separators=(",", ":")).encode()
     sha = hashlib.sha256(data).hexdigest()
     directory.mkdir(parents=True, exist_ok=False)
@@ -149,7 +153,9 @@ def freeze(series, directory, *, design_name="base", persistent=False):
             "validation": score_metrics(truth[recent], score[recent]),
         },
     }
-    if persistent:
+    if persistent or discovery:
         selection["persistence"] = trace
+    if discovery:
+        selection["onset"] = onset_trace
     (directory / "validation.json").write_text(json.dumps(selection, indent=2), encoding="utf8")
     return selection

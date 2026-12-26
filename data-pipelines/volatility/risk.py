@@ -157,6 +157,11 @@ def logistic(series, end, *, l2=10.0, lookback_years=None, design_name="base"):
         ys.append(s.future[mask] > high)
     require(ys and sum(len(y) for y in ys) >= 200, "Insufficient history")
     x, y = np.vstack(xs), np.concatenate(ys).astype(float)
+    return fit_logistic(x, y, l2)
+
+
+def fit_logistic(x, y, l2):
+    """Ridge logistic regression with a free intercept in column zero."""
     require(0 < y.mean() < 1, "Need positive and negative examples")
     beta = np.zeros(x.shape[1])
     penalty = np.eye(len(beta)) * l2
