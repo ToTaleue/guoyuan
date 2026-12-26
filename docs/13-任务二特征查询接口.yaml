@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: 国元多资产市场特征查询
-  version: 1.3.0
+  version: 1.4.0
   description: |
     通过已有网关使用登录令牌。响应 JSON 属性名采用 camelCase。特征键、事件类型及版本号保留原标识。
     先调用 latest 读取 batchId、assetId、windCode 和 measure。资产 ID 始终使用字符串。
@@ -507,6 +507,8 @@ components:
             watchEntry: {type: boolean, description: 前一期不高于关注线且本期首次超过，仅供清单提示}
             onsetAlert: {type: boolean, description: 仅 discovery 档。首发提醒可在关注线以下触发，与上穿、冲击及补发互斥。}
             onsetScore: {type: [number, 'null'], minimum: 0, maximum: 1, description: 独立的风险段首发分。前序缺失时为 null 或省略。}
+            lowOnset: {type: boolean, description: 仅首发增强档 overview。已满足静默条件且首发分不高于触发线，含独立冷却期间的观测。}
+            calmLowOnset: {type: boolean, description: lowOnset 中当期及此前静默期绝对变动均低于冲击阈值的子集。只读标记，不产生通知。}
     Alert:
       allOf:
         - {$ref: '#/components/schemas/AlertScore'}
@@ -541,7 +543,66 @@ components:
         version: {type: string}
         checksum: {type: string}
         allocation: {type: object}
-        alerts: {type: object, description: 离线研究汇总。首发增强规则附带 test.onsetStudy，包含持续提醒与首发增强的对照、新覆盖、提前量和相近通知量下的原分对照。}
+        alerts:
+          type: object
+          properties:
+            test:
+              type: object
+              properties:
+                onsetStudy: {type: object, description: 首发增强与持续提醒的对照、新覆盖、提前量和相近通知量下的原分对照。}
+                calmReview: {$ref: '#/components/schemas/CalmReview'}
+    CalmReview:
+      type: object
+      description: 首发增强批次的可选离线复核，旧批次可缺省。三个清单独立回放，不能相加或计入正式召回率。
+      required: [version, notificationsEnabled, verifiedAvailability, dailyLimit, gap, quiet, low, calm, queues]
+      properties:
+        version: {const: calm-review-v1}
+        notificationsEnabled: {const: false}
+        verifiedAvailability: {const: false}
+        dailyLimit: {const: 1}
+        gap: {type: integer, minimum: 5}
+        quiet: {type: integer, minimum: 1}
+        low: {$ref: '#/components/schemas/ReviewRanking'}
+        calm: {$ref: '#/components/schemas/ReviewRanking'}
+        queues:
+          type: object
+          required: [onset, risk, joint]
+          properties:
+            onset: {$ref: '#/components/schemas/ReviewQueue'}
+            risk: {$ref: '#/components/schemas/ReviewQueue'}
+            joint: {$ref: '#/components/schemas/ReviewQueue'}
+    ReviewRanking:
+      type: object
+      description: 同一组可评分资产日的事后排序。low 为首发分未超过阈值且满足静默条件的样本，calm 还要求当前及此前静默期内没有冲击。
+      required: [eligible, outcomes, topSize, onset, risk, joint]
+      properties:
+        eligible: {type: integer, minimum: 0}
+        outcomes: {type: integer, minimum: 0}
+        topSize: {type: integer, minimum: 0, maximum: 100}
+        onset: {$ref: '#/components/schemas/ReviewScore'}
+        risk: {$ref: '#/components/schemas/ReviewScore'}
+        joint: {$ref: '#/components/schemas/ReviewScore'}
+    ReviewScore:
+      type: object
+      required: [averagePrecision, topHits]
+      properties:
+        averagePrecision: {type: [number, 'null'], minimum: 0, maximum: 1, description: 无正例时为空。}
+        topHits: {type: integer, minimum: 0, maximum: 100}
+    ReviewQueue:
+      type: object
+      required: [threshold, reviewed, hits, nonHits, pending, missedSegmentsFound, freshBefore, calmBefore, neverWatched, peakMonthNonHits, peakAssetNonHits]
+      properties:
+        threshold: {type: number, exclusiveMinimum: 0, exclusiveMaximum: 1}
+        reviewed: {type: integer, minimum: 0, description: 可评分复核条数，等于 hits 与 nonHits 之和。}
+        hits: {type: integer, minimum: 0}
+        nonHits: {type: integer, minimum: 0}
+        pending: {type: integer, minimum: 0, description: 缺完整标签的入选记录，单列且不评分。}
+        missedSegmentsFound: {type: integer, minimum: 0, description: 已有首发增强通知整段漏报、复核清单命中的风险段数。}
+        freshBefore: {type: integer, minimum: 0, description: 找回段中起点可确认、此前无通知及同清单记录且早于冲击的段数。}
+        calmBefore: {type: integer, minimum: 0, description: freshBefore 中段首及此前静默期也没有冲击的段数。}
+        neverWatched: {type: integer, minimum: 0, description: 找回段中风险分始终未超过关注线的段数。}
+        peakMonthNonHits: {type: integer, minimum: 0}
+        peakAssetNonHits: {type: integer, minimum: 0}
     Health:
       type: object
       required: [kafka, flink, clickhouse, redis, refreshedAt]

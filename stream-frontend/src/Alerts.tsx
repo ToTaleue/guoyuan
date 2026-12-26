@@ -13,7 +13,7 @@ type Evidence = Pick<Daily, 'batch_id' | 'wind_code' | 'display_name' | 'measure
     previous_score: number; previous_shock: number; rule_version: string; simulated: boolean
   }
 type Score = { code: string; measure: string; day: string; score: number; watch: boolean; watchEntry?: boolean
-  onsetAlert?: boolean; onsetScore?: number }
+  onsetAlert?: boolean; onsetScore?: number; lowOnset?: boolean; calmLowOnset?: boolean }
 type Report = {
   status: { profile: string; disabled: string | null; consuming: boolean; publishing: boolean
     totals: { events: number; pending: number; decisions: number } }
@@ -65,11 +65,12 @@ export function Alerts({ row, connected, alertId, assets, choose }: {
 }) {
   const [showList, setShowList] = useState(false)
   const [watchFilter, setWatchFilter] = useState('全部已评分')
-  const [result, setResult] = useState<Report>()
+  const [snapshot, setSnapshot] = useState<{ batch: string; report: Report }>()
   const [failed, setFailed] = useState(false)
   const [scope, setScope] = useState('全部资产')
   const [selected, setSelected] = useState<Evidence>()
   const { batch_id: batch, wind_code: asset, measure, trade_date: day } = row
+  const result = snapshot?.batch === batch ? snapshot.report : undefined
   useEffect(() => {
     const ctl = new AbortController()
     const params = new URLSearchParams({ batch, asset, measure })
@@ -78,7 +79,7 @@ export function Alerts({ row, connected, alertId, assets, choose }: {
         const response = await fetch('/api/stream/alerts?' + params, { signal: ctl.signal, cache: 'no-store' })
         if (!response.ok) throw Error('risk')
         const data: Report = await response.json()
-        if (!ctl.signal.aborted) { setResult(data); setFailed(false) }
+        if (!ctl.signal.aborted) { setSnapshot({ batch, report: data }); setFailed(false) }
       } catch { if (!ctl.signal.aborted) setFailed(true) }
     }
     // Coalesce bursts during historical replay. The ledger also fills gaps after a socket reconnect.
@@ -94,15 +95,23 @@ export function Alerts({ row, connected, alertId, assets, choose }: {
   const available = new Map(assets.map(a => [a.wind_code + '/' + a.measure, a]))
   const ranked = (result?.history.overview ?? []).flatMap(s => {
     const a = available.get(s.code + '/' + s.measure)
-    return a && a.trade_date === s.day ? [{ ...s, asset: a }] : []
+    return a && a.batch_id === batch && a.trade_date === s.day ? [{ ...s, asset: a }] : []
   }).sort((x, y) => y.score - x.score || x.code.localeCompare(y.code))
   const watching = ranked.filter(s => s.watch)
   const entries = watching.filter(s => s.watchEntry)
   const discovery = status?.profile === 'discovery'
   const first = ranked.filter(s => s.onsetAlert)
-  const filters = ['全部已评分', '持续关注', '新进关注', ...(discovery ? ['首发提醒'] : [])]
+  const review = discovery && ranked.some(s => s.lowOnset != null && s.calmLowOnset != null)
+  const low = ranked.filter(s => s.lowOnset)
+  const calm = low.filter(s => s.calmLowOnset)
+  const filters = ['全部已评分', '持续关注', '新进关注', ...(discovery ? ['首发提醒'] : []),
+    ...(review ? ['低首发分', '平静低分'] : [])]
   const active = filters.includes(watchFilter) ? watchFilter : filters[0]
-  const visible = active === '首发提醒' ? first : active === '新进关注' ? entries : active === '持续关注' ? watching : ranked
+  const filtered: Record<string, typeof ranked> = {
+    持续关注: watching, 新进关注: entries, 首发提醒: first, 低首发分: low, 平静低分: calm,
+  }
+  const visible = filtered[active] ?? ranked
+  const reviewing = active === '低首发分' || active === '平静低分'
   return <article className="panel risk" aria-label="高波动预警">
     <div className="row risk-head">
       <div><h3>高波动预警</h3>
@@ -141,20 +150,24 @@ export function Alerts({ row, connected, alertId, assets, choose }: {
     <Drawer title="风险清单" open={showList} onClose={() => setShowList(false)} size="min(440px, 100vw)">
       {failed || !status || status.disabled ? <p role="status">当前无法获取风险清单。</p> :
         <div className="score-list">
-          <Segmented block className={discovery ? 'onset-filters' : undefined} size={discovery ? 'small' : 'middle'}
+          <Segmented block className={review ? 'review-filters' : discovery ? 'onset-filters' : undefined} size={discovery ? 'small' : 'middle'}
             options={filters} value={active} onChange={setWatchFilter}/>
           <p>最新观测已有 {ranked.length} / {assets.length} 个资产完成评分，{watching.length} 个需持续关注，其中 {entries.length} 个本期刚上穿关注线。
-            {discovery && <>本期首发 {first.length} 个，筛选首发时也会显示低于关注线的资产。</>}
+            {discovery && <>本期首发 {first.length} 个。</>}
+            {reviewing && <>满足静默条件且首发分未超过触发线的有 {low.length} 个，其中 {calm.length} 个在静默窗口内没有冲击。
+              筛选包含冷却期样本，供回放查看，不发通知。</>}
             各市场的交易日可能不同。按风险分降序排列，点击资产查看行情。</p>
           {visible.map(s =>
             <button className="score-row" key={s.code + '/' + s.measure}
               onClick={() => { setShowList(false); choose(s.asset) }}>
               <span><b>{s.asset.display_name}</b><small>{s.code} · {s.day}</small>
-                {s.onsetAlert && s.onsetScore != null && <small className="first-score">首发分 {onsetLevel(s.onsetScore)}</small>}</span>
+                {(s.onsetAlert || reviewing) && s.onsetScore != null &&
+                  <small className="first-score">首发分 {onsetLevel(s.onsetScore)}{reviewing && s.calmLowOnset && ' · 平静'}</small>}</span>
               <span className={'watch' + (s.watch ? ' on' : '')}>{s.watchEntry ? '新进关注' : s.watch ? '持续关注' : '低于关注线'}</span>
               <strong>{level(s.score)}</strong><span aria-hidden="true">›</span>
             </button>)}
           {!ranked.length ? <p>暂无与最新交易日匹配的风险分。</p> :
+            reviewing && !visible.length ? <p>当前没有符合条件的{active}样本。</p> :
             active === '首发提醒' && !first.length ? <p>当前没有首发提醒。</p> :
             active === '新进关注' && !entries.length ? <p>当前没有新进关注的资产。</p> :
             active === '持续关注' && !watching.length && <p>已评分的资产均未超过关注线。</p>}

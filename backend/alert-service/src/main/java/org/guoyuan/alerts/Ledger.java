@@ -19,7 +19,7 @@ class Ledger {
     record Stats(long decisions, long events, long pending) {}
     @JsonInclude(JsonInclude.Include.NON_NULL)
     record Score(String code, String measure, String day, double score, boolean watch, boolean watchEntry,
-                 Boolean onsetAlert, Double onsetScore) {}
+                 Boolean onsetAlert, Double onsetScore, Boolean lowOnset, Boolean calmLowOnset) {}
     record History(List<JsonNode> latest, List<JsonNode> events, List<JsonNode> recent, List<Score> overview) {}
 
     private final JdbcTemplate db;
@@ -150,23 +150,48 @@ class Ledger {
                 SELECT payload FROM alert_event WHERE rule_version=? AND batch_id=?
                 ORDER BY trade_date DESC, wind_code ASC LIMIT 10
                 """, (r,i) -> json.readTree(r.getString(1)), rule.version(),batch);
-        // A stale decision must never be shown against a newer quote. The UI joins on the observation day.
-        var overview = db.query("""
-                SELECT d.wind_code, d.measure, d.trade_date, d.result FROM risk_daily d
-                JOIN (
-                    SELECT rule_version, batch_id, wind_code, measure, MAX(trade_date) AS trade_date
+        return new History(current, events, recent, overview(batch));
+    }
+
+    // Review the same persisted observations as the Python low-score cohort. Never modify the outbox.
+    // The full descending primary key lets MySQL stop after depth rows in each lateral index scan.
+    // Ordering by trade_date alone sorts every observation in the series on MySQL 8.4.
+    private List<Score> overview(String batch) {
+        int depth = rule.onset() == null ? 1 : rule.onset().quiet() + 1;
+        var windows = new LinkedHashMap<Series, List<JsonNode>>();
+        db.query("""
+                SELECT k.wind_code, k.measure, d.result FROM (
+                    SELECT rule_version, batch_id, wind_code, measure
                     FROM risk_daily WHERE rule_version=? AND batch_id=?
                     GROUP BY rule_version, batch_id, wind_code, measure
-                ) t USING (rule_version,batch_id,wind_code,measure,trade_date)
-                ORDER BY d.wind_code, d.measure
-                """, (r,i) -> {
-                    var result = json.readTree(r.getString(4));
-                    return new Score(r.getString(1), r.getString(2), r.getString(3),
-                            result.required("score").asDouble(), result.required("watch").asBoolean(),
-                            result.path("watch_entry").asBoolean(false),
-                            result.has("onset_alert") ? result.get("onset_alert").asBoolean() : null,
-                            result.hasNonNull("onset_score") ? result.get("onset_score").asDouble() : null);
-                }, rule.version(),batch);
-        return new History(current, events, recent, overview);
+                ) k JOIN LATERAL (
+                    SELECT r.result, r.trade_date FROM risk_daily r
+                    WHERE r.rule_version=k.rule_version AND r.batch_id=k.batch_id
+                      AND r.wind_code=k.wind_code AND r.measure=k.measure
+                    ORDER BY r.rule_version DESC, r.batch_id DESC, r.wind_code DESC,
+                             r.measure DESC, r.trade_date DESC LIMIT ?
+                ) d ON TRUE
+                ORDER BY k.wind_code, k.measure, d.trade_date DESC
+                """, r -> {
+                    var key = new Series(batch, r.getString(1), r.getString(2));
+                    windows.computeIfAbsent(key, ignored -> new ArrayList<>(depth)).add(json.readTree(r.getString(3)));
+                }, rule.version(), batch, depth);
+        return windows.values().stream().map(rows -> score(rows, rule.onset(), rule.gate())).toList();
+    }
+
+    static Score score(List<JsonNode> newestFirst, OnsetModel onset, double gate) {
+        JsonNode row = newestFirst.getFirst();
+        Double value = row.hasNonNull("onset_score") ? Policy.number(row.get("onset_score")) : null;
+        Boolean low = null, calm = null;
+        if (onset != null) {
+            // onset_ready already checks consecutive valid observations and the baseline's quiet clock.
+            low = row.path("onset_ready").asBoolean(false) && value != null && value <= onset.threshold();
+            calm = low && newestFirst.size() == onset.quiet() + 1 && newestFirst.stream()
+                    .allMatch(r -> r.path("shock").isNumber() && r.get("shock").asDouble() < gate);
+        }
+        return new Score(row.required("wind_code").asString(), row.required("measure").asString(),
+                row.required("trade_date").asString(), row.required("score").asDouble(),
+                row.required("watch").asBoolean(), row.path("watch_entry").asBoolean(false),
+                row.has("onset_alert") ? row.get("onset_alert").asBoolean() : null, value, low, calm);
     }
 }

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { CalmReview, type CalmStudy } from './CalmReview'
 import { fmt, pct, useQuery, type Reader } from './data'
 
 type Performance = {
@@ -34,6 +35,7 @@ type Report = { available: false } | {
   alerts: { scoreDesign?: string; watch?: number; persistentEnabled?: boolean; selected: { threshold: number; gap: number } | null; candidateCount: number; calibrationEnd: string
     test: { first: string; lastEligible: string; balanced: Score; proposed: Score; legacy: Score
       onsetStudy?: Discovery
+      calmReview?: CalmStudy
       coverageStudy?: { reminders: Coverage; watchEntries: Coverage; byMonth?: Concentration; byAsset?: Concentration; diagnostics?: Diagnostics | null }
       monthBlockBootstrap: { delta95: { precision: number[]; recall: number[]; f1: number[] } } | null } }
 }
@@ -134,6 +136,7 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
       )}
     </div>
     {study && <FirstAlerts study={study}/>}
+    {study && test.calmReview && <CalmReview study={test.calmReview} limit={study.threshold}/>}
     <p className="fh-note">{selected ? <>开发期截至 {data.alerts.calibrationEnd}，从 {data.alerts.candidateCount} 组参数中选择。
       连续两期分数达到 {pct(selected.threshold)} 时可补发，距上次均衡档通知或补发至少 {selected.gap} 期。均衡档通知全部保留。
       {persistentEnabled ? '本批次规则已包含持续提醒，实际触发记录见事件页。' : '本批次仅离线评估补发。'}</> :

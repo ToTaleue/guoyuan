@@ -83,6 +83,24 @@ def response_schemas():
     return schemas
 
 
+def check_calm_review(test):
+    if "calmReview" not in test:
+        return  # Previously published discovery packages have no quiet-review artifact.
+    review, onset = test["calmReview"], test["onsetStudy"]
+    check(review["notificationsEnabled"] is False and review["dailyLimit"] == 1,
+          "Review must be offline and bounded")
+    check(review["quiet"] == onset["quiet"] and review["gap"] == onset["gap"], "Inconsistent review timing")
+    for field in ("eligible", "outcomes"):
+        check(0 <= review["calm"][field] <= review["low"][field] <= onset["combined"][field],
+              "Inconsistent low-score sample")
+    for key in ("onset", "risk", "joint"):
+        row = review["queues"][key]
+        check(row["hits"] + row["nonHits"] == row["reviewed"], "Incomplete review costs")
+        check(0 <= row["calmBefore"] <= row["freshBefore"] <= row["missedSegmentsFound"]
+              <= min(row["hits"], onset["episodes"] - onset["covered"]), "Invalid quiet coverage")
+        check(row["neverWatched"] <= row["missedSegmentsFound"], "Invalid off-watch coverage")
+
+
 def verify(port, username, password, require_research=False, *, internal=False, check_schema=False, precomputed=False):
     endpoint = "http://api-gateway:18080" if internal else f"http://127.0.0.1:{port}"
     client = build_opener(ProxyHandler({}))
@@ -256,6 +274,11 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     for rows in risk["history"].values():
         for row in rows:
             check(assets[row["windCode"]]["assetId"] == row["assetId"], "Alert ID mismatch")
+            if "lowOnset" in row:
+                check(not row["calmLowOnset"] or row["lowOnset"], "Calm subset outside low-onset cohort")
+                check(not row["lowOnset"] or (
+                    row.get("onsetScore") is not None and not row["onsetAlert"]
+                ), "Low-onset sample already alerted or missing score")
             if "watchThreshold" in row and "watchEntry" in row:
                 check(row["watchEntry"] == (row.get("previousScore", 1) <= row["watchThreshold"] < row["score"]),
                       "Unexpected watch entry")
@@ -271,6 +294,7 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     report = feature("research", {"batchId": market})
     if require_research:
         check(report["available"] and report["batchId"] == market, "Research unavailable")
+        check_calm_review(report["alerts"]["test"])
         if not precomputed and risk["status"].get("profile") in ("persistent", "discovery"):
             alerts = report["alerts"]
             check(alerts["persistentEnabled"] and alerts["selected"], "Missing frozen reminder settings")

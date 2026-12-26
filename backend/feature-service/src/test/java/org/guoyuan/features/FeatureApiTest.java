@@ -96,6 +96,21 @@ class FeatureApiTest {
         assertEquals(1, study.get("matchedControl").get("freshBefore").asInt());
     }
 
+    @Test void quietReviewKeepsNullAveragePrecisionAndSeparateCounts() {
+        var raw = json.readTree("""
+            {"alerts":{"test":{"calm_review":{"notifications_enabled":false,
+              "low":{"joint":{"average_precision":null}},
+              "queues":{"risk":{"non_hits":42,"missed_segments_found":5,"calm_before":3}}}}}}
+            """);
+        var review = FeaturePayload.convert(raw, market).required("alerts").required("test").required("calmReview");
+        assertFalse(review.required("notificationsEnabled").asBoolean());
+        assertTrue(review.required("low").required("joint").required("averagePrecision").isNull());
+        var row = review.required("queues").required("risk");
+        assertEquals(42, row.required("nonHits").asInt());
+        assertEquals(5, row.required("missedSegmentsFound").asInt());
+        assertEquals(3, row.required("calmBefore").asInt());
+    }
+
     @Test void modelFieldsReconstructEquityInputsAndKeepRawValues() {
         var raw = json.readTree("""
             {"wind_code":"A.SH","measure":"close","value":"120.0","volatility_20":0.01,

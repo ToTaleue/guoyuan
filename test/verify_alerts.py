@@ -23,6 +23,16 @@ def require(condition, detail):
         raise AssertionError(detail)
 
 
+def review_flags(group, last):
+    if "onset_alert" not in last:
+        return {}
+    low = last["onset_ready"] and last["onset_score"] is not None and last["onset_score"] <= last["onset_threshold"]
+    size = last["onset_quiet"] + 1
+    recent = sorted(group, key=lambda r: r["trade_date"])[-size:]
+    small = len(recent) == size and all(r["shock"] < last["shock_gate"] for r in recent)
+    return {"lowOnset": low, "calmLowOnset": low and small}
+
+
 def compose(service, *args, timeout=120):
     cmd = ["docker", "compose", "-f", "docker-compose.stream.yml", "exec", "-T", service, *args]
     return subprocess.check_output(cmd, timeout=timeout).decode("utf8").splitlines()
@@ -195,6 +205,7 @@ def verify(args):
                 "watchEntry": last.get("watch_entry", False),
                 **({"onsetAlert": last["onset_alert"]} if "onset_alert" in last else {}),
                 **({"onsetScore": last["onset_score"]} if last.get("onset_score") is not None else {}),
+                **review_flags(group, last),
             }
         )
     overview.sort(key=lambda item: (item["code"], item["measure"]))

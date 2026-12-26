@@ -81,6 +81,8 @@ h3 { font-size:16px }
 .score-row .first-score { color:#315b96; font-weight:600 }
 .score-row strong { font-size:16px; text-align:right; font-variant-numeric:tabular-nums }
 .score-row > span:last-child { color:var(--teal); font-size:20px }
+.score-list .review-filters .ant-segmented-group { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)) }
+.score-list .review-filters .ant-segmented-item-label { padding-inline:3px }
 @media (max-width:385px) {
   .score-list .onset-filters .ant-segmented-group { display:grid; grid-template-columns:1fr 1fr }
 }

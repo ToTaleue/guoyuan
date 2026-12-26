@@ -37,7 +37,8 @@ test('risk history, stable event IDs, scope and evidence', async ({ page, reques
   const selected = { ...params, asset:newest.wind_code, measure:newest.measure, before:newest.trade_date }
   const older = await (await request.get(url, { params: selected })).json()
   for (const e of older.history.events) expect(e.trade_date < newest.trade_date).toBeTruthy()
-  for (const patch of [{ limit: 101 }, { asset: 'X/Y' }, { batch: 'abc' }]) {
+  const invalid: Record<string, string | number>[] = [{ limit: 101 }, { asset: 'X/Y' }, { batch: 'abc' }]
+  for (const patch of invalid) {
     expect((await request.get(url, { params: { ...params, ...patch } })).status()).toBe(400)
   }
 })
@@ -49,7 +50,7 @@ test('all-asset risk ranking only includes matching as-of dates and links to the
   const data = await (await request.get('/api/stream/alerts', { params })).json()
   if (data.status.disabled) return
   type Summary = { code: string; measure: string; score: number; day: string; watch: boolean; watchEntry?: boolean
-    onsetAlert?: boolean }
+    onsetAlert?: boolean; lowOnset?: boolean; calmLowOnset?: boolean }
   const overview = data.history.overview as Summary[]
   const ranked = overview.filter(s => assets.some(a => a.wind_code === s.code && a.measure === s.measure &&
     a.trade_date === s.day && a.batch_id === asset.batch_id))
@@ -83,6 +84,18 @@ test('all-asset risk ranking only includes matching as-of dates and links to the
     for (const [i, item] of first.entries()) {
       await expect(rows.nth(i)).toContainText(item.code)
       await expect(rows.nth(i)).toContainText('首发分')
+    }
+    if (ranked.some(s => s.lowOnset != null)) {
+      for (const [label, flag] of [['低首发分', 'lowOnset'], ['平静低分', 'calmLowOnset']] as const) {
+        await list.locator('.ant-segmented').getByText(label, { exact: true }).click()
+        const candidates = ranked.filter(s => s[flag])
+        await expect(rows).toHaveCount(candidates.length)
+        for (const [i, item] of candidates.entries()) {
+          expect(item.lowOnset && !item.onsetAlert).toBeTruthy()
+          await expect(rows.nth(i)).toContainText(item.code)
+          await expect(rows.nth(i)).toContainText('首发分')
+        }
+      }
     }
   }
   await list.getByText('全部已评分', { exact: true }).click()
