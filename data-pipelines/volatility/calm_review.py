@@ -3,6 +3,7 @@
 import csv
 from collections import Counter
 from dataclasses import dataclass, replace
+from typing import NamedTuple
 
 import calm
 import numpy as np
@@ -21,8 +22,16 @@ class Queue:
     picks: dict[str, np.ndarray]
 
 
-def prepare(item, rule):
-    t, setting = item.track, rule["onset"]
+class Admission(NamedTuple):
+    notices: np.ndarray
+    low: np.ndarray
+    quiet: np.ndarray
+    ready: np.ndarray
+
+
+def admission(t, rule):
+    """Shared offline candidate masks, independent of ranking and future outcomes."""
+    setting = rule["onset"]
     b = t.block
     notices = t.baseline | onset_review.extra(t, setting["threshold"], setting["gap"])
     low = t.allowed & (t.score <= setting["threshold"])
@@ -33,7 +42,11 @@ def prepare(item, rule):
     last = np.maximum.accumulate(np.where(notices, i, -setting["gap"]))
     reset = np.maximum.accumulate(np.where(~b.valid, i, -1))
     ready = quiet & ((i - last >= setting["gap"]) | (last < reset))
-    return Queue(item, notices, low, quiet, ready, {})
+    return Admission(notices, low, quiet, ready)
+
+
+def prepare(item, rule):
+    return Queue(item, *admission(item.track, rule), {})
 
 
 def select(queues, key, threshold, gap):
