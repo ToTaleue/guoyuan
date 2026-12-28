@@ -5,6 +5,10 @@ services:
   seaweedfs: !reset null
   adminer: !reset null
   frontend: !reset null
+  prometheus:
+    networks: [warehouse]
+  grafana:
+    networks: [warehouse]
   history-mysql:
     extends: {file: docker-compose.warehouse.yml, service: mysql}
     ports: !reset []
@@ -90,6 +94,8 @@ services:
     healthcheck:
       start_period: 180s
   data-service:
+    environment:
+      GUOYUAN_FEATURE_URL: http://task2-features:8081
     networks: [warehouse, features]
     healthcheck:
       start_period: 90s

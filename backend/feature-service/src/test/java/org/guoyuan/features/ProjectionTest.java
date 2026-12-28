@@ -36,10 +36,10 @@ class ProjectionTest {
         assertEquals("clickhouse", p.latest().source());
         p.project();
         verify(values, times(2)).set(Projection.KEY, "[{\"wind_code\":\"000300.SH\"}]", Projection.TTL);
-        verify(updates, times(1)).publish(anyString());
+        verify(updates, times(1)).publish(anyString(), anyList());
         when(db.latest()).thenReturn(List.of());
         p.project();
-        verify(updates).publish("[]");
+        verify(updates).publish("[]", List.of());
         assertNotNull(p.lastRefresh);
     }
 

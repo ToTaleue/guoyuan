@@ -20,6 +20,12 @@ services:
     healthcheck:
       start_period: 120s
   data-service:
+    volumes:
+      - type: bind
+        source: ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}/${GUOYUAN_CONTENT_PACKAGE_NAME:-release}/manifest.json
+        target: /content-manifest.json
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       nacos: !reset null
       import-content:
@@ -27,6 +33,7 @@ services:
         required: true
     environment:
       GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
+      GUOYUAN_QUALITY_CONTENT_MANIFEST: /content-manifest.json
     healthcheck:
       start_period: 120s
   push-service:

@@ -17,7 +17,7 @@ from zipfile import ZipFile
 from calendar_series import CHANGE_MEASURES, MEASURES, Series, resolve_series, split_name
 
 ROOT = Path(__file__).resolve().parents[3]
-PATCHES = Path(__file__).with_name('patches') / 'excluded_rows.csv'
+PATCH_DIR = Path(__file__).with_name('patches')
 XLSX = '{http://schemas.openxmlformats.org/spreadsheetml/2006/main}'
 SHEET = 'Sheet1'
 SOURCE_DATASET = 'economic_calendar'
@@ -42,6 +42,8 @@ OUTPUT_HEADERS = {
     'calendar_catalog': CATALOG_FIELDS,
     'calendar_rejects': (*SOURCE_FIELDS, *HEADERS, 'reason'),
     'calendar_value_issues': (*SOURCE_FIELDS, 'raw_name', 'source_column', 'raw_value', 'reason'),
+    'calendar_value_corrections': (*SOURCE_FIELDS, 'raw_name', 'source_column', 'raw_value',
+                                   'corrected_value', 'evidence_url', 'reason'),
     'calendar_unmatched': ('region_code', 'normalized_name', 'rows', 'example_raw_name', 'example_source_row'),
 }
 
@@ -94,7 +96,7 @@ def release_key(source_values):
 
 
 def read_exclusions(file_id):
-    with PATCHES.open(encoding='utf-8', newline='') as stream:
+    with (PATCH_DIR / 'excluded_rows.csv').open(encoding='utf-8', newline='') as stream:
         patches = [row for row in csv.DictReader(stream) if row['source_file_id'] == file_id]
     exclusions = {int(row['source_row']): row for row in patches}
     if len(exclusions) != len(patches):
@@ -108,6 +110,20 @@ def verify_exclusion(patch, values):
     actual = (values[0], values[1][:10], *values[2:])
     if patch['source_sheet'] != SHEET or actual != expected:
         raise ValueError(f'{SHEET}!{patch["source_row"]} 与排除清单不符')
+
+
+def read_value_corrections(file_id):
+    with (PATCH_DIR / 'value_corrections.csv').open(encoding='utf-8', newline='') as stream:
+        corrections = {}
+        for patch in csv.DictReader(stream):
+            if patch['source_file_id'] != file_id:
+                continue
+            key = int(patch['source_row']), patch['source_column']
+            if (key in corrections or patch['source_sheet'] != SHEET or key[1] not in HEADERS[4:]
+                    or not patch['evidence_url'].startswith('https://') or not patch['reason']):
+                raise ValueError(f'值修正清单条目无效 {key}')
+            corrections[key] = patch
+    return corrections
 
 
 def decimal_value(text, allow_flat=False):
@@ -165,6 +181,7 @@ def clean_rows(rows, file_id, writers):
     counts = Counter()
     statuses = {col: Counter() for col in COLUMNS}
     exclusions = read_exclusions(file_id)
+    corrections = read_value_corrections(file_id)
     catalog = {}
     seen = {}
     unmatched = Counter()
@@ -212,6 +229,14 @@ def clean_rows(rows, file_id, writers):
                   period_start, period_end, stage, '', name]
         for column, source_column, raw in zip(COLUMNS, HEADERS[4:], raw_values):
             status, value, detail, issue = parse_value(raw, kind, allow_flat, options)
+            if patch := corrections.pop((row_number, source_column), None):
+                if status != 'review' or raw != patch['raw_value']:
+                    raise ValueError(f'{SHEET}!{row_number} {source_column} 与值修正清单不符')
+                status, value, detail, issue = parse_value(patch['corrected_value'], kind, allow_flat, options)
+                if issue or status not in {'number', 'range', 'votes'}:
+                    raise ValueError(f'{SHEET}!{row_number} {source_column} 修正值无法解析')
+                writers['calendar_value_corrections'].writerow((*location, name, source_column, raw,
+                        patch['corrected_value'], patch['evidence_url'], patch['reason']))
             statuses[column][status] += 1
             output.extend((raw, status, value, json_text(detail)))
             if issue:
@@ -220,6 +245,8 @@ def clean_rows(rows, file_id, writers):
         counts['accepted'] += 1
     if exclusions:
         raise ValueError(f'排除清单行号在工作簿中不存在 {sorted(exclusions)}')
+    if corrections:
+        raise ValueError(f'值修正清单位置在工作簿中不存在 {sorted(corrections)}')
     for code in sorted(catalog):
         series = catalog[code]
         writers['calendar_catalog'].writerow([

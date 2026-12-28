@@ -14,6 +14,8 @@ services:
       args:
         VITE_FEATURES_ENABLED: "true"
   data-service:
+    environment:
+      GUOYUAN_FEATURE_URL: http://task2-features:8081
     networks: [default, features]
   api-gateway:
     networks: [default, features]

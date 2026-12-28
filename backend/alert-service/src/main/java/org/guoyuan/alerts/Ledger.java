@@ -85,6 +85,13 @@ class Ledger {
                 """, (r,i) -> new Stats(r.getLong(1),r.getLong(2),r.getLong(3)), rule.version(), rule.version());
     }
 
+    List<JsonNode> recentPublished() {
+        return db.query("""
+                SELECT payload FROM alert_event WHERE rule_version=? AND published_at IS NOT NULL
+                ORDER BY trade_date DESC, seq DESC LIMIT 30
+                """, (row, index) -> json.readTree(row.getString(1)), rule.version());
+    }
+
     History history(String batch, String code, String measure, String before, int limit) {
         var current = db.query("""
                 SELECT result FROM risk_daily WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?

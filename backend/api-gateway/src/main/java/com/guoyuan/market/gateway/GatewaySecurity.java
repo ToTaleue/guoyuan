@@ -38,18 +38,24 @@ class GatewaySecurity {
     @Bean
     SecurityWebFilterChain gatewaySecurityChain(ServerHttpSecurity http,
                                                 @Value("${guoyuan.push.allowed-origins}") Set<String> allowedOrigins) {
-        var pushHandshake = ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, PUSH_PATH);
+        var pushHandshake = ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, PUSH_PATH, "/ws/replay");
         var bearerHeader = new ServerBearerTokenAuthenticationConverter();
         return http
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(auth -> auth
                         .pathMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .pathMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health", "/actuator/prometheus").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/data/graphiql").permitAll()
                         .pathMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/v3/api-docs/auth", "/v3/api-docs/data").permitAll()
-                        .pathMatchers(HttpMethod.GET, PUSH_PATH).access((authentication, context) -> {
+                        .pathMatchers(HttpMethod.POST, "/api/replay/start").access((authentication, context) ->
+                                authentication.<AuthorizationResult>map(authenticated -> new AuthorizationDecision(
+                                        authenticated instanceof JwtAuthenticationToken jwt
+                                                && jwt.getToken().getClaimAsStringList("roles") != null
+                                                && jwt.getToken().getClaimAsStringList("roles").contains("ADMIN")))
+                                        .defaultIfEmpty(new AuthorizationDecision(false)))
+                        .pathMatchers(HttpMethod.GET, PUSH_PATH, "/ws/replay").access((authentication, context) -> {
                             String origin = context.getExchange().getRequest().getHeaders().getOrigin();
                             return authentication
                                     .<AuthorizationResult>map(authenticated -> new AuthorizationDecision(

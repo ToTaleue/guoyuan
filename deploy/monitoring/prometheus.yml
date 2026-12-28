@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 10s
+scrape_configs:
+  - job_name: workbench
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: [api-gateway:19090, auth-service:19090, data-service:19090, push-service:19090]
+    relabel_configs:
+      - source_labels: [__address__]
+        regex: '(.+):19090'
+        target_label: service

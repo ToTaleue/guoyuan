@@ -41,6 +41,31 @@ spring:
               predicates:
                 - Path=/ws/push
                 - Method=GET
+            - id: replay-socket
+              uri: ws://workbench-replay-feed:8080
+              predicates:
+                - Path=/ws/replay
+                - Method=GET
+              filters:
+                - RemoveRequestHeader=Cookie
+                - RemoveRequestHeader=Authorization
+            - id: replay-feed
+              uri: http://workbench-replay-feed:8080
+              predicates:
+                - Path=/api/replay/latest,/api/replay/alerts/recent
+                - Method=GET
+              filters:
+                - RewritePath=/api/replay/(?<endpoint>.*), /api/stream/$\{endpoint}
+                - RemoveRequestHeader=Cookie
+                - RemoveRequestHeader=Authorization
+            - id: replay-control
+              uri: http://workbench-replay-control:8080
+              predicates:
+                - Path=/api/replay/status,/api/replay/start
+              filters:
+                - StripPrefix=2
+                - RemoveRequestHeader=Cookie
+                - RemoveRequestHeader=Authorization
             - id: auth-login
               uri: lb://auth-service
               predicates:

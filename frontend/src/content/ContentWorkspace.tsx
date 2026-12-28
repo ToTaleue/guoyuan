@@ -126,10 +126,10 @@ function ContentImage({ image, token, impact, onSessionExpired }: { image: Detai
   </figure>
 }
 
-function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; token: string; onSessionExpired: () => void }) {
+function DetailReader({ detail, token, onSessionExpired, initialTab }: { detail: Detail; token: string; onSessionExpired: () => void; initialTab?: 'source' }) {
   const { item, source } = detail
   const visibleImpacts = detail.impacts.filter(entry => entry.direction !== 'unknown')
-  const [tab, setTab] = useState<'brief' | 'source'>(detail.summary ? 'brief' : 'source')
+  const [tab, setTab] = useState<'brief' | 'source'>(initialTab ?? (detail.summary ? 'brief' : 'source'))
   const [impact, setImpact] = useState<Impact | null>(null)
   const [downloadError, setDownloadError] = useState('')
   const [downloading, setDownloading] = useState(false)
@@ -220,21 +220,21 @@ function DetailReader({ detail, token, onSessionExpired }: { detail: Detail; tok
   </article>
 }
 
-function DetailPanel({ item, token, onSessionExpired }: { item: Card; token: string; onSessionExpired: () => void }) {
+export function DetailPanel({ contentId, token, onSessionExpired, initialTab }: { contentId: string; token: string; onSessionExpired: () => void; initialTab?: 'source' }) {
   const [state, setState] = useState<Detail | 'error' | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
     const abort = new AbortController()
-    loadContentDetail(item.contentId, token, abort.signal).then(setState).catch(error => {
+    loadContentDetail(contentId, token, abort.signal).then(setState).catch(error => {
       if (abort.signal.aborted) return
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
       else setState('error')
     })
     return () => abort.abort()
-  }, [attempt, item.contentId, onSessionExpired, token])
+  }, [attempt, contentId, onSessionExpired, token])
   if (state === 'error') return <div className="cp-empty" role="alert">资讯详情暂不可用<button type="button" className="cp-link" onClick={() => { setState(null); setAttempt(value => value + 1) }}>重试</button></div>
   if (!state) return <div className="cp-empty"><LoadingText>正在读取资讯详情…</LoadingText></div>
-  return <DetailReader detail={state} token={token} onSessionExpired={onSessionExpired}/>
+  return <DetailReader detail={state} token={token} onSessionExpired={onSessionExpired} initialTab={initialTab}/>
 }
 
 export default function ContentWorkspace({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
@@ -410,10 +410,10 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           </form>
         </nav>}
       </section>
-      {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel item={selected} token={token} onSessionExpired={onSessionExpired}/></div>}
+      {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/></div>}
     </div>
     {!showInline && selected && <Drawer title="资讯详情" width="min(680px, 100vw)" open={drawerOpen} onClose={() => setDrawerOpen(false)} className="cp-drawer" styles={{ body: { padding: 0 } }}>
-      {drawerOpen && <DetailPanel key={selected.contentId} item={selected} token={token} onSessionExpired={onSessionExpired}/>}
+      {drawerOpen && <DetailPanel key={selected.contentId} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/>}
     </Drawer>}
   </section>
 }

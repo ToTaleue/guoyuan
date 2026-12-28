@@ -20,7 +20,11 @@ docker compose up --build -d --wait --wait-timeout 1800
 
 打开 [市场状态监控平台](http://127.0.0.1:18000/)，登录后可在同一个工作台查看清洗后的行情、指标和日历，查询历史特征、状态与事件，并搜索资讯。首次启动会导入三个交付包，检查完成后再启动前端。可用 `docker compose logs import-history import-content publish-features` 查看导入进度。
 
+Prometheus 和 Grafana 随工作台启动。登录后从「运行监控」查看请求量、延迟、错误率和 JVM 指标。
+
 在 `docker compose` 后添加 `--profile lineage` 可在同一个项目启用 OpenMetadata 血缘。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
+
+工作台的「实时回放」支持启动赛题历史行情回放，查看日行情更新和高波动预警。启用方式见 [实时回放与预警](deploy/README.md#实时回放与预警)。
 
 完整历史回放使用 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放与工作台同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
 

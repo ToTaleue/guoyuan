@@ -169,6 +169,11 @@
 .ready-status { color: var(--muted); display: inline-flex; align-items: center; gap: 5px; }
 .ready-status.is-ready { color: var(--success); background: color-mix(in srgb, var(--success) 10%, transparent); padding: 3px 8px; border-radius: 10px; }
 .quality-panel { margin-top: 16px; }
+.quality-source-table td { vertical-align: top; }
+.quality-source-table td small { color: var(--muted); }
+.quality-source-table th { white-space: nowrap; }
+.quality-checks { display: grid; gap: 5px; list-style: none; margin: 0; padding: 0; }
+.quality-checks li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-variant-numeric: tabular-nums; }
 .quality-stats { display: flex; gap: 30px; flex-wrap: wrap; padding: 20px; }
 .quality-stats small { color: var(--muted); display: block; margin-bottom: 4px; }
 .quality-bar { display: flex; margin: 0 20px 20px; height: 9px; border-radius: 5px; overflow: hidden; background: var(--market-gold); }
@@ -226,3 +231,10 @@
 }
 
 .market-content-link { padding: 10px 2px 0; font-size: 13px; }
+
+.source-file-table td:first-child { min-width: 210px; white-space: normal; overflow-wrap: anywhere; }
+.source-file-actions { display: flex; align-items: center; gap: 12px; }
+.source-file-table .source-sheet-list { margin: 0; }
+.source-sheet-list summary { cursor: pointer; color: var(--accent); }
+.source-sheet-list > div { margin-top: 8px; }
+.source-file-pages { margin: 14px 16px; }

@@ -6,6 +6,7 @@ import { SourceDrawer, type SourceLocation } from './SourceDetails'
 import { lineageUrl } from './LineagePage'
 import { Timeline } from './FeatureTimeline'
 import { FeatureHub } from './features/FeatureHub'
+import { StateHeatmap } from './features/StateHeatmap'
 import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, type Reader } from './features/data'
 
 export function FeaturePage({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
@@ -80,7 +81,9 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
       : <>
         {history.error && <div role="alert">历史特征查询失败 <Button onClick={history.reload}>重试</Button></div>}
         <PanelRevision.Provider value={tick}>
-          <FeatureHub selected={row} rows={rows} read={read} rangeStart={from} timeline={
+          <FeatureHub selected={row} rows={rows} read={read} rangeStart={from}
+            heatmap={<StateHeatmap key={row.batchId} assets={choices} batchId={row.batchId} read={read}/>}
+            timeline={
             <Timeline rows={rows} selected={row} read={read} key={`${row.batchId}/${row.assetId}/${from}/${end}`}
               onSource={day => setSource({ sourceId: day.sourceFileId, row: day.sourceLine, batchId: day.batchId,
                 label: '行情原件 · ' + day.tradeDate, dataset: 'dwd_asset_daily',

@@ -3,6 +3,7 @@ package com.guoyuan.market.data;
 import java.math.BigInteger;
 import java.net.http.HttpClient;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -39,6 +40,33 @@ class ContentSearch {
         requests.setReadTimeout(Duration.ofSeconds(8));
         this.elastic = RestClient.builder().baseUrl(url).requestFactory(requests).build();
     }
+
+    Map<String, SourceCoverage> sourceCoverage() {
+        var dates = Map.of("first_date", Map.of("min", Map.of("field", "content_date", "format", "yyyy-MM-dd")),
+                "last_date", Map.of("max", Map.of("field", "content_date", "format", "yyyy-MM-dd")),
+                "missing_published", Map.of("missing", Map.of("field", "published_at")));
+        var response = elastic.post().uri("/" + ALIAS + "/_search?allow_partial_search_results=false")
+                .body(Map.of("size", 0, "timeout", "3s", "track_total_hits", true, "aggs", Map.of("sources", Map.of(
+                        "terms", Map.of("field", "source_type", "size", 20), "aggs", dates))))
+                .retrieve().body(JsonNode.class);
+        if (response == null || response.path("timed_out").asBoolean() || response.path("_shards").path("failed").asInt() > 0) {
+            throw new RestClientException("Content index coverage did not complete");
+        }
+        var coverage = new HashMap<String, SourceCoverage>();
+        for (var bucket : response.path("aggregations").path("sources").path("buckets")) {
+            String first = bucket.path("first_date").path("value_as_string").asString(null);
+            String last = bucket.path("last_date").path("value_as_string").asString(null);
+            coverage.put(bucket.path("key").asString(), new SourceCoverage(bucket.path("doc_count").asLong(),
+                    first == null ? null : LocalDate.parse(first), last == null ? null : LocalDate.parse(last),
+                    bucket.path("missing_published").path("doc_count").asLong()));
+        }
+        if (coverage.values().stream().mapToLong(SourceCoverage::rows).sum() != response.path("hits").path("total").path("value").asLong(-1)) {
+            throw new RestClientException("Content index coverage is incomplete");
+        }
+        return coverage;
+    }
+
+    record SourceCoverage(long rows, LocalDate firstDate, LocalDate lastDate, long missingPublishedAt) {}
 
     SearchPage query(String query, String sort, ContentController.Filters filters, SearchCursor after) {
         if (after != null && (!query.equals(after.query()) || !sort.equals(after.sort()) || !filters.equals(after.filters()) ||

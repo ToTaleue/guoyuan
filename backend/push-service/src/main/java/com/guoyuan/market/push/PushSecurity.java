@@ -33,7 +33,7 @@ class PushSecurity {
         return http
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/metrics", "/actuator/metrics/**")
+                        .requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/prometheus", "/actuator/metrics", "/actuator/metrics/**")
                         .permitAll()
                         .requestMatchers(HttpMethod.GET, PushWebSocket.PATH).access((authentication, context) -> {
                             String origin = context.getRequest().getHeader(HttpHeaders.ORIGIN);
