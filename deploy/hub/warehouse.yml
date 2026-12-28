@@ -5,6 +5,10 @@ services:
   seaweedfs: !reset null
   adminer: !reset null
   frontend: !reset null
+  prometheus:
+    networks: [warehouse]
+  grafana:
+    networks: [warehouse]
   history-mysql:
     extends: {file: docker-compose.warehouse.yml, service: mysql}
     ports: !reset []

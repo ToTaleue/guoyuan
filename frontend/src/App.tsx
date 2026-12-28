@@ -50,6 +50,18 @@ async function prefetchPage(path: string, token: string) {
 const sessionKey = 'guoyuan.auth.session'
 const featuresEnabled = import.meta.env.VITE_FEATURES_ENABLED === 'true'
 const FeaturePage = lazy(() => import('./FeaturePage').then(module => ({ default: module.FeaturePage })))
+const dashboardUrl = `${import.meta.env.VITE_GRAFANA_URL || 'http://127.0.0.1:13000'}/d/guoyuan/services?refresh=10s&theme=light`
+
+function MonitoringPage() {
+  return <section className="market-page">
+    <header className="market-page-heading">
+      <h1>运行监控</h1>
+      <a className="metadata-link" href={dashboardUrl} target="_blank" rel="noreferrer">打开 Grafana <Icon name="arrow" size={14}/></a>
+    </header>
+    <iframe title="服务运行指标" src={`${dashboardUrl}&kiosk`} style={{ width: '100%', height: 'calc(100dvh - 110px)', minHeight: 480, border: 0 }}/>
+  </section>
+}
+
 const pages: { path: string; name: string; icon: IconName }[] = [
   { path: '/', name: '主页', icon: 'home' },
   { path: '/history', name: '行情指标', icon: 'chart' },
@@ -60,6 +72,7 @@ const pages: { path: string; name: string; icon: IconName }[] = [
   { path: '/content', name: '资讯', icon: 'inbox' },
   { path: '/catalog', name: '数据目录', icon: 'compass' },
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
+  { path: '/monitoring', name: '运行监控', icon: 'heart' },
 ]
 
 function readSession(): Session | null {
@@ -168,6 +181,7 @@ export function App() {
               {featuresEnabled && <Route path="/replay" element={<ReplayPage session={session} onSessionExpired={logout}/>}/>}
               <Route path="/content" element={<ContentWorkspace token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/monitoring" element={<MonitoringPage/>}/>
               <Route path="/lineage" element={<LineagePage/>}/>
               <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>
             </Routes>
