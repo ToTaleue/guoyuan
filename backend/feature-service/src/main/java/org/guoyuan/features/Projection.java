@@ -64,7 +64,7 @@ class Projection {
         return payload;
     }
 
-    @Scheduled(fixedDelay = 2000)
+    @Scheduled(fixedDelayString = "${guoyuan.replay.snapshot-delay-ms:2000}")
     void project() {
         try {
             refresh();

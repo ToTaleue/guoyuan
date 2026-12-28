@@ -51,6 +51,39 @@ WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file \
   test -c stream-frontend/playwright.config.ts workbench-replay.spec.ts
 ```
 
+### 工作台回放性能复测
+
+工作台回放默认每 250 ms 尝试将 Flink 日线的短批次写入 ClickHouse，每次快照查询结束后间隔 250 ms 再查。用 `REPLAY_DAILY_FLUSH_MS=0` 可在吞吐测试中只按满批次和检查点落库。用 `GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS=2000` 可恢复之前的快照查询间隔。
+
+先启动工作台并生成真实回放输入。用新项目名启动待开始的回放，每次测试只连接一个回放工程。以下示例以 250 ms 间隔回放 1,219 条日行情。
+
+```sh
+REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay \
+  RULE_DIR=./cleaned-data/feature-package/rule FROM_DAY=2025-10-01 UNTIL_DAY=2025-11-14 \
+  PROFILE_FEATURES=true \
+  docker compose -p guoyuan-replay-perf -f docker-compose.stream.yml \
+    -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+
+WORKBENCH_PERF_URL=http://127.0.0.1:18000 WORKBENCH_PERF_PROJECT=guoyuan-replay-perf \
+  WORKBENCH_PERF_ROWS=1219 \
+  node --env-file=.env stream-frontend/node_modules/@playwright/test/cli.js \
+  test -c stream-frontend/playwright.config.ts workbench-performance.spec.ts --workers=1 --retries=0
+```
+
+脚本用 Chromium 测量主页、行情和回放页的内容可见时间，每页使用五个新浏览器上下文。回放测试从网页发起，核对最终日线行数及所有标的的末条日线，并统计 Kafka 到写入、写入到浏览器快照和点击到首行可见的耗时。快照只含各标的最新日线，浏览器延迟按收到的日线抽样。报告记录宿主机和容器的时差估计及测量误差。
+
+本机 Docker 和 Chromium 的实测如下。每个回放配置跑一次，均从空的回放工程开始。回放吞吐包含实际发送节奏和排队等待。
+
+| 回放负载与配置 | 日线吞吐 | 点击到首行可见 | Kafka 到写入 p95 | 写入到浏览器快照 p95 | 同屏采到的日线 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1,219 条，按日间隔 250 ms，原配置 | 88 条/秒 | 7.86 s | 4.82 s | 2.08 s | 117 |
+| 同上，写入与查询均设为 250 ms | 107 条/秒 | 2.87 s | 314 ms | 314 ms | 1,104 |
+| 314,269 条，无发送间隔，原配置 | 16,615 条/秒 | 3.35 s | 10.65 s | 1.68 s | 244 |
+| 同上，写入与查询均设为 250 ms | 15,593 条/秒 | 1.84 s | 13.85 s | 1.09 s | 1,214 |
+| 同上，保留满批次写入，查询设为 250 ms | 14,962 条/秒 | 1.85 s | 10.50 s | 622 ms | 1,186 |
+
+各轮浏览器快照样本数不同，跨环境时间戳的测量不确定度约为 46–58 ms。全量突发仍低于赛题吞吐目标。按工作台默认回放节奏测得主页摘要、行情图表和回放连接就绪的中位数分别为 90、198 和 177 ms。每页五次样本中的最慢值分别为 126、208 和 255 ms。这组数据覆盖本机访问和已启动的后端。
+
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。
 

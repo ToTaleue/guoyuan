@@ -11,6 +11,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import org.apache.flink.api.common.operators.ProcessingTimeService;
 import org.apache.flink.api.connector.sink2.Sink;
 import org.apache.flink.api.connector.sink2.SinkWriter;
 import org.apache.flink.api.connector.sink2.WriterInitContext;
@@ -28,10 +30,19 @@ final class ClickHouseSink implements Sink<String> {
     public SinkWriter<String> createWriter(WriterInitContext context) throws IOException {
         String secret = Files.readString(Path.of("/run/guoyuan/ch_writer")).strip();
         String result = System.getenv("WAREHOUSE_RESULT_FILE");
-        if (result == null) return new Writer(URI.create("http://clickhouse:8123/?wait_end_of_query=1"), secret, table);
+        URI uri = URI.create("http://clickhouse:8123/?wait_end_of_query=1");
+        if (result == null) {
+            var writer = new Writer(uri, secret, table);
+            if ("daily".equals(table)) {
+                long interval = Long.parseLong(System.getenv().getOrDefault("REPLAY_DAILY_FLUSH_MS", "0"));
+                Observation.require(interval >= 0, "Invalid replay flush interval");
+                if (interval > 0) writer.scheduleFlush(context.getProcessingTimeService(), interval);
+            }
+            return writer;
+        }
         String batch = Files.readString(Path.of(result)).strip();
         Observation.require(batch.matches("[0-9a-f]{64}"), "Invalid result batch");
-        return new Writer(URI.create("http://clickhouse:8123/?wait_end_of_query=1"), secret, table, batch);
+        return new Writer(uri, secret, table, batch);
     }
 
     static final class Writer implements SinkWriter<String> {
@@ -44,6 +55,7 @@ final class ClickHouseSink implements Sink<String> {
         // One submitted batch and one filling batch. The task thread owns all state.
         private byte[] submitted;
         private CompletableFuture<HttpResponse<String>> pending;
+        private ScheduledFuture<?> flushTimer;
 
         Writer(URI uri, String password, String table) {
             this(uri, password, table, null);
@@ -56,6 +68,19 @@ final class ClickHouseSink implements Sink<String> {
             prefix = "INSERT INTO " + (batch != null ? "guoyuan_data.flink_input_" : "guoyuan.")
                     + table + " FORMAT JSONEachRow\n";
             resultBatch = batch == null ? "" : "\"result_batch_id\":\"" + batch + "\",";
+        }
+
+        void scheduleFlush(ProcessingTimeService time, long interval) {
+            // Flink runs the callback on the operator mailbox, serially with write and checkpoint flush.
+            flushTimer = time.registerTimer(time.getCurrentProcessingTime() + interval, ignored -> {
+                if (size > 0) {
+                    acknowledge();
+                    submit();
+                } else if (pending != null && pending.isDone()) {
+                    acknowledge();
+                }
+                scheduleFlush(time, interval);
+            });
         }
 
         @Override
@@ -109,6 +134,7 @@ final class ClickHouseSink implements Sink<String> {
 
         @Override
         public void close() {
+            if (flushTimer != null) flushTimer.cancel(false);
             if (pending != null) pending.cancel(true);
         }
     }

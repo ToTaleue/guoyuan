@@ -11,8 +11,13 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.apache.flink.api.common.eventtime.Watermark;
 import org.apache.flink.api.common.eventtime.WatermarkOutput;
+import org.apache.flink.api.common.operators.ProcessingTimeService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -251,6 +256,43 @@ class DailyJobTest {
             assertEquals(seen.get(0), seen.get(1));
             assertEquals(2049, seen.get(0).lines().count());
             assertTrue(seen.get(2).endsWith("{\"x\":2048}\n"));
+        } finally {
+            server.stop(0);
+        }
+    }
+
+    @Test
+    void replayTimerSubmitsAPartialBatchBeforeTheCheckpoint() throws Exception {
+        var seen = new CopyOnWriteArrayList<String>();
+        var received = new CountDownLatch(1);
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        server.createContext("/", exchange -> {
+            seen.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
+            exchange.sendResponseHeaders(200, -1);
+            exchange.close();
+            received.countDown();
+        });
+        var callback = new AtomicReference<ProcessingTimeService.ProcessingTimeCallback>();
+        ProcessingTimeService clock = new ProcessingTimeService() {
+            @Override
+            public long getCurrentProcessingTime() { return 1000; }
+
+            @Override
+            public ScheduledFuture<?> registerTimer(long timestamp, ProcessingTimeCallback action) {
+                assertEquals(1250, timestamp);
+                callback.set(action);
+                return null;
+            }
+        };
+        server.start();
+        var uri = URI.create("http://127.0.0.1:" + server.getAddress().getPort());
+        try (var writer = new ClickHouseSink.Writer(uri, "test-only", "daily")) {
+            writer.scheduleFlush(clock, 250);
+            writer.write("{\"x\":1}", null);
+            callback.get().onProcessingTime(1250);
+            assertTrue(received.await(5, TimeUnit.SECONDS));
+            writer.flush(false);
+            assertEquals(List.of("INSERT INTO guoyuan.daily FORMAT JSONEachRow\n{\"x\":1}\n"), seen);
         } finally {
             server.stop(0);
         }
