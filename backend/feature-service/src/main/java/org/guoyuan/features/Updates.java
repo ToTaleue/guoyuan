@@ -17,13 +17,16 @@ import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorato
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Configuration
 @EnableWebSocket
 class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     private static final String REPLAY_PATH = "/ws/replay";
     private static final List<String> QUOTE_FIELDS = List.of(
-            "wind_code", "trade_date", "display_name", "value", "measure", "volatility_20", "change_unit");
+            "batch_id", "wind_code", "measure", "trade_date", "revision", "display_name", "value", "change_unit",
+            "return_1d", "yield_change_1d_bp", "volatility_20", "drawdown_20", "momentum_20", "trend_20",
+            "rsi_14", "macd_hist_2x", "window_status", "state_name");
     private final Set<WebSocketSession> marketListeners = ConcurrentHashMap.newKeySet();
     private final Set<WebSocketSession> replayListeners = ConcurrentHashMap.newKeySet();
     private final ObjectMapper json;
@@ -65,11 +68,14 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
         if (replayListeners.isEmpty()) return;
         // Send only the quote columns used by the workbench. The full snapshot can exceed the gateway frame limit.
         var quotes = json.createArrayNode();
-        for (var row : rows) {
-            var quote = quotes.addObject();
-            for (var field : QUOTE_FIELDS) quote.set(field, row.path(field));
-        }
+        for (var row : rows) quotes.add(quote(row));
         broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + quotes + "}"));
+    }
+
+    ObjectNode quote(JsonNode row) {
+        var quote = json.createObjectNode();
+        for (var field : QUOTE_FIELDS) quote.set(field, row.path(field));
+        return quote;
     }
 
     void alert(String payload) {

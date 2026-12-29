@@ -4,8 +4,12 @@ import { ApiError, request, type Session } from './api'
 
 type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'FAILED' }
 type Quote = {
-  wind_code: string; trade_date: string; display_name: string; value: string | number
-  measure: 'yield' | 'close'; volatility_20: number | null; change_unit: 'bp' | 'ratio'
+  batch_id: string; revision: string | number; wind_code: string; trade_date: string; display_name: string; value: string | number
+  measure: 'yield' | 'close'; change_unit: 'bp' | 'ratio'
+  return_1d: number | null; yield_change_1d_bp: number | null; volatility_20: number | null
+  drawdown_20: number | null; momentum_20: number | null; trend_20: number | null
+  rsi_14: number | null; macd_hist_2x: number | null
+  window_status: 'ok' | 'warmup' | 'nonpositive_price'; state_name: string | null
 }
 type Warning = {
   event_id: string; display_name: string; wind_code: string; trade_date: string; rule_version: string
@@ -26,9 +30,20 @@ function mergeWarnings(current: Warning[], incoming: Warning[]) {
   return Array.from(byId.values()).sort((a, b) => b.trade_date.localeCompare(a.trade_date)).slice(0, 30)
 }
 
-function volatility(value: number | null, unit: Quote['change_unit']) {
+function formatChange(value: number | null, unit: Quote['change_unit']) {
   if (value == null) return '—'
   return unit === 'bp' ? `${value.toFixed(2)} bp` : `${(100 * value).toFixed(2)}%`
+}
+
+function formatIndicator(value: number | null, digits: number) {
+  return value == null ? '—' : value.toFixed(digits)
+}
+
+function regime(row: Quote) {
+  if (row.state_name) return <Tag color="blue">{row.state_name}</Tag>
+  if (row.window_status === 'warmup') return <Tag>窗口预热中</Tag>
+  if (row.window_status === 'nonpositive_price') return <Tag>窗口含非正价格</Tag>
+  return '—'
 }
 
 export default function ReplayPage({ session, onSessionExpired }: { session: Session; onSessionExpired: () => void }) {
@@ -156,19 +171,26 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         {!warnings.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预警"/>}
         {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id} style={{ padding: '10px 0' }}>
           <summary><time>{item.trade_date}</time>　<strong>{item.display_name}</strong>　{item.crossing ? '波动上穿' : '冲击触发'}{item.crossing && item.new_shock ? ' / 冲击触发' : ''}</summary>
-          {item.crossing && <p>20 日波动率 {volatility(item.volatility_20, item.change_unit)}，阈值 {volatility(item.volatility_95, item.change_unit)}</p>}
-          {item.new_shock && <p>风险评分 {volatility(item.score, 'ratio')}，阈值 {volatility(item.score_threshold, 'ratio')}。冲击值 {item.shock.toFixed(2)}，门槛 {item.shock_gate.toFixed(2)}</p>}
+          {item.crossing && <p>20 日波动率 {formatChange(item.volatility_20, item.change_unit)}，阈值 {formatChange(item.volatility_95, item.change_unit)}</p>}
+          {item.new_shock && <p>风险评分 {formatChange(item.score, 'ratio')}，阈值 {formatChange(item.score_threshold, 'ratio')}。冲击值 {item.shock.toFixed(2)}，门槛 {item.shock_gate.toFixed(2)}</p>}
           <p>规则版本 <code style={{ overflowWrap: 'anywhere' }}>{item.rule_version}</code></p>
         </details>)}
       </section>
       <section className="market-panel" style={{ padding: 20 }}>
         <h2>最新日行情</h2>
-        <Table size="small" rowKey="wind_code" dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 540 }} columns={[
+        <Table size="small" rowKey={row => `${row.batch_id}/${row.wind_code}/${row.measure}`} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 1330 }} columns={[
             { title: '资产', dataIndex: 'display_name' },
             { title: '交易日', dataIndex: 'trade_date' },
             { title: '收盘价或收益率', render: (_, row) => `${Number(row.value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })}${row.measure === 'yield' ? '%' : ''}` },
-            { title: '20 日波动率', render: (_, row) => volatility(row.volatility_20, row.change_unit) },
+            { title: '日变化', render: (_, row) => formatChange(row.measure === 'yield' ? row.yield_change_1d_bp : row.return_1d, row.change_unit) },
+            { title: '20 日波动率', render: (_, row) => formatChange(row.volatility_20, row.change_unit) },
+            { title: '20 日回撤', render: (_, row) => formatChange(row.drawdown_20, row.change_unit) },
+            { title: '20 日动量', render: (_, row) => formatChange(row.momentum_20, row.change_unit) },
+            { title: '20 日趋势', render: (_, row) => formatChange(row.trend_20, 'ratio') },
+            { title: 'RSI (14)', render: (_, row) => formatIndicator(row.rsi_14, 2) },
+            { title: 'MACD 柱', render: (_, row) => formatIndicator(row.macd_hist_2x, 4) },
+            { title: '市场状态', render: (_, row) => regime(row) },
           ]}/>
       </section>
     </>}
