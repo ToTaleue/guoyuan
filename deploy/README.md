@@ -79,16 +79,18 @@ docker compose -f docker-compose.warehouse.yml logs import-history
 
 ## 资讯数据交付
 
-源环境准备好 `data/` 原件、历史数据包、`.env` 和已清洗的 `cleaned-data/content/content.jsonl` 后，从仓库根目录运行。基础入库保留已发布的 AI 短报和标的陈述，新增记录仅使用本地存储和搜索服务，模型调用费用为零。
+源环境准备好 `data/` 原件、已导入的历史数据包、`.env` 和已清洗的 `cleaned-data/content/content.jsonl` 后，从仓库根目录运行。基础入库保留已发布的 AI 短报和标的陈述，新增记录仅使用本地存储和搜索服务，模型调用费用为零。
+
+先创建 `cleaned-data/content-delivery/` 或指定已有的 `GUOYUAN_CONTENT_PACKAGE_ROOT`，确认目标包名尚未使用。仅在打包的源工程叠加 `deploy/content-export.yml`，让打包容器和搜索服务能写入该目录。导入与工作台仍使用默认的只读挂载。以下命令假设源工程使用仓库文件的默认项目名。自定义工程应在执行前统一设置 `COMPOSE_PROJECT_NAME`。
 
 ```sh
-docker compose -f docker-compose.warehouse.yml --profile content up -d --wait openmetadata-search
-uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --env-file .env -- \
+docker compose -f docker-compose.warehouse.yml -f deploy/content-export.yml --profile content up -d --wait openmetadata-search
+COMPOSE_FILE=docker-compose.warehouse.yml COMPOSE_PROFILES=content \
+  uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --env-file .env -- \
   python -u data-pipelines/ingest/import_content.py cleaned-data/content/content.jsonl \
   --base-only --expected-records 950335
 
-docker compose -f docker-compose.warehouse.yml --profile content-delivery build import-content
-docker compose -f docker-compose.warehouse.yml --profile content-delivery run --rm --no-deps import-content create release --expected-records 950335
+docker compose -f docker-compose.warehouse.yml -f deploy/content-export.yml --profile content-delivery run --rm --no-deps --build import-content create release --expected-records 950335
 ```
 
 导入日志每 30 秒输出一行 JSON 进度，并在发布、索引和完成时输出阶段记录。`publish_total` 包含正文归档与 MySQL 提交，`index_total` 包含正文读取、Elasticsearch 写入和刷新。内层阶段用于定位耗时。每 20,000 条新增资讯同步一次搜索。中断后重跑同一条导入命令，已写入的记录会跳过，待同步记录会继续处理。

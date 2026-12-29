@@ -1,0 +1,13 @@
+# Source environment only. The workbench and restoration services keep their read-only mounts.
+x-export: &export
+  type: bind
+  source: ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}
+  target: /snapshots
+  read_only: false
+  bind: {create_host_path: false}
+
+services:
+  openmetadata-search:
+    volumes: [*export]
+  import-content:
+    volumes: [*export]

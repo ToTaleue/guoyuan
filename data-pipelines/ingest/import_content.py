@@ -81,7 +81,7 @@ def mysql_connection():
 
 def object_store():
     return boto3.client('s3', endpoint_url='http://127.0.0.1:' + os.environ.get('GUOYUAN_S3_PORT', '18333'),
-                        aws_access_key_id=os.environ['GUOYUAN_S3_ACCESS_KEY'],
+                        aws_access_key_id=os.environ.get('GUOYUAN_S3_ACCESS_KEY') or 'guoyuan',
                         aws_secret_access_key=os.environ['GUOYUAN_S3_SECRET_KEY'], region_name='us-east-1',
                         config=Config(s3={'addressing_style': 'path'}, request_checksum_calculation='when_required',
                                       response_checksum_validation='when_required'))
