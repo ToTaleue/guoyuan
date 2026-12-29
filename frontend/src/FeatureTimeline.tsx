@@ -54,7 +54,8 @@ export function Timeline({ rows, selected, read, onSource }: {
       <p className="fh-note">模型窗口 · 有效变动 {day.sampleCount} / 20 · {day.qualityStatus === 'ok'
         ? '质量正常' : day.qualityStatus === 'warmup' ? '预热中' : '价格窗口无效'} · 可用时间 {day.availableAt ?? '未提供'}</p>
       <div className="fh-line fh-day-source">
-        <small>行情批次 {day.batchId.slice(0, 10)} · {day.featureVersion}</small>
+        <small>{day.assetId && <>资产 ID {day.assetId} · </>}<span title={day.batchId}>行情批次 {day.batchId.slice(0, 10)}</span>
+          {' · '}{day.featureVersion}{day.modelVersion && <span title={day.modelVersion}> · 模型 {day.modelVersion.slice(0, 10)}</span>}</small>
         <div className="fh-tools">
           {day.sourceFileId && day.sourceLine > 0 && <button onClick={() => onSource(day)}>行情来源 · 第 {day.sourceLine} 行</button>}
           <Link to="/lineage#flink-features">特征血缘</Link>

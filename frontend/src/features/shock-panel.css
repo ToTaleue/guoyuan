@@ -1,0 +1,93 @@
+.fh-shocks {
+  --shock-normal: #4979b3;
+  --shock-joint: #b54936;
+  --shock-sparse: repeating-linear-gradient(135deg, #d8dfe8, #d8dfe8 2px, #f2f5f8 2px, #f2f5f8 5px);
+  font-variant-numeric: tabular-nums;
+}
+:root[data-theme='dark'] .fh-shocks {
+  --shock-normal: #8fbaeb;
+  --shock-joint: #ff9986;
+  --shock-sparse: repeating-linear-gradient(135deg, #47505e, #47505e 2px, #303743 2px, #303743 5px);
+}
+.shock-summary {
+  display: grid;
+  grid-template-columns: 1.3fr repeat(3, 1fr);
+  margin: 16px 0 22px;
+  padding: 16px 0;
+  border-radius: 8px;
+  background: var(--fh-soft);
+}
+.shock-summary > div { display: grid; gap: 4px; padding: 0 clamp(10px, 2cqi, 24px) }
+.shock-summary > div + div { border-left: 1px solid var(--fh-border) }
+.shock-summary span, .shock-summary time { font-size: 12px; color: var(--muted) }
+.shock-summary b { font-size: clamp(16px, 2cqi, 22px); align-self: center; line-height: 1.35; font-weight: 600 }
+.shock-summary > div:first-child b { color: var(--fh-accent); font-size: 16px }
+.shock-summary > div:first-child b[data-systemic=true], .shock-hot { color: var(--shock-joint) }
+.shock-chart { display: grid; grid-template-columns: 42px minmax(0, 1fr); margin: 20px 0 4px; font-size: 11px; color: var(--muted) }
+.shock-scroll { overflow-x: auto; padding-top: 2px; scrollbar-width: thin }
+.shock-axis { position: relative; margin: 2px 8px 0 0; height: 136px }
+.shock-axis span { position: absolute; right: 0; transform: translateY(50%) }
+.shock-axis span:first-child { bottom: 100% }
+.shock-axis span:last-child { bottom: 0 }
+.shock-bars { display: flex; position: relative; height: 136px; border-block: 1px solid var(--fh-border); box-sizing: border-box }
+.shock-line { position: absolute; left: 0; right: 0; border-top: 1px dashed #ae8443; pointer-events: none; z-index: 1 }
+.fh .shock-bars button {
+  flex: 1; display: flex; justify-content: center; align-items: flex-end;
+  padding: 0; border: 0; min-width: 0; height: 100%; border-radius: 0;
+}
+.fh .shock-bars button:hover { background: var(--fh-soft) }
+.fh .shock-bars button[aria-pressed=true], .fh .shock-bars button:focus-visible {
+  outline: 2px solid var(--fh-accent); outline-offset: -2px;
+}
+.shock-bars i { width: 74%; min-height: 2px; border-radius: 2px 2px 0 0; background: var(--shock-normal) }
+.shock-bars button[data-status=shock] i, .shock-caption i:nth-child(2) { background: var(--shock-joint) }
+.fh .shock-bars button[data-status=sparse] { background: var(--shock-sparse); border-inline: 1px solid var(--panel, white) }
+.shock-ticks { display: flex; justify-content: space-between; padding-block: 6px }
+.shock-caption { font-size: 12px; color: var(--muted); margin: 4px 0 18px }
+.shock-caption > div { display: flex; align-items: center; flex-wrap: wrap; gap: 5px }
+.shock-caption i { display: inline-block; width: 10px; height: 10px; background: var(--shock-normal); border-radius: 2px }
+.shock-caption i + i { margin-left: 10px }
+.shock-caption i:nth-child(3) { background: var(--shock-sparse); border: 1px solid var(--fh-border) }
+.shock-caption i:nth-child(4) { background: var(--panel, white); border: 1px solid var(--fh-border) }
+.shock-breakdown { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: clamp(18px, 4cqi, 56px); padding: 18px 0 8px; border-top: 1px solid var(--fh-border) }
+.shock-breakdown .fh-line { min-height: 34px; margin-bottom: 6px }
+.fh .shock-groups button, .fh .shock-row {
+  display: grid; align-items: center; width: 100%; padding: 8px; gap: 8px; text-align: right;
+  border: 0; border-radius: 4px; font-size: 13px; line-height: 1.45;
+}
+.fh .shock-groups button { grid-template-columns: 4.5em minmax(30px,1fr) 3.6em 2.2em; min-height: 40px }
+.shock-groups button span:first-child, .shock-row span:first-child { text-align: left }
+.shock-track { border-radius: 3px; height: 7px; overflow: hidden; background: var(--fh-border) }
+.shock-track i { display: block; height: 100%; background: var(--shock-normal); border-radius: inherit }
+.shock-track i[data-hot=true] { background: var(--shock-joint) }
+.shock-table { max-height: 292px; overflow-y: auto; scrollbar-width: thin }
+.fh .shock-row { grid-template-columns: minmax(0, 1.7fr) 1fr 1fr .8fr; box-sizing: border-box }
+.fh .shock-row:first-child { position: sticky; top: 0; background: var(--panel, white); color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--fh-border) }
+.shock-row small { display: block; margin: 0; font-size: 11px; line-height: 1.4; overflow-wrap: anywhere }
+.shock-row b { color: var(--fh-accent) }
+.shock-method { margin-top: 14px; border-top: 1px solid var(--fh-border); padding-top: 12px; font-size: 13px; color: var(--muted); line-height: 1.8 }
+.shock-method summary { color: var(--fh-accent); cursor: pointer }
+.shock-method p { margin: 6px 0 }
+@container (max-width: 790px) {
+  .shock-breakdown { grid-template-columns: minmax(0, 1fr) }
+  .shock-summary { grid-template-columns: 1fr 1fr; row-gap: 14px }
+  .shock-summary > div:nth-child(3) { border-left: 0 }
+}
+@container (max-width: 480px) {
+  .fh .shock-row { gap: 3px; padding: 8px 2px; font-size: 12px; grid-template-columns: minmax(0, 1fr) 5em 4.5em 3.8em }
+  .fh .shock-groups button { padding-inline: 3px; gap: 4px }
+  .shock-caption { gap: 10px }
+  .shock-summary > div:first-child b { font-size: 14px; text-wrap: balance }
+}
+@container (max-width: 300px) {
+  .shock-summary { grid-template-columns: 1fr 1fr; padding: 12px 0 }
+  .shock-summary > div:nth-child(-n+2) { grid-column: span 2; display: flex; justify-content: space-between; align-items: center; border: none }
+  .shock-summary > div { padding: 0 7px }
+  .shock-summary > div:nth-child(2) span { max-width: 8em }
+  .fh .shock-row { grid-template-columns: 1.25fr 1fr .75fr; text-align: right }
+  .shock-row > span:first-child { grid-column: span 3; display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px }
+  .shock-row:first-child > span:first-child { display: none }
+  .shock-row > span:nth-child(2) { text-align: left }
+  .shock-row small { display: inline }
+  .shock-table { max-height: 340px }
+}

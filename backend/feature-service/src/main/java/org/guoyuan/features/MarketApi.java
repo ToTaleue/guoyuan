@@ -42,6 +42,10 @@ class MarketApi {
         return db.states(batch, from, to);
     }
 
+    ShockBreadth.Report shocks(MarketDirectory.Snapshot market, LocalDate from, LocalDate to) {
+        return ShockBreadth.summarize(market, db.shockRows(market.batchId(), from, to), from);
+    }
+
     @GetMapping("/importance")
     List<JsonNode> importance(@RequestParam String batch,
                               @RequestParam(defaultValue = "2299-12-31") LocalDate asOf) {

@@ -20,16 +20,23 @@ function shiftDate(day: string, days: number) {
   return utc.toISOString().slice(0, 10)
 }
 
-function DayDetail({ point, batchId, read }: { point: StatePoint; batchId: string; read: Reader }) {
+export function DayDetail({ point, batchId, read, label = '热力图交易日详情' }: {
+  point: Omit<StatePoint, 'stateName'> & { modelVersion?: string }; batchId: string; read: Reader; label?: string
+}) {
   const query = new URLSearchParams({ batchId, assetId: point.assetId, measure: point.measure, tradeDate: point.tradeDate })
   const { data, error, reload } = useQuery<FeatureRow[]>(read, 'history?' + query)
   const row = data?.[0]
   if (error) return <p className="fh-placeholder" role="alert">交易日详情读取失败 <button onClick={reload}>重试</button></p>
   if (!data) return <p className="fh-placeholder" role="status">正在载入交易日详情…</p>
   if (!row) return <p className="fh-placeholder">所选日期无交易观测。</p>
+  if (data.length !== 1 || row.batchId !== batchId || row.tradeDate !== point.tradeDate
+    || row.assetId !== point.assetId || row.measure !== point.measure
+    || (point.modelVersion && point.modelVersion !== row.modelVersion)) {
+    return <p className="fh-placeholder" role="alert">交易日详情与所选观测不符，请刷新后重试。</p>
+  }
   const bond = row.measure === 'yield'
   const change = (value: number | null) => bond ? fmt(value, 2, ' bp') : pct(value)
-  return <section className="fh-day" aria-label="热力图交易日详情">
+  return <section className="fh-day" aria-label={label}>
     <h3>{row.displayName} <time dateTime={row.tradeDate}>{row.tradeDate}</time></h3>
     <div className="fh-values fh-reading">
       <div><small>{bond ? '收益率' : '收盘价'}</small><b>{fmt(Number(row.value), bond ? 4 : 2, bond ? '%' : '')}</b></div>

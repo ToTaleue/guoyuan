@@ -69,10 +69,14 @@ class Warehouse {
             throw new IllegalArgumentException("Invalid history range");
     }
 
-    List<JsonNode> states(String batch, LocalDate from, LocalDate to) {
+    private static void dateRange(String batch, LocalDate from, LocalDate to) {
         if (!batch.matches("[0-9a-f]{64}") || from.getYear() < 1900 || to.getYear() > 2299
                 || from.isAfter(to) || from.plusDays(59).isBefore(to))
-            throw new IllegalArgumentException("Invalid state range");
+            throw new IllegalArgumentException("Invalid market range");
+    }
+
+    List<JsonNode> states(String batch, LocalDate from, LocalDate to) {
+        dateRange(batch, from, to);
         return query("""
             SELECT batch_id, wind_code, measure, trade_date, state_name
             FROM guoyuan.daily FINAL
@@ -80,6 +84,29 @@ class Warehouse {
               AND trade_date BETWEEN {from:Date32} AND {to:Date32}
             ORDER BY wind_code, measure, trade_date
             """, Map.of("batch", batch, "from", from.toString(), "to", to.toString()));
+    }
+
+    List<JsonNode> shockRows(String batch, LocalDate from, LocalDate to) {
+        dateRange(batch, from, to);
+        // Retain five prior sufficiently covered dates even across holidays. Never fill gaps.
+        return query("""
+            SELECT wind_code, measure, trade_date, movement, volatility_95, model_version
+            FROM (
+                SELECT wind_code, measure, trade_date, volatility_95, model_version,
+                       if(measure = 'yield', yield_change_1d_bp, return_1d) AS movement,
+                       count() OVER (PARTITION BY trade_date) AS coverage
+                FROM guoyuan.daily FINAL
+                WHERE batch_id = {batch:String} AND NOT simulated AND trade_date <= {to:Date32}
+                  AND window_status = 'ok' AND trade_date > model_train_end AND model_version IS NOT NULL
+                  AND isFinite(movement) AND isFinite(volatility_95) AND volatility_95 > 0
+            )
+            WHERE trade_date >= {from:Date32} OR coverage >= {minimum:UInt32}
+            QUALIFY trade_date >= {from:Date32} OR dense_rank() OVER
+                (PARTITION BY trade_date < {from:Date32} ORDER BY trade_date DESC) <= {lookback:UInt32}
+            ORDER BY trade_date, wind_code
+            """, Map.of("batch", batch, "from", from.toString(), "to", to.toString(),
+                    "minimum", Integer.toString(ShockBreadth.MIN_ASSETS),
+                    "lookback", Integer.toString(ShockBreadth.LOOKBACK)));
     }
 
     // Normalize each prediction first. Sum missing dimensions as zero, then weight each asset equally.

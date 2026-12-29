@@ -84,6 +84,38 @@ paths:
         '401': {$ref: '#/components/responses/Unauthorized'}
         '409': {$ref: '#/components/responses/NewBatch'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /shocks:
+    get:
+      operationId: getCrossMarketShocks
+      summary: 复核同一业务日的跨市场冲击
+      description: |
+        包含起止日期，最多 60 个自然日。只读当前就绪批次，使用训练结束后质量合格且有冻结阈值的观测。
+        绝对单期变动达到训练期 20 日波动率第 95 分位即计入 hits。按原行情业务日期统计，
+        不代表跨市场同时可得。无合格观测的日期或类别不返回。不写预警台账。
+      parameters:
+        - {$ref: '#/components/parameters/Batch'}
+        - {name: from, in: query, required: true, schema: {type: string, format: date}}
+        - {name: to, in: query, required: true, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: 业务日升序。仅统计请求区间，首日判断会向前读取最多五个覆盖充分的日期。
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [batchId, version, notificationsEnabled, days]
+                properties:
+                  batchId: {$ref: '#/components/schemas/BatchId'}
+                  version: {const: cross-shock-v1}
+                  notificationsEnabled: {const: false}
+                  days:
+                    type: array
+                    maxItems: 60
+                    items: {$ref: '#/components/schemas/ShockDay'}
+        '400': {$ref: '#/components/responses/Invalid'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/NewBatch'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /importance:
     get:
       operationId: getGlobalFeatureImportance
@@ -285,6 +317,41 @@ components:
     NewBatch: {description: 行情批次已变化，请刷新快照}
     Unavailable: {description: 依赖服务不可用、映射不一致或就绪批次尚无特征快照}
   schemas:
+    ShockDay:
+      type: object
+      required: [tradeDate, active, shocks, systemic, burst, groups]
+      properties:
+        tradeDate: {type: string, format: date}
+        active: {type: integer, minimum: 1}
+        shocks: {type: integer, minimum: 0}
+        systemic:
+          type: [boolean, 'null']
+          description: 有效资产少于 20 个为 null。否则要求全体至少 25% 越线且至少三类集中波动。
+        burst:
+          type: [boolean, 'null']
+          description: 系统性冲击且此前五个覆盖充分的日期均未触发。覆盖不足或无法判断首次发生时为 null。
+        groups:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            required: [assetClass, active, concentrated, hits]
+            properties:
+              assetClass: {type: string, minLength: 1}
+              active: {type: integer, minimum: 1}
+              concentrated: {type: boolean, description: 类内至少两个资产越线且占比至少 25%}
+              hits:
+                type: array
+                items:
+                  type: object
+                  required: [assetId, windCode, measure, change, threshold, modelVersion]
+                  properties:
+                    assetId: {$ref: '#/components/schemas/AssetId'}
+                    windCode: {$ref: '#/components/schemas/WindCode'}
+                    measure: {$ref: '#/components/schemas/Measure'}
+                    change: {type: number, description: 价格为带符号收益率小数，收益率指标为带符号基点变动}
+                    threshold: {type: number, exclusiveMinimum: 0, description: 与 change 同单位}
+                    modelVersion: {type: string, pattern: '^[0-9a-f]{64}$'}
     BatchId:
       type: string
       pattern: '^[0-9a-f]{64}$'
@@ -392,6 +459,9 @@ components:
             bollingerUpper20: {$ref: '#/components/schemas/Scalar'}
             downsideVolatility20: {$ref: '#/components/schemas/Scalar'}
             volatilityPercentile252: {$ref: '#/components/schemas/Scalar'}
+            volatility95:
+              type: [number, 'null']
+              description: 训练期 20 期波动率的第 95 分位，用于冲击观察。价格用收益率小数，收益率指标用基点。
             anomalyZ20: {$ref: '#/components/schemas/Scalar'}
     Group:
       type: object
