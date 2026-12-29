@@ -44,6 +44,19 @@ class ProjectionTest {
     }
 
     @Test
+    void sameActivePartsSkipTheFullReadAndAChangedPartRefreshesIt() {
+        var first = json.readTree("[[\"daily\",\"2025_1_1_0\"]]");
+        var next = json.readTree("[[\"daily\",\"2025_1_2_1\"]]");
+        when(db.replaySnapshotParts()).thenReturn(first, first, next);
+        p.project();
+        p.project();
+        verify(db).latest();
+        p.project();
+        verify(db, times(2)).latest();
+        verify(updates).publish(anyString(), anyList());
+    }
+
+    @Test
     void redisOutageDoesNotBlockHistoryFallback() {
         when(redis.opsForValue()).thenThrow(new IllegalStateException());
         var snap = p.latest();

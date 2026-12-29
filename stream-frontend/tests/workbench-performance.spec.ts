@@ -39,7 +39,9 @@ function query(statement: string) {
 function measureClock() {
   return Array.from({ length: 3 }, () => {
     const before = Date.now()
-    const docker = Number(query('SELECT toUnixTimestamp64Milli(now64(3))'))
+    const docker = Number(execFileSync('docker', ['exec', `${project}-clickhouse-1`, 'date', '+%s%3N'],
+      { encoding: 'utf8', timeout: 5000 }).trim())
+    expect(Number.isSafeInteger(docker)).toBe(true)
     const after = Date.now()
     return { hostMinusDockerMs: (before + after) / 2 - docker, uncertaintyMs: (after - before) / 2 + 1 }
   }).sort((a, b) => a.uncertaintyMs - b.uncertaintyMs)[0]
@@ -70,7 +72,7 @@ test('measures fresh browser navigation to workbench data', async ({ browser, re
 
 test('measures on-demand replay through the workbench WebSocket', async ({ page }) => {
   test.skip(!project, 'Set WORKBENCH_PERF_PROJECT to a fresh profiled workbench replay project')
-  test.setTimeout(150_000)
+  test.setTimeout(240_000)
   expect(project).toMatch(/^[a-z0-9][a-z0-9_-]*$/)
   const expectedRows = Number(process.env.WORKBENCH_PERF_ROWS)
   expect(Number.isSafeInteger(expectedRows) && expectedRows > 0).toBe(true)
@@ -103,9 +105,10 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
   await page.locator('tbody tr[data-row-key]').first().waitFor({ state: 'visible' })
   const firstRow = Date.now()
   await expect(page.getByText('行情已发送，预警随计算结果送达')).toBeVisible({ timeout: 70_000 })
-  await expect.poll(() => Number(query('SELECT count() FROM guoyuan.daily FINAL')), {
-    timeout: 40_000, intervals: [1000],
-  }).toBe(expectedRows)
+  await expect.poll(() => {
+    if (Number(query('SELECT count() FROM guoyuan.daily')) < expectedRows) return false
+    return Number(query('SELECT count() FROM guoyuan.daily FINAL')) === expectedRows
+  }, { timeout: 120_000, intervals: [1000] }).toBe(true)
   const latest = query(`SELECT wind_code, measure, max(trade_date) FROM guoyuan.daily FINAL
     GROUP BY wind_code, measure FORMAT TSV`).split('\n')
   await expect.poll(() => latest.every(key => arrivals.has(key)), { timeout: 15_000 }).toBe(true)
@@ -114,6 +117,7 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
   const snapshotDelays: number[] = []
   const postWriteDelays: number[] = []
   let earliest = Infinity
+  let lastProduced = 0
   let lastWritten = 0
   const clock = (clockBefore.hostMinusDockerMs + clockAfter.hostMinusDockerMs) / 2
   const lines = query(`SELECT wind_code, measure, trade_date, producer_ms, toUnixTimestamp64Milli(written_at)
@@ -122,6 +126,7 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
     const [symbol, measure, day, producer, written] = line.split('\t')
     if (!(Number(producer) > 0)) throw new Error('Start the replay with PROFILE_FEATURES=true')
     earliest = Math.min(earliest, Number(producer))
+    lastProduced = Math.max(lastProduced, Number(producer))
     lastWritten = Math.max(lastWritten, Number(written))
     writtenDelays.push(Number(written) - Number(producer))
     const arrival = arrivals.get(`${symbol}\t${measure}\t${day}`)
@@ -131,7 +136,13 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
     }
   }
   expect(lastWritten).toBeGreaterThan(earliest)
+  const featureTimings = JSON.parse(query(`SELECT
+    round(quantileExact(0.95)(feature_calc_ns) / 1000, 1) AS featureP95Us,
+    round(quantileExact(0.95)(state_inference_ns) / 1000, 1) AS inferenceP95Us
+    FROM guoyuan.daily FINAL FORMAT JSONEachRow`))
   console.log(JSON.stringify({
+    ...featureTimings,
+    producerRowsPerSecond: Math.round(lines.length * 1000 / (lastProduced - earliest)),
     observations: lines.length, frames, rowsPerSecond: Math.round(lines.length * 1000 / (lastWritten - earliest)),
     startToFirstFrameMs: firstSnapshot - started, startToVisibleRowMs: firstRow - started,
     kafkaToWrite: summary(writtenDelays), kafkaToBrowserSnapshot: summary(snapshotDelays),

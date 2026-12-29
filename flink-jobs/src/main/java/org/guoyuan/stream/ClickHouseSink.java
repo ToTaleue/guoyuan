@@ -32,13 +32,16 @@ final class ClickHouseSink implements Sink<String> {
         String result = System.getenv("WAREHOUSE_RESULT_FILE");
         URI uri = URI.create("http://clickhouse:8123/?wait_end_of_query=1");
         if (result == null) {
-            var writer = new Writer(uri, secret, table);
             if ("daily".equals(table)) {
+                int batchRows = Integer.parseInt(System.getenv().getOrDefault("REPLAY_DAILY_BATCH_ROWS", "2048"));
+                // The writer already batches rows and waits for acknowledgements at checkpoints.
+                var writer = new Writer(URI.create(uri + "&async_insert=0"), secret, table, null, batchRows);
                 long interval = Long.parseLong(System.getenv().getOrDefault("REPLAY_DAILY_FLUSH_MS", "0"));
                 Observation.require(interval >= 0, "Invalid replay flush interval");
                 if (interval > 0) writer.scheduleFlush(context.getProcessingTimeService(), interval);
+                return writer;
             }
-            return writer;
+            return new Writer(uri, secret, table);
         }
         String batch = Files.readString(Path.of(result)).strip();
         Observation.require(batch.matches("[0-9a-f]{64}"), "Invalid result batch");
@@ -50,6 +53,7 @@ final class ClickHouseSink implements Sink<String> {
         private final HttpRequest.Builder request;
         private final String prefix;
         private final String resultBatch;
+        private final int batchRows;
         private final StringBuilder body = new StringBuilder();
         private int size;
         // One submitted batch and one filling batch. The task thread owns all state.
@@ -62,6 +66,12 @@ final class ClickHouseSink implements Sink<String> {
         }
 
         Writer(URI uri, String password, String table, String batch) {
+            this(uri, password, table, batch, 2048);
+        }
+
+        Writer(URI uri, String password, String table, String batch, int batchRows) {
+            Observation.require(batchRows > 0 && batchRows <= 16384, "Invalid daily batch size");
+            this.batchRows = batchRows;
             request = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(30))
                     .header("X-ClickHouse-User", "stream_writer")
                     .header("X-ClickHouse-Key", password);
@@ -86,7 +96,7 @@ final class ClickHouseSink implements Sink<String> {
         @Override
         public void write(String row, Context ctx) throws IOException, InterruptedException {
             body.append('{').append(resultBatch).append(row, 1, row.length()).append('\n');
-            if (++size >= 2048) {
+            if (++size >= batchRows) {
                 acknowledge();
                 submit();
             }

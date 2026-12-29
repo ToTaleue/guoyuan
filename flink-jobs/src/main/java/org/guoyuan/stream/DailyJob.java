@@ -59,6 +59,10 @@ public final class DailyJob {
     public static void main(String[] args) throws Exception {
         var env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(1);
+        String bufferTimeout = System.getenv("REPLAY_BUFFER_TIMEOUT_MS");
+        if (bufferTimeout != null) {
+            env.setBufferTimeout(Long.parseLong(bufferTimeout));
+        }
         env.enableCheckpointing(5000);
         String brokers = System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092");
         var source = KafkaSource.<Observation>builder()

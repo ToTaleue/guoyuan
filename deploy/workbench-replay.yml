@@ -1,12 +1,21 @@
 services:
+  jobmanager:
+    environment:
+      REPLAY_BUFFER_TIMEOUT_MS: ${REPLAY_BUFFER_TIMEOUT_MS:-10}
   taskmanager:
     environment:
-      REPLAY_DAILY_FLUSH_MS: ${REPLAY_DAILY_FLUSH_MS:-250}
+      REPLAY_DAILY_BATCH_ROWS: ${REPLAY_DAILY_BATCH_ROWS:-4096}
+      REPLAY_DAILY_FLUSH_MS: ${REPLAY_DAILY_FLUSH_MS:-30}
   replay:
     command: ["replay", "serve"]
     environment:
       DAY_PAUSE_MS: ${DAY_PAUSE_MS:-250}
       JAVA_TOOL_OPTIONS: -Xmx256m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/status >/dev/null"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
     networks:
       default:
       workbench:
@@ -14,7 +23,7 @@ services:
   dashboard:
     ports: !reset []
     environment:
-      GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS: ${GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS:-250}
+      GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS: ${GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS:-40}
       GUOYUAN_REPLAY_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-18000}}
     networks: !override
       default:

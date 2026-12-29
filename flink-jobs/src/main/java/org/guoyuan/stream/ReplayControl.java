@@ -12,10 +12,21 @@ final class ReplayControl {
     private enum Phase { READY, RUNNING, SENT, FAILED }
 
     private final AtomicReference<Phase> phase = new AtomicReference<>(Phase.READY);
-    private final String mode = System.getenv().getOrDefault("REPLAY_MODE", "demo");
+    private final Replay.Options options;
+    private ReplayFile prepared;
 
-    static void serve() throws IOException {
-        var control = new ReplayControl();
+    private ReplayControl(Replay.Options options) {
+        this.options = options;
+        try {
+            prepared = options.prepare();
+        } catch (Exception failure) {
+            failure.printStackTrace(System.err);
+            phase.set(Phase.FAILED);
+        }
+    }
+
+    static void serve(Replay.Options options) throws IOException {
+        var control = new ReplayControl(options);
         var server = HttpServer.create(new InetSocketAddress(8080), 0);
         server.createContext("/status", exchange -> control.handle(exchange, "/status", "GET"));
         server.createContext("/start", exchange -> control.handle(exchange, "/start", "POST"));
@@ -39,7 +50,7 @@ final class ReplayControl {
                     new Thread(this::run, "replay-producer").start();
                 }
             }
-            byte[] body = Observation.JSON.writeValueAsBytes(Map.of("mode", mode, "phase", phase.get()));
+            byte[] body = Observation.JSON.writeValueAsBytes(Map.of("mode", options.mode(), "phase", phase.get()));
             exchange.getResponseHeaders().set("Content-Type", "application/json");
             exchange.getResponseHeaders().set("Cache-Control", "no-store");
             exchange.sendResponseHeaders(200, body.length);
@@ -49,8 +60,18 @@ final class ReplayControl {
 
     private void run() {
         try {
-            Replay.run();
+            if (prepared == null) prepared = options.prepare();
+            Replay.run(options, prepared);
             phase.set(Phase.SENT);
+            if (prepared != null) {
+                try {
+                    prepared.close();
+                } catch (IOException failure) {
+                    failure.printStackTrace(System.err);
+                } finally {
+                    prepared = null;
+                }
+            }
         } catch (Exception exception) {
             exception.printStackTrace(System.err);
             phase.set(Phase.FAILED);

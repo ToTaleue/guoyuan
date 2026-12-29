@@ -219,19 +219,39 @@ class DailyJobTest {
     }
 
     @Test
-    void replayResumesAfterSealButRetriesPartialDay(@TempDir Path folder) throws Exception {
+    void replayResumesAfterSealButRetriesPartialDay() throws Exception {
         var partial = prices().get(0);
         assertEquals(LocalDate.MIN, Replay.boundary(null));
         assertEquals(LocalDate.parse("2026-01-01"), Replay.boundary(partial));
         var sealed = new Observation();
         sealed.seal = "2026-01-01";
         assertEquals(LocalDate.parse("2026-01-02"), Replay.boundary(sealed));
+    }
+
+    @Test
+    void preparedReplayPreservesVerifiedBytesAndSkipsOnlyClosedDays(@TempDir Path folder) throws Exception {
         var content = folder.resolve("observations.ndjson");
-        Files.writeString(content, "market");
-        Files.writeString(folder.resolve("input.json"), "{\"sha256\":\"" + Replay.hash("market") + "\"}");
-        assertEquals(Replay.hash("market"), Replay.fingerprint(content));
-        Files.writeString(content, "altered");
-        assertThrows(IllegalArgumentException.class, () -> Replay.fingerprint(content));
+        var first = prices().get(0);
+        var second = prices().get(1);
+        first.simulated = false;
+        second.simulated = false;
+        String feed = Observation.JSON.writeValueAsString(first) + "\n"
+                + Observation.JSON.writeValueAsString(second) + "\n";
+        Files.writeString(content, feed);
+        Files.writeString(folder.resolve("input.json"), "{\"sha256\":\"" + Replay.hash(feed) + "\"}");
+        try (var prepared = ReplayFile.prepare(content, first.day(), second.day())) {
+            assertEquals(Replay.hash(feed), prepared.snapshot);
+            Files.writeString(content, feed.stripTrailing() + " \n");
+            var sent = new java.util.ArrayList<String>();
+            prepared.publish(second.day(), (day, key, bytes) -> {
+                assertEquals(second.day(), day);
+                assertEquals(second.key(), key);
+                sent.add(new String(bytes, StandardCharsets.UTF_8));
+            });
+            assertEquals(List.of(Observation.JSON.writeValueAsString(second)), sent);
+        }
+        Files.writeString(content, feed.stripTrailing() + " \n");
+        assertThrows(IllegalArgumentException.class, () -> ReplayFile.prepare(content, first.day(), second.day()));
     }
 
     @Test

@@ -24,6 +24,8 @@ class Projection {
     private final ObjectMapper json;
     private final Updates updates;
     private String published;
+    private JsonNode snapshotParts;
+    private Instant lastFullRefresh = Instant.MIN;
     volatile Instant lastRefresh;
     volatile boolean warehouseUp, redisUp;
 
@@ -49,7 +51,7 @@ class Projection {
         List<JsonNode> rows = db.latest();
         var payload = json.writeValueAsString(rows);
         warehouseUp = true;
-        lastRefresh = Instant.now();
+        lastFullRefresh = lastRefresh = Instant.now();
         try {
             cache.opsForValue().set(KEY, payload, TTL);
             redisUp = true;
@@ -65,9 +67,18 @@ class Projection {
     }
 
     @Scheduled(fixedDelayString = "${guoyuan.replay.snapshot-delay-ms:2000}")
-    void project() {
+    synchronized void project() {
         try {
-            refresh();
+            // Read the marker before the rows so inserts during a refresh trigger the next refresh.
+            JsonNode parts = db.replaySnapshotParts();
+            Instant now = Instant.now();
+            if (parts == null || !parts.equals(snapshotParts) || !now.isBefore(lastFullRefresh.plus(TTL.dividedBy(3)))) {
+                refresh();
+                snapshotParts = parts;
+            } else {
+                warehouseUp = true;
+                lastRefresh = now;
+            }
         } catch (RuntimeException failure) {
             if (warehouseUp) log.warn("Cannot update snapshot: {}", failure.getClass().getSimpleName());
             warehouseUp = false;
