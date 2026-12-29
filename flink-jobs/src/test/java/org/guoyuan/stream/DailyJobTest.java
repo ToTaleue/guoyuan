@@ -40,6 +40,29 @@ class DailyJobTest {
     }
 
     @Test
+    void workbenchQuoteKeepsBusinessRevisionAndOnlyNarrowFields() {
+        var row = new java.util.HashMap<String, Object>();
+        row.put("batch_id", "batch");
+        row.put("revision", Long.MAX_VALUE);
+        row.put("return_1d", 0.01);
+        row.put("state_name", "趋势");
+        row.put("producer_ms", 123L);
+        row.put("kafka_offset", 8);
+        row.put("feature_contributions", java.util.List.of(0.7));
+        var quote = Rolling.quote(row);
+        assertEquals("batch", quote.get("batch_id"));
+        assertEquals(Long.toString(Long.MAX_VALUE), quote.get("revision"));
+        assertEquals(0.01, quote.get("return_1d"));
+        assertEquals("趋势", quote.get("state_name"));
+        assertNull(quote.get("volatility_20"));
+        assertEquals(123L, quote.get("producer_ms"));
+        assertFalse(quote.containsKey("feature_contributions"));
+        assertFalse(quote.containsKey("kafka_offset"));
+        row.remove("producer_ms");
+        assertFalse(Rolling.quote(row).containsKey("producer_ms"));
+    }
+
+    @Test
     void turnoverSurvivesQuoteCorrectionAndRejectsConflicts() throws Exception {
         var first = prices().get(0);
         first.simulated = false;

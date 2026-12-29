@@ -64,17 +64,31 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     }
 
     void publish(String latest, List<JsonNode> rows) {
-        broadcast(marketListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + latest + "}"));
+        publishMarket(latest);
         if (replayListeners.isEmpty()) return;
-        // Send only the quote columns used by the workbench. The full snapshot can exceed the gateway frame limit.
-        var quotes = json.createArrayNode();
-        for (var row : rows) quotes.add(quote(row));
-        broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + quotes + "}"));
+        publishReplay(rows.stream().map(this::quote).toList());
+    }
+
+    boolean hasMarketListeners() { return !marketListeners.isEmpty(); }
+
+    void publishMarket(String latest) {
+        if (hasMarketListeners()) {
+            broadcast(marketListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + latest + "}"));
+        }
+    }
+
+    void publishReplay(List<? extends JsonNode> quotes) {
+        if (replayListeners.isEmpty()) return;
+        broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":"
+                + json.writeValueAsString(quotes) + "}"));
     }
 
     ObjectNode quote(JsonNode row) {
         var quote = json.createObjectNode();
         for (var field : QUOTE_FIELDS) quote.set(field, row.path(field));
+        if (!quote.path("revision").isNull() && !quote.path("revision").isMissingNode()) {
+            quote.put("revision", quote.required("revision").asString());
+        }
         return quote;
     }
 

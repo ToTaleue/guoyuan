@@ -55,7 +55,11 @@ WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file \
 
 真实回放服务在就绪前校验完整行情和指标文件的 SHA-256、日期顺序和数据血缘，并保存所选日期范围内的已校验记录。首行计时从浏览器点击开始。更新输入文件或日期范围后重新创建回放服务。Kafka 尾部仍按原快照指纹校验，恢复时重发未封口的业务日。
 
-工作台默认将 Flink 网络缓冲刷新间隔设为 10 ms，每 30 ms 尝试写入日线短批，满批阈值为 4,096 行。ClickHouse 确认写入后才允许检查点通过。快照每隔 40 ms 检查日线和迟到表的活跃分片，变化时查询最新行情，每 5 秒至少完整复核一次。新建的回放卷按年分区。既有回放卷可继续使用原月分区，缺少分片视图时沿用完整快照查询。使用新 Compose 项目可复现下面的年度分区结果。
+工作台默认将 Flink 网络缓冲刷新间隔设为 10 ms，每 30 ms 尝试写入日线短批，满批阈值为 4,096 行。ClickHouse 确认写入后才允许检查点通过。新建日线卷按年分区，既有月分区卷可继续使用。
+
+`deploy/workbench-replay.yml` 默认启用 `REPLAY_LIVE_QUOTES_ENABLED`。Flink 将最新行情、特征和状态写入 `guoyuan.replay.quotes.v1`，工作台用 `/ws/replay` 和 `/api/replay/latest` 同步内存中的最新业务版本。`/ws/market`、`/api/stream/latest`、`/api/stream/history` 和官方 Redis 快照读取已写入 ClickHouse 的数据。启用时，官方推送和查询无人使用的分片检查放慢到两秒。设为 `REPLAY_LIVE_QUOTES_ENABLED=false` 并重新创建回放工程的 JobManager、TaskManager 和 Dashboard，即可让工作台沿用 ClickHouse 投影。工作台、网关、回放服务一次使用同一版本。将开关设为 `false` 与 `true`，分别以空卷做对照。
+
+用 `uv run --no-project --python 3.13 python test/recover_stream.py --enable-live-quotes-on-restore` 验证从关闭热路径时的 Savepoint 恢复后，可启用 Kafka 工作台路径并继续写入和回放。
 
 先启动工作台并生成真实回放输入。用新项目名启动待开始的回放，每次测试只连接一个回放工程。以下示例以 250 ms 间隔回放 1,219 条日行情。
 
@@ -74,9 +78,9 @@ WORKBENCH_PERF_URL=http://127.0.0.1:18000 WORKBENCH_PERF_PROJECT=guoyuan-replay-
 
 全量突发测试使用新项目名，省略 `FROM_DAY` 和 `UNTIL_DAY`，设置 `DAY_PAUSE_MS=0 REPLAY_DAILY_FLUSH_MS=0 REPLAY_BUFFER_TIMEOUT_MS=100 GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS=250`，并将 `WORKBENCH_PERF_ROWS` 改为 `314269`。
 
-脚本用 Chromium 测量主页、行情和回放页的内容可见时间，每页使用五个新浏览器上下文。回放测试从网页发起，核对最终日线行数及所有标的的末条日线，并统计 Kafka 到写入、写入到浏览器快照和点击到首行可见的耗时。快照只含各标的最新日线，浏览器延迟按收到的日线抽样。报告记录宿主机和容器的时差估计及测量误差。
+脚本用 Chromium 测量主页、行情和回放页的内容可见时间，每页使用五个新浏览器上下文。回放测试从网页发起，核对最终日线行数及所有标的的末条日线，记录 Kafka 到写入和到浏览器快照的耗时、快照相对写入的时间差，以及点击到首行可见的分段耗时。快照先到时，相对写入的时间差为负。快照只含各标的最新日线，报告以业务键和修订号匹配实际收到的日线，并给出样本覆盖率。所有 Docker 查询均异步运行，报告保留宿主与容器的时差估计和误差。
 
-本机 Docker（10 个 vCPU、约 8 GiB）和 Chromium 各从空项目复测一次。日线吞吐从首条发送算到最后一批写入，包含实际发送节奏、排队和最终落库。生产者速率按日线记录的首末发送时间计算。跨主机和容器的快照延迟估计误差约为 40–90 ms。
+下表为上一轮 ClickHouse 路径的历史对照。本轮 Kafka 热路径与关闭开关的同机结果见 [Kafka 热路径复测](../docs/15-工作台回放性能实验记录.md#kafka-热路径复测)。日线吞吐从首条发送算到最后一批写入，包含实际发送节奏、排队和最终落库。生产者速率按日线记录的首末发送时间计算。跨主机和容器的快照延迟估计误差约为 40–90 ms。
 
 | 回放负载 | 版本 | 日线吞吐（条/秒） | 点击到首行可见 | Kafka 到写入 p95 | 写入到浏览器 p95 | 快照样本 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |

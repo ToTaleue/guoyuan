@@ -1,4 +1,5 @@
-import { execFileSync } from 'node:child_process'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
 import { resolve } from 'node:path'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 
@@ -30,21 +31,34 @@ function summary(values: number[]) {
   return { samples: values.length, p50_ms: percentile(0.50), p95_ms: percentile(0.95), p99_ms: percentile(0.99) }
 }
 
-function query(statement: string) {
-  return execFileSync('docker', ['compose', '-p', project!, '-f', 'docker-compose.stream.yml', '-f',
-    'deploy/workbench-replay.yml', 'exec', '-T', 'clickhouse', 'clickhouse-client', '--query', statement],
-  { cwd: root, encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 }).trim()
+const docker = promisify(execFile)
+
+async function query(statement: string) {
+  const { stdout } = await docker('docker', ['exec', `${project}-clickhouse-1`, 'clickhouse-client', '--query', statement],
+    { cwd: root, encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 })
+  return stdout.trim()
 }
 
-function measureClock() {
-  return Array.from({ length: 3 }, () => {
+async function measureClock() {
+  const samples = []
+  for (let sample = 0; sample < 3; sample++) {
     const before = Date.now()
-    const docker = Number(execFileSync('docker', ['exec', `${project}-clickhouse-1`, 'date', '+%s%3N'],
-      { encoding: 'utf8', timeout: 5000 }).trim())
-    expect(Number.isSafeInteger(docker)).toBe(true)
+    const { stdout } = await docker('docker', ['exec', `${project}-clickhouse-1`, 'date', '+%s%3N'],
+      { encoding: 'utf8', timeout: 5000 })
     const after = Date.now()
-    return { hostMinusDockerMs: (before + after) / 2 - docker, uncertaintyMs: (after - before) / 2 + 1 }
-  }).sort((a, b) => a.uncertaintyMs - b.uncertaintyMs)[0]
+    const vm = Number(stdout.trim())
+    expect(Number.isSafeInteger(vm)).toBe(true)
+    samples.push({ hostMinusDockerMs: (before + after) / 2 - vm, uncertaintyMs: (after - before) / 2 + 1 })
+  }
+  return samples.sort((a, b) => a.uncertaintyMs - b.uncertaintyMs)[0]
+}
+
+async function logFields(service: string, prefix: string) {
+  const { stdout } = await docker('docker', ['logs', `${project}-${service}-1`],
+    { encoding: 'utf8', timeout: 5000, maxBuffer: 32 * 1024 * 1024 })
+  const line = stdout.split('\n').find(value => value.includes(prefix))
+  if (!line) return {}
+  return Object.fromEntries(Array.from(line.matchAll(/(\w+)=(\d+)/g), ([, field, value]) => [field, Number(value)]))
 }
 
 test('measures fresh browser navigation to workbench data', async ({ browser, request }) => {
@@ -76,7 +90,7 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
   expect(project).toMatch(/^[a-z0-9][a-z0-9_-]*$/)
   const expectedRows = Number(process.env.WORKBENCH_PERF_ROWS)
   expect(Number.isSafeInteger(expectedRows) && expectedRows > 0).toBe(true)
-  expect(query('SELECT count() FROM guoyuan.daily')).toBe('0')
+  expect(await query('SELECT count() FROM guoyuan.daily')).toBe('0')
   await setSession(page, await signIn(page.request))
 
   const arrivals = new Map<string, number>()
@@ -91,28 +105,43 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
       firstSnapshot ||= received
       frames++
       for (const quote of frame.assets) {
-        const key = `${quote.wind_code}\t${quote.measure}\t${quote.trade_date}`
+        const key = `${quote.batch_id}\t${quote.wind_code}\t${quote.measure}\t${quote.trade_date}\t${quote.revision}`
         if (!arrivals.has(key)) arrivals.set(key, received)
       }
     })
   })
   await page.goto(`${url}/replay`)
   const startButton = page.getByRole('button', { name: '开始回放' })
-  await expect(startButton).toBeEnabled()
-  const clockBefore = measureClock()
-  const started = Date.now()
+  await expect(startButton).toBeEnabled({ timeout: 15_000 })
+  const clockBefore = await measureClock()
+  await startButton.evaluate(button => {
+    const timing = Object.assign(window, { replayTiming: { clicked: 0, visible: 0 } })
+    button.addEventListener('click', () => {
+      timing.replayTiming.clicked = Date.now()
+      const observer = new MutationObserver(() => {
+        const row = document.querySelector('tbody tr[data-row-key]')
+        if (row?.getBoundingClientRect().height) {
+          timing.replayTiming.visible = Date.now()
+          observer.disconnect()
+        }
+      })
+      observer.observe(document.body, { childList: true, subtree: true })
+    }, { once: true })
+  })
   await startButton.click()
   await page.locator('tbody tr[data-row-key]').first().waitFor({ state: 'visible' })
-  const firstRow = Date.now()
+  const { clicked: started, visible: firstRow } = await page.evaluate(() =>
+    (window as Window & { replayTiming: { clicked: number; visible: number } }).replayTiming)
+  expect(firstRow).toBeGreaterThan(started)
   await expect(page.getByText('行情已发送，预警随计算结果送达')).toBeVisible({ timeout: 70_000 })
-  await expect.poll(() => {
-    if (Number(query('SELECT count() FROM guoyuan.daily')) < expectedRows) return false
-    return Number(query('SELECT count() FROM guoyuan.daily FINAL')) === expectedRows
+  await expect.poll(async () => {
+    if (Number(await query('SELECT count() FROM guoyuan.daily')) < expectedRows) return false
+    return Number(await query('SELECT count() FROM guoyuan.daily FINAL')) === expectedRows
   }, { timeout: 120_000, intervals: [1000] }).toBe(true)
-  const latest = query(`SELECT wind_code, measure, max(trade_date) FROM guoyuan.daily FINAL
-    GROUP BY wind_code, measure FORMAT TSV`).split('\n')
+  const latest = (await query(`SELECT batch_id, wind_code, measure, max(trade_date), argMax(revision, tuple(trade_date, revision))
+    FROM guoyuan.daily FINAL GROUP BY batch_id, wind_code, measure FORMAT TSV`)).split('\n')
   await expect.poll(() => latest.every(key => arrivals.has(key)), { timeout: 15_000 }).toBe(true)
-  const clockAfter = measureClock()
+  const clockAfter = await measureClock()
   const writtenDelays: number[] = []
   const snapshotDelays: number[] = []
   const postWriteDelays: number[] = []
@@ -120,31 +149,45 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
   let lastProduced = 0
   let lastWritten = 0
   const clock = (clockBefore.hostMinusDockerMs + clockAfter.hostMinusDockerMs) / 2
-  const lines = query(`SELECT wind_code, measure, trade_date, producer_ms, toUnixTimestamp64Milli(written_at)
-    FROM guoyuan.daily FINAL FORMAT TSV`).split('\n')
+  const lines = (await query(`SELECT batch_id, wind_code, measure, trade_date, revision, producer_ms, toUnixTimestamp64Milli(written_at)
+    FROM guoyuan.daily FINAL FORMAT TSV`)).split('\n')
   for (const line of lines) {
-    const [symbol, measure, day, producer, written] = line.split('\t')
+    const [batch, symbol, measure, day, revision, producer, written] = line.split('\t')
     if (!(Number(producer) > 0)) throw new Error('Start the replay with PROFILE_FEATURES=true')
     earliest = Math.min(earliest, Number(producer))
     lastProduced = Math.max(lastProduced, Number(producer))
     lastWritten = Math.max(lastWritten, Number(written))
     writtenDelays.push(Number(written) - Number(producer))
-    const arrival = arrivals.get(`${symbol}\t${measure}\t${day}`)
+    const arrival = arrivals.get(`${batch}\t${symbol}\t${measure}\t${day}\t${revision}`)
     if (arrival !== undefined) {
       snapshotDelays.push(arrival - clock - Number(producer))
       postWriteDelays.push(arrival - clock - Number(written))
     }
   }
   expect(lastWritten).toBeGreaterThan(earliest)
-  const featureTimings = JSON.parse(query(`SELECT
+  const featureTimings = JSON.parse(await query(`SELECT
     round(quantileExact(0.95)(feature_calc_ns) / 1000, 1) AS featureP95Us,
     round(quantileExact(0.95)(state_inference_ns) / 1000, 1) AS inferenceP95Us
     FROM guoyuan.daily FINAL FORMAT JSONEachRow`))
+  const [startup, flink] = await Promise.all([
+    logFields('replay', 'replay-startup'), logFields('taskmanager', 'replay-first-feature'),
+  ])
+  expect(startup.startMs, 'Missing Replay startup profile').toBeGreaterThan(0)
+  expect(flink.featureMs, 'Missing first Flink feature profile').toBeGreaterThan(0)
   console.log(JSON.stringify({
     ...featureTimings,
+    firstRowBreakdown: {
+      clickToRequestMs: Math.round(startup.startMs + clock - started),
+      tailMs: startup.tailMs, producerSetupMs: startup.producerSetupMs, firstSendMs: startup.firstSendMs,
+      requestToFirstKafkaMs: earliest - startup.startMs,
+      firstKafkaToFlinkMs: flink.featureMs - earliest,
+      firstFlinkToFrameMs: Math.round(firstSnapshot - clock - flink.featureMs),
+      firstFrameToDomMs: firstRow - firstSnapshot,
+    },
     producerRowsPerSecond: Math.round(lines.length * 1000 / (lastProduced - earliest)),
     observations: lines.length, frames, rowsPerSecond: Math.round(lines.length * 1000 / (lastWritten - earliest)),
     startToFirstFrameMs: firstSnapshot - started, startToVisibleRowMs: firstRow - started,
+    frameCoverage: { samples: snapshotDelays.length, totalRows: lines.length },
     kafkaToWrite: summary(writtenDelays), kafkaToBrowserSnapshot: summary(snapshotDelays),
     writeToBrowserSnapshot: summary(postWriteDelays), clockBefore, clockAfter,
   }))

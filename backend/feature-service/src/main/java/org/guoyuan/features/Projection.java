@@ -23,17 +23,42 @@ class Projection {
     private final StringRedisTemplate cache;
     private final ObjectMapper json;
     private final Updates updates;
+    private final ReplayQuotes replay;
+    private Instant lastMarketRequest = Instant.MIN;
+    private Instant lastMarketProbe = Instant.MIN;
     private String published;
     private JsonNode snapshotParts;
     private Instant lastFullRefresh = Instant.MIN;
     volatile Instant lastRefresh;
     volatile boolean warehouseUp, redisUp;
 
-    Projection(Warehouse db, StringRedisTemplate cache, ObjectMapper json, Updates updates) {
+    Projection(Warehouse db, StringRedisTemplate cache, ObjectMapper json, Updates updates, ReplayQuotes replay) {
         this.db = db;
         this.cache = cache;
         this.json = json;
         this.updates = updates;
+        this.replay = replay;
+    }
+
+    Snapshot marketLatest() {
+        if (replay.enabled()) {
+            synchronized (this) {
+                boolean wasIdle = slowMarketPolling(Instant.now());
+                lastMarketRequest = Instant.now();
+                if (wasIdle) project();
+            }
+        }
+        return latest();
+    }
+
+    JsonNode replayLatest() {
+        if (replay.enabled()) {
+            var rows = replay.snapshot();
+            if (!rows.isEmpty()) return json.valueToTree(rows);
+        }
+        var quotes = json.createArrayNode();
+        for (var row : latest().assets()) quotes.add(updates.quote(row));
+        return quotes;
     }
 
     Snapshot latest() {
@@ -60,18 +85,29 @@ class Projection {
             redisUp = false;
         }
         if (!payload.equals(published)) {
-            updates.publish(payload, rows);
+            if (replay.enabled()) {
+                replay.hydrate(rows);
+                updates.publishMarket(payload);
+            } else {
+                updates.publish(payload, rows);
+            }
             published = payload;
         }
         return payload;
     }
 
+    private boolean slowMarketPolling(Instant now) {
+        return replay.enabled() && !updates.hasMarketListeners() && !now.isBefore(lastMarketRequest.plus(TTL));
+    }
+
     @Scheduled(fixedDelayString = "${guoyuan.replay.snapshot-delay-ms:2000}")
     synchronized void project() {
+        Instant now = Instant.now();
+        if (slowMarketPolling(now) && now.isBefore(lastMarketProbe.plusSeconds(2))) return;
+        lastMarketProbe = now;
         try {
             // Read the marker before the rows so inserts during a refresh trigger the next refresh.
             JsonNode parts = db.replaySnapshotParts();
-            Instant now = Instant.now();
             if (parts == null || !parts.equals(snapshotParts) || !now.isBefore(lastFullRefresh.plus(TTL.dividedBy(3)))) {
                 refresh();
                 snapshotParts = parts;

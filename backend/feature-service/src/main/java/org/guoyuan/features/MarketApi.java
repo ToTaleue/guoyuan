@@ -36,7 +36,7 @@ class MarketApi {
     }
 
     @GetMapping("/latest")
-    Projection.Snapshot latest() { return projection.latest(); }
+    Projection.Snapshot latest() { return projection.marketLatest(); }
 
     List<JsonNode> states(String batch, LocalDate from, LocalDate to) {
         return db.states(batch, from, to);

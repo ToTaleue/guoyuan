@@ -22,6 +22,8 @@ import org.apache.kafka.clients.consumer.ConsumerRecord;
 
 public final class DailyJob {
     static final String TOPIC = "guoyuan.market.replay.v1";
+    static final String QUOTES_TOPIC = "guoyuan.replay.quotes.v1";
+    static final OutputTag<String> QUOTES = new OutputTag<>("workbench-quotes", TypeInformation.of(String.class));
     static final OutputTag<String> RISK = new OutputTag<>("risk-factors", TypeInformation.of(String.class));
     static final OutputTag<RegimeCep.Signal> SIGNALS =
             new OutputTag<>("regime-primitives", TypeInformation.of(RegimeCep.Signal.class));
@@ -105,6 +107,17 @@ public final class DailyJob {
                 .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(RiskFactors.TOPIC)
                         .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
         features.getSideOutput(RISK).sinkTo(riskSink).name("Risk inputs").uid("risk-kafka-v1");
+        if (Boolean.parseBoolean(System.getenv("REPLAY_LIVE_QUOTES_ENABLED"))) {
+            var quotesSink = KafkaSink.<String>builder().setBootstrapServers(brokers)
+                    .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
+                    .setProperty("acks", "all").setProperty("enable.idempotence", "true")
+                    .setProperty("linger.ms", "5").setProperty("batch.size", "131072")
+                    .setProperty("compression.type", "lz4")
+                    .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(QUOTES_TOPIC)
+                            .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
+            features.getSideOutput(QUOTES).sinkTo(quotesSink).name("Workbench quotes")
+                    .uid("workbench-quotes-kafka-v1").disableChaining();
+        }
         env.execute("guoyuan-daily-v1");
     }
 }

@@ -47,7 +47,8 @@ final class ReplayControl {
             if (method.equals("POST")) {
                 if (phase.compareAndSet(Phase.READY, Phase.RUNNING) ||
                         phase.compareAndSet(Phase.FAILED, Phase.RUNNING)) {
-                    new Thread(this::run, "replay-producer").start();
+                    long started = System.currentTimeMillis();
+                    new Thread(() -> run(started), "replay-producer").start();
                 }
             }
             byte[] body = Observation.JSON.writeValueAsBytes(Map.of("mode", options.mode(), "phase", phase.get()));
@@ -58,10 +59,10 @@ final class ReplayControl {
         }
     }
 
-    private void run() {
+    private void run(long started) {
         try {
             if (prepared == null) prepared = options.prepare();
-            Replay.run(options, prepared);
+            Replay.run(options, prepared, started);
             phase.set(Phase.SENT);
             if (prepared != null) {
                 try {

@@ -22,6 +22,15 @@ const phaseLabel = {
   READY: '等待开始', RUNNING: '正在回放', SENT: '行情已发送，预警随计算结果送达', FAILED: '回放中断，可继续',
 }
 
+function quoteKey(row: Quote) {
+  return `${row.batch_id}/${row.wind_code}/${row.measure}`
+}
+
+function newerQuote(row: Quote, previous: Quote) {
+  if (row.trade_date !== previous.trade_date) return row.trade_date > previous.trade_date
+  return BigInt(row.revision) > BigInt(previous.revision)
+}
+
 function mergeWarnings(current: Warning[], incoming: Warning[]) {
   const byId = new Map(incoming.map(item => [item.event_id, item]))
   for (const item of current) {
@@ -82,12 +91,27 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     let socket: WebSocket
     let retry: number | undefined
     let snapshotVersion = 0
+    let refreshVersion = 0
+    const latest = new Map<string, Quote>()
     let ready = false
     const options = { signal: controller.signal, cache: 'no-store' as const }
+    function mergeQuotes(assets: Quote[]) {
+      let changed = false
+      for (const row of assets) {
+        const key = quoteKey(row)
+        const previous = latest.get(key)
+        if (!previous || newerQuote(row, previous)) {
+          latest.set(key, row)
+          changed = true
+        }
+      }
+      if (changed) setQuotes(Array.from(latest.values()))
+    }
     function refresh() {
       const version = snapshotVersion
+      const requestVersion = ++refreshVersion
       request<{ assets: Quote[] }>('/api/replay/latest', options, token).then(data => {
-        if (!controller.signal.aborted && version === snapshotVersion) setQuotes(data.assets)
+        if (!controller.signal.aborted && version === snapshotVersion && requestVersion === refreshVersion) mergeQuotes(data.assets)
       }).catch(error => {
         if (!controller.signal.aborted && error instanceof ApiError && error.status === 401) onSessionExpired()
       })
@@ -103,9 +127,10 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     }
     function connect() {
       const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:'
-      socket = new WebSocket(`${scheme}//${location.host}/ws/replay`)
-      socket.onmessage = message => {
-        if (controller.signal.aborted) return
+      const connection = new WebSocket(`${scheme}//${location.host}/ws/replay`)
+      socket = connection
+      connection.onmessage = message => {
+        if (controller.signal.aborted || socket !== connection) return
         const data = JSON.parse(message.data) as Frame
         if (data.type === 'ready') {
           ready = true
@@ -113,13 +138,14 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
           refresh()
         } else if (data.type === 'snapshot') {
           snapshotVersion++
-          setQuotes(data.assets)
+          mergeQuotes(data.assets)
         } else if (data.type === 'alert.triggered') {
           setWarnings(current => mergeWarnings(current, [data.event]))
         }
       }
-      socket.onclose = () => {
-        if (controller.signal.aborted) return
+      connection.onclose = () => {
+        if (controller.signal.aborted || socket !== connection) return
+        refreshVersion++
         ready = false
         setConnected(false)
         retry = window.setTimeout(connect, 2000 + Math.random() * 1000)
@@ -178,7 +204,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       </section>
       <section className="market-panel" style={{ padding: 20 }}>
         <h2>最新日行情</h2>
-        <Table size="small" rowKey={row => `${row.batch_id}/${row.wind_code}/${row.measure}`} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        <Table size="small" rowKey={quoteKey} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
           locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 1330 }} columns={[
             { title: '资产', dataIndex: 'display_name' },
             { title: '交易日', dataIndex: 'trade_date' },

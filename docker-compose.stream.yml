@@ -21,6 +21,7 @@ x-flink: &flink
     EVENT_CONFIRM: ${EVENT_CONFIRM:-2}
     EVENT_HORIZON: ${EVENT_HORIZON:-5}
     PROFILE_FEATURES: ${PROFILE_FEATURES:-false}
+    REPLAY_LIVE_QUOTES_ENABLED: ${REPLAY_LIVE_QUOTES_ENABLED:-false}
     ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-2.3.1.jar
     FLINK_PROPERTIES: |
       jobmanager.rpc.address: jobmanager
@@ -91,7 +92,7 @@ services:
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
-        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered; do
+        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered guoyuan.replay.quotes.v1; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
             --topic "$$topic" --partitions 1 --replication-factor 1 --config retention.ms=-1
         done
@@ -197,6 +198,7 @@ services:
       REPLAY_MODE: ${REPLAY_MODE:-demo}
       DAY_PAUSE_MS: ${DAY_PAUSE_MS:-0}
       CHECK_LATE: ${CHECK_LATE:-false}
+      PROFILE_FEATURES: ${PROFILE_FEATURES:-false}
       FROM_DAY: ${FROM_DAY:-1900-01-01}
       UNTIL_DAY: ${UNTIL_DAY:-2299-12-31}
     volumes:
@@ -258,6 +260,7 @@ services:
       # Unpublished, gateway-only listener. The loopback demo still uses /api/stream on 8080.
       GUOYUAN_FEATURES_PORT: "8081"
       GUOYUAN_DATA_URL: http://data-service:18081
+      GUOYUAN_REPLAY_LIVE_QUOTES_ENABLED: ${REPLAY_LIVE_QUOTES_ENABLED:-false}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_TIMEOUT: 650ms
       SPRING_DATA_REDIS_CONNECT_TIMEOUT: 650ms

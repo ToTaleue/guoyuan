@@ -29,6 +29,8 @@ public final class Replay implements AutoCloseable {
     private boolean inRange;
     private String current;
     private long sent;
+    private final long startMs, tailMs, producerSetupMs;
+    private final boolean profile = Boolean.parseBoolean(System.getenv("PROFILE_FEATURES"));
 
     // One producer per project. An interrupted partial day can be replayed: the 1d reduction is idempotent.
     static LocalDate boundary(Observation last) {
@@ -73,7 +75,7 @@ public final class Replay implements AutoCloseable {
         }
     }
 
-    private Replay(Options options, String snapshot) throws Exception {
+    private Replay(Options options, String snapshot, long startMs) throws Exception {
         var settings = new Properties();
         settings.put("bootstrap.servers", System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092"));
         settings.put("acks", "all");
@@ -81,21 +83,32 @@ public final class Replay implements AutoCloseable {
         settings.put("compression.type", "lz4");
         this.options = options;
         this.snapshot = snapshot.getBytes(StandardCharsets.UTF_8);
+        this.startMs = startMs;
+        long timer = System.nanoTime();
         resumeFrom = boundary(last(settings.getProperty("bootstrap.servers"), snapshot)).toString();
+        tailMs = Duration.ofNanos(System.nanoTime() - timer).toMillis();
         if (options.pause() == 0) {
             settings.put("batch.size", 128 * 1024);
             settings.put("linger.ms", 5);
         }
+        timer = System.nanoTime();
         producer = new KafkaProducer<>(settings, new StringSerializer(), new ByteArraySerializer());
+        producerSetupMs = Duration.ofNanos(System.nanoTime() - timer).toMillis();
     }
 
     private void send(String key, byte[] line) throws Exception {
         if (error.get() != null) throw error.get();
         var message = new ProducerRecord<>(DailyJob.TOPIC, 0, key, line);
         message.headers().add("snapshot", snapshot);
+        long timer = profile && sent == 0 ? System.nanoTime() : 0;
         producer.send(message, (meta, exception) -> {
             if (exception != null) error.compareAndSet(null, exception);
         });
+        if (timer != 0) {
+            System.out.printf("replay-startup startMs=%d tailMs=%d producerSetupMs=%d firstSendMs=%d firstSendReturnedMs=%d%n",
+                    startMs, tailMs, producerSetupMs, Duration.ofNanos(System.nanoTime() - timer).toMillis(),
+                    System.currentTimeMillis());
+        }
     }
 
     private void seal() throws Exception {
@@ -173,14 +186,14 @@ public final class Replay implements AutoCloseable {
             ReplayControl.serve(options);
         } else {
             try (var prepared = options.prepare()) {
-                run(options, prepared);
+                run(options, prepared, System.currentTimeMillis());
             }
         }
     }
 
-    static void run(Options options, ReplayFile prepared) throws Exception {
+    static void run(Options options, ReplayFile prepared, long startMs) throws Exception {
         String id = prepared == null ? hash("guoyuan.synthetic.v1") : prepared.snapshot;
-        try (var input = new Replay(options, id)) {
+        try (var input = new Replay(options, id, startMs)) {
             if (prepared == null) {
                 input.demo();
                 Observation.require(input.inRange, "No data in requested range");
