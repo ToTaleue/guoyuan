@@ -32,6 +32,7 @@ Prometheus 和 Grafana 随工作台启动。登录后从「运行监控」查看
 - [前端](frontend/README.md) · 历史行情、指标和数据血缘。
 - [任务二回放看板](stream-frontend/README.md) · 流式特征、市场状态和高波动预警。
 - [任务二联调与验收](docs/12-任务二特征联调与验收.md) · 跨资产、技术指标、模型解释、事件、字典与研究回测。
+- [任务二工作台验收](docs/19-任务二工作台验收.md) · 复核跨市场冲击、冻结版本、预警隔离和服务监控。
 - [任务二 OpenAPI 3.1](docs/13-任务二特征查询接口.yaml) · 通过 JWT 网关查询就绪行情批次，保留字符串资产 ID、Wind 代码和模型输入质量。
 - [Flink 作业](flink-jobs/README.md) · 实时特征计算。
 - [数据流水线](data-pipelines/README.md) · Python 接入、采集、回放和建模。
