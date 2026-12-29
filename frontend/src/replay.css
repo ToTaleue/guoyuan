@@ -1,0 +1,32 @@
+.replay-page .market-panel { padding: 16px 20px }
+.replay-page .market-panel + .market-panel { margin-top: 16px }
+.replay-page .market-panel header, .replay-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px }
+.replay-page .market-panel header { margin-bottom: 10px }
+.replay-page .market-panel h2 { font-size: 17px; margin: 0; font-weight: 600 }
+.replay-page .market-panel small, .replay-feed time { color: var(--muted); font-size: 12px }
+.replay-controls p { margin: 0; line-height: 1.75 }
+:root[data-theme='light'] .replay-controls button.ant-btn-primary:not(:disabled) { color: white }
+.replay-feed { max-height: clamp(150px, 22vh, 250px); overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 6px }
+.replay-feed:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.replay-feed details + details { border-top: 1px solid var(--border) }
+.replay-feed summary { cursor: pointer; padding: 9px 4px; line-height: 1.55; overflow-wrap: anywhere }
+.replay-feed summary:hover, .replay-feed details[open] { background: var(--selected) }
+.replay-feed summary::marker { color: var(--accent) }
+.replay-feed details p { margin: 0; padding: 0 12px 8px 22px; line-height: 1.6 }
+.replay-feed details code { color: var(--muted); font-size: 12px }
+.replay-quotes { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px }
+.replay-quotes > small { grid-area: 1 / 2; justify-self: end; text-align: right }
+.replay-quotes .ant-table-wrapper { grid-column: 1 / -1; min-width: 0 }
+/* The shared table has a fixed inline scroll width. Fit its columns to their values on wide screens. */
+.replay-quotes .ant-table-content > table { width: max-content !important; min-width: 100% }
+.replay-quotes .ant-table-cell { white-space: nowrap }
+.replay-quotes .ant-table-cell:first-child { background: var(--panel); position: sticky; left: 0; z-index: 1 }
+.replay-quotes .ant-pagination { flex-wrap: wrap }
+@media (max-width: 600px) {
+  .replay-page .market-panel { padding: 12px }
+  .replay-page .market-panel + .market-panel { margin-top: 10px }
+  .replay-page .market-panel h2 { font-size: 15px }
+  .replay-feed { max-height: 168px }
+  .replay-feed summary { padding: 7px 2px }
+  .replay-quotes .ant-table-cell:first-child { position: static; max-width: 9em; white-space: normal }
+}

@@ -1,6 +1,7 @@
 import { Alert, Button, Empty, Table, Tag } from 'antd'
 import { useEffect, useState } from 'react'
 import { ApiError, request, type Session } from './api'
+import './replay.css'
 
 type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'FAILED' }
 type Quote = {
@@ -135,33 +136,38 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     }
   }
 
-  return <div className="market-page">
+  const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0)
+  return <div className="market-page replay-page">
     <header className="market-page-heading"><h1>实时回放</h1>
       {status && <Tag color={status.mode === 'file' ? 'blue' : 'gold'}>{status.mode === 'file' ? '赛题历史行情' : '模拟日行情'}</Tag>}
     </header>
     {status === undefined && <p role="status">正在连接回放服务…</p>}
     {status === null && <Alert type="info" showIcon message="回放服务未启动或暂时不可用"/>}
     {status && <>
-      <section className="market-panel" style={{ padding: 20, marginBottom: 16 }}>
-        <p role="status"><Tag color={connected ? 'green' : undefined}>{connected ? '推送已连接' : '正在重连'}</Tag>{phaseLabel[status.phase]}</p>
+      <section className="market-panel replay-controls">
+        <p role="status"><Tag color={connected ? 'green' : undefined}>{connected ? '推送已连接' : '正在重连'}</Tag>
+          {resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</p>
         {(status.phase === 'READY' || status.phase === 'FAILED') && (session.roles?.includes('ADMIN') ?? true) &&
           <Button type="primary" disabled={!connected} loading={starting} onClick={() => void start()}>
-            {status.phase === 'FAILED' ? '继续回放' : '开始回放'}
+            {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
           </Button>}
         {startError && <p role="alert">{startError}</p>}
       </section>
-      <section className="market-panel" style={{ padding: 20, marginBottom: 16 }}>
-        <h2>高波动预警</h2>
+      <section className="market-panel replay-alerts">
+        <header><h2>高波动预警</h2>{warnings.length > 0 && <small>最近 {warnings.length} 条 · 展开查看触发依据</small>}</header>
         {historyError && <Alert type="warning" showIcon message="暂时无法读取最近的已发送预警"/>}
         {!warnings.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预警"/>}
-        {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id} style={{ padding: '10px 0' }}>
+        {warnings.length > 0 && <div className="replay-feed" role="region" aria-label="最近高波动预警" tabIndex={0}>
+        {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id}>
           <summary><time>{item.trade_date}</time>　<strong>{item.display_name}</strong>　{item.crossing ? '波动上穿' : '冲击触发'}{item.crossing && item.new_shock ? ' / 冲击触发' : ''}</summary>
           {item.crossing && <p>20 日波动率 {volatility(item.volatility_20, item.change_unit)}，阈值 {volatility(item.volatility_95, item.change_unit)}</p>}
           {item.new_shock && <p>风险评分 {volatility(item.score, 'ratio')}，阈值 {volatility(item.score_threshold, 'ratio')}。冲击值 {item.shock.toFixed(2)}，门槛 {item.shock_gate.toFixed(2)}</p>}
           <p>规则版本 <code style={{ overflowWrap: 'anywhere' }}>{item.rule_version}</code></p>
         </details>)}
+        </div>}
       </section>
-      <section className="market-panel" style={{ padding: 20 }}>
+      <section className="market-panel replay-quotes">
+        {quotes.length > 0 && <small>{quotes.length} 个资产 · 各自最新交易日</small>}
         <h2>最新日行情</h2>
         <Table size="small" rowKey="wind_code" dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
           locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 540 }} columns={[
