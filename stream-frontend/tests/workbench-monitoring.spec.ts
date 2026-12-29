@@ -26,6 +26,16 @@ test('collects task two and platform metrics in the same Grafana dashboard', asy
   for (const query of ['up{job="workbench"}', 'sum by(service) (jvm_memory_used_bytes{area="heap"})']) {
     await expect.poll(() => services(query), { timeout: 30_000 }).toEqual(expect.arrayContaining(expected))
   }
+  // An entirely zero series otherwise falls back to a 0–10,000% axis in Grafana.
+  const config = await page.request.get(grafana + '/api/dashboards/uid/guoyuan')
+  expect(config.ok()).toBe(true)
+  const { dashboard } = await config.json()
+  const errors = dashboard.panels.find((panel: { title: string }) => panel.title === '服务端错误率')
+  const scale = errors.fieldConfig.defaults
+  expect(scale).toMatchObject({ unit: 'percentunit', min: 0 })
+  expect(scale.custom.axisSoftMax).toBeGreaterThan(0)
+  expect(scale.custom.axisSoftMax).toBeLessThanOrEqual(1)
+  expect(scale.max).toBeUndefined()
   const body = frame.contentFrame().locator('body')
   await expect(body).toContainText('采集状态')
   for (const service of ['feature-service', 'alert-service']) {
