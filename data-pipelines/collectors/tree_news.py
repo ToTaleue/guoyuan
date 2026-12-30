@@ -2,7 +2,6 @@
 import argparse
 import json
 import logging
-import re
 import sys
 from collections import Counter, defaultdict
 from contextlib import contextmanager
@@ -26,11 +25,9 @@ from import_content import (
 )
 from route_news import ASSET_TYPES, excerpt
 from tree_news_logging import LOG_DIR, configure_logging
+from news_matching import ASSET_ALIASES, asset_pattern
 
 logger = logging.getLogger("tree_news.importer")
-
-# The dictionary currently represents Bitcoin with its Binance USDT spot series.
-ASSET_ALIASES = {'BTCUSDT.BIN': ('BTC', 'Bitcoin', '比特币', 'BTCUSDT', 'BTC/USDT')}
 IMPORT_LOCK = 'guoyuan-content-import'
 
 
@@ -119,13 +116,9 @@ def extract_locally(article, assets, terms):
         asset_id = assets[term.casefold()]
         if asset_id in matched:
             continue
-        pattern = re.escape(term)
-        if term[0].isascii() and term[0].isalnum():
-            pattern = r'(?<![A-Za-z0-9_])' + pattern
-        if term[-1].isascii() and term[-1].isalnum():
-            pattern += r'(?![A-Za-z0-9_])'
+        pattern = asset_pattern(term)
         for part, value in parts.items():
-            match = re.search(pattern, value, re.IGNORECASE)
+            match = pattern.search(value)
             if match:
                 evidence = match.group()
                 impacts.append({'asset_mention': evidence, 'asset_type': kind, 'direction': 'unknown',

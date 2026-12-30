@@ -15,6 +15,9 @@
 !data-pipelines/modeling/regime/*.py
 !data-pipelines/replay/
 !data-pipelines/replay/prepare.py
+!data-pipelines/collectors/
+!data-pipelines/collectors/news_matching.py
+!data-pipelines/collectors/replay_news.py
 !data-pipelines/volatility/
 !data-pipelines/volatility/*.py
 !data-pipelines/research/
