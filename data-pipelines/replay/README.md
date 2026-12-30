@@ -1,6 +1,6 @@
 # WebSocket 离线回放
 
-回放器读取录制的 BTC 行情和 Tree News 资讯，按照原录制接收时间播放。启动后等待 Collector 连接和开始指令。历史数据继续通过交付包导入数据库。
+回放器读取录制的 BTC 行情和资讯样本，按照原录制接收时间播放。启动后等待 Collector 连接和开始指令。历史数据继续通过交付包导入数据库。
 
 ## 本地启动
 
@@ -15,7 +15,7 @@ rtk proxy uv run --python 3.11 --script data-pipelines/replay/server.py
 rtk proxy curl -fsS http://127.0.0.1:18086/replay/status
 ```
 
-录制目录为空时，服务进入 `idle`，场景列表为空。现有 `test/tree_news_ws.jsonl` 中的登录、心跳等诊断消息需要在制作录制包时过滤。
+录制目录为空时，服务进入 `idle`，场景列表为空。制作录制包时需过滤登录、心跳等诊断消息，只保留业务记录。
 
 ## 录制包格式
 
@@ -41,7 +41,7 @@ cleaned-data/replay/
   "received_to": "2025-01-01T00:00:01Z",
   "files": [
     {"stream": "market", "source": "binance", "file": "market.jsonl", "record_count": 1, "sha256": "<market.jsonl SHA-256>"},
-    {"stream": "news", "source": "tree-news", "file": "news.jsonl", "record_count": 1, "sha256": "<news.jsonl SHA-256>"}
+    {"stream": "news", "source": "news-replay", "file": "news.jsonl", "record_count": 1, "sha256": "<news.jsonl SHA-256>"}
   ]
 }
 ```
