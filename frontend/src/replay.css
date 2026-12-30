@@ -1,14 +1,40 @@
-.replay-page .market-panel { padding: 16px 20px }
-.replay-page .market-panel + .market-panel { margin-top: 16px }
-.replay-page .market-panel header, .replay-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px }
-.replay-page .market-panel header { margin-bottom: 10px }
-.replay-page .market-panel h2 { font-size: 17px; margin: 0; font-weight: 600 }
+.replay-page { container-type: inline-size; --replay-chart-height: clamp(280px, 36vh, 390px) }
+.replay-page .market-panel { padding: 14px 16px }
+.replay-page .market-panel header, .replay-controls { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px }
+.replay-page .market-panel header { margin-bottom: 8px }
+.replay-page .market-panel h2 { font-size: 15px; margin: 0; font-weight: 600; line-height: 22px }
 .replay-page .market-panel small, .replay-feed time { color: var(--muted); font-size: 12px }
-.replay-controls p { margin: 0; line-height: 1.75 }
-.replay-chart-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px }
-.replay-chart-heading strong { font-size: 18px; font-variant-numeric: tabular-nums }
-.replay-chart-heading span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums }
-.replay-asset-select { min-width: 220px; max-width: 100% }
+.replay-page .ant-tag { margin-inline-end: 0 }
+.replay-page .replay-controls { padding-block: 10px }
+.replay-controls p { margin: 0; line-height: 1.6; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px }
+.replay-controls p[role="alert"] { flex-basis: 100%; color: var(--danger) }
+.replay-connection { display: inline-flex; align-items: center; gap: 7px; font-weight: 600; color: var(--muted) }
+.replay-connection::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--market-gold) }
+.replay-connection.is-ready { color: var(--success) }
+.replay-connection.is-ready::before { background: currentColor; box-shadow: 0 0 0 3px color-mix(in srgb, currentColor 12%, transparent) }
+.replay-actions, .replay-news-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.replay-actions { margin-left: auto; max-width: 100% }
+.replay-actions .replay-chain-button { gap: 6px; padding-inline: 10px }
+.replay-chain-lights { display: inline-flex; align-items: center; gap: 3px }
+.replay-chain-lights > span { width: 6px; height: 6px; border-radius: 50%; background: var(--market-gold) }
+.replay-chain-lights > span.is-ready { background: var(--success) }
+.replay-chain-details { margin-top: 16px }
+.replay-page button.ant-btn-primary:not(:disabled) { color: var(--panel) }
+.replay-page button.ant-btn:disabled { cursor: not-allowed; color: var(--muted) }
+.replay-page button.ant-btn-dangerous:not(:disabled) { color: var(--danger) }
+
+.replay-board { display: grid; gap: 12px; margin-top: 12px; grid-template-columns: minmax(0, 1fr) }
+.replay-chart-panel:focus-visible, .replay-feed:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
+.replay-chart-heading { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; padding: 2px 0 10px }
+.replay-chart-heading strong { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -.025em }
+.replay-chart-heading .price-change { font-size: 15px }
+.replay-chart-heading small { margin-left: auto }
+.replay-snapshot { min-height: var(--replay-chart-height); display: grid; grid-template-rows: 1fr auto; gap: 16px; color: var(--muted); font-size: 13px }
+.replay-snapshot dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: 0; gap: 1px; background: var(--border); border-block: 1px solid var(--border) }
+.replay-snapshot dl > div { display: grid; align-content: center; gap: 8px; background: var(--panel); padding: 12px 16px }
+.replay-snapshot dd { color: var(--text); margin: 0; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums }
+.replay-snapshot a { color: var(--brand); display: inline-flex; align-items: center; vertical-align: middle; font-weight: 600 }
+.replay-page .replay-asset-select { width: min(270px, 100%); min-width: 0 }
 .replay-chart-container { position: relative }
 .replay-chart-pulse { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; pointer-events: none; will-change: transform }
 .replay-chart-pulse::before, .replay-chart-pulse::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--accent) }
@@ -21,50 +47,80 @@
   .replay-chart-pulse::before { animation: none; opacity: 0 }
 }
 .replay-chart-fit { position: absolute; top: 8px; left: 8px; z-index: 2 }
-.replay-chart { position: relative; z-index: 0; width: 100%; height: clamp(340px, 43vh, 400px) }
-@media (max-width: 600px) {
-  .replay-asset-select { width: 100%; min-width: 0 }
-  .replay-chart { height: 280px }
-}
-:root[data-theme='light'] .replay-controls button.ant-btn-primary:not(:disabled) { color: white }
+.replay-chart { position: relative; z-index: 0; width: 100%; height: var(--replay-chart-height) }
+.replay-chart-empty { height: calc(var(--replay-chart-height) + 54px); display: grid; place-items: center }
+.replay-alerts, .replay-news { display: flex; flex-direction: column; min-height: 0 }
+.replay-alerts > .ant-empty, .replay-news > .ant-empty { margin-block: auto; padding-block: 8px }
 .replay-feed { max-height: clamp(150px, 22vh, 250px); overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 6px }
-.replay-feed:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }
 .replay-feed details + details { border-top: 1px solid var(--border) }
-.replay-feed summary { cursor: pointer; padding: 9px 4px; line-height: 1.55; overflow-wrap: anywhere }
+.replay-feed summary { display: flex; align-items: center; gap: 5px 8px; cursor: pointer; padding: 9px 3px; line-height: 1.5; overflow-wrap: anywhere }
+.replay-feed summary::-webkit-details-marker { display: none }
+.replay-feed summary > svg { color: var(--muted); flex: none }
+.replay-feed details[open] summary > svg { transform: rotate(90deg) }
 .replay-feed summary:hover, .replay-feed details[open] { background: var(--selected) }
-.replay-feed summary::marker { color: var(--accent) }
-.replay-feed details p { margin: 0; padding: 0 12px 8px 22px; line-height: 1.6 }
+.replay-feed details p { margin: 0; padding: 0 10px 6px; line-height: 1.6; overflow-wrap: anywhere }
 .replay-feed details code { color: var(--muted); font-size: 12px }
-.replay-quotes { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 10px }
-.replay-quotes > small { grid-area: 1 / 2; justify-self: end; text-align: right }
-.replay-quotes .ant-table-wrapper { grid-column: 1 / -1; min-width: 0 }
-/* The shared table has a fixed inline scroll width. Fit its columns to their values on wide screens. */
-.replay-quotes .ant-table-content > table { width: max-content !important; min-width: 100% }
-.replay-quotes .ant-table-cell { white-space: nowrap }
-.replay-quotes .ant-table-cell:first-child { background: var(--panel); position: sticky; left: 0; z-index: 1 }
+.replay-feed time { white-space: nowrap }
+.replay-feed strong { font-weight: 600 }
+.replay-trigger { margin-left: auto; color: var(--danger); flex: none; font-size: 12px }
+.replay-news summary { flex-wrap: wrap; column-gap: 5px }
+.replay-news summary small { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.replay-news summary strong { flex: 1 0 100% }
+.replay-news-codes { flex-basis: 100%; color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.replay-quotes .ant-table-cell { white-space: nowrap; font-variant-numeric: tabular-nums; font-size: 13px }
+.replay-quotes .ant-table-thead .ant-table-cell { color: var(--muted); background: var(--workspace); font-weight: 500; font-size: 12px }
+.replay-quotes .ant-table-cell:first-child { position: sticky; left: 0; z-index: 1 }
+.replay-quotes .ant-table-tbody .ant-table-cell { color: var(--text); background: var(--panel); border-color: var(--border) }
+.replay-quotes .ant-table-tbody .is-current .ant-table-cell { background: var(--selected) }
+.replay-quotes .ant-table-tbody .is-current .ant-table-cell:first-child { box-shadow: inset 3px 0 var(--accent) }
+.replay-quotes .replay-open-chart { color: var(--brand); display: inline-flex; align-items: center; gap: 6px; border: 0; padding: 0; font-weight: 600; background: transparent; text-align: left }
+.replay-open-chart svg { flex-shrink: 0 }
+.replay-open-chart:hover { text-decoration: underline }
 .replay-quotes .ant-pagination { flex-wrap: wrap }
-@media (max-width: 600px) {
-  .replay-page .market-panel { padding: 12px }
-  .replay-page .market-panel + .market-panel { margin-top: 10px }
-  .replay-page .market-panel h2 { font-size: 15px }
-  .replay-feed { max-height: 168px }
-  .replay-feed summary { padding: 7px 2px }
-  .replay-quotes .ant-table-cell:first-child { position: static; max-width: 9em; white-space: normal }
+
+/* Keep the two feeds beside the chart, regardless of how many items arrive. */
+@container (min-width: 920px) {
+  .replay-board { grid-template-columns: minmax(0, 1fr) clamp(360px, 35%, 480px) }
+  .replay-chart-panel { grid-row: 1 / 3 }
+  .replay-alerts, .replay-news { grid-column: 2; contain: size }
+  .replay-news { grid-row: 2 }
+  .replay-quotes { grid-column: 1 / -1; grid-row: 3 }
+  .replay-feed { max-height: none; min-height: 0; flex: 1 }
 }
-
-.replay-news-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
-.replay-news .replay-feed summary .ant-tag { margin-inline-end: 4px }
-.replay-news .replay-feed summary strong { margin-inline: 4px }
-.replay-news .replay-feed details code { overflow-wrap: anywhere }
-
-.replay-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100% }
-.replay-chain-button { white-space: nowrap; gap: 5px; padding-inline: 5px }
-.replay-chain-lights { display: inline-flex; align-items: center; gap: 3px }
-.replay-chain-lights > span { width: 6px; height: 6px; border-radius: 50%; background: #b08a43 }
-.replay-chain-lights > span.is-ready { background: #389e59 }
-.replay-chain-details { margin-top: 16px }
-@media (max-width: 600px) {
-  .replay-actions > button { font-size: 12px; height: 26px; padding-inline: 5px }
-  .replay-actions .replay-chain-button small { font-size: 10px }
-  .replay-chain-lights { gap: 2px }
+@container (min-width: 685px) and (max-width: 919px) {
+  .replay-board { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .replay-chart-panel, .replay-quotes { grid-column: 1 / -1 }
+  .replay-news { grid-area: 2 / 2 }
+}
+@container (max-width: 684px) {
+  .replay-quotes { grid-row: 2 }
+}
+@container (max-width: 520px) {
+  .replay-board { --replay-chart-height: clamp(190px, 26vh, 250px); gap: 10px; margin-top: 10px }
+  .replay-page .market-panel { padding: 10px }
+  .replay-page .market-panel header { gap: 4px 8px }
+  .replay-page .replay-asset-select { width: 100% }
+  .replay-chart-heading { column-gap: 6px; padding-block: 0 6px }
+  .replay-chart-heading strong { font-size: 20px }
+  .replay-chart-heading .price-change { font-size: 13px }
+  .replay-chart-heading small { flex-basis: 100% }
+  .replay-snapshot dl { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  .replay-snapshot dl > div { padding: 10px 6px; gap: 4px }
+  .replay-snapshot dd { font-size: 16px; overflow-wrap: anywhere }
+  .replay-feed { max-height: 124px }
+  .replay-feed summary { padding-block: 7px }
+  .replay-news .replay-feed { max-height: 230px }
+  .replay-quotes .ant-table-cell:first-child { position: static; max-width: 9em; white-space: normal }
+  .replay-actions { margin-left: 0 }
+  .replay-actions > button.ant-btn { font-size: 12px; gap: 4px; padding-inline: 6px }
+  .replay-page .replay-chain-button small { font-size: 11px }
+}
+@container (max-width: 340px) {
+  .replay-alerts summary { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 2px 4px }
+  .replay-alerts summary strong { grid-area: 1 / 1 / 2 / 3 }
+  .replay-alerts summary time { grid-row: 2 }
+  .replay-alerts .replay-trigger { text-align: right }
+  .replay-alerts summary svg { grid-area: 1 / 3 / 3 / 4 }
+  .replay-news summary small { display: none }
+  .replay-news summary svg { margin-left: auto }
 }
