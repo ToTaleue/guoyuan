@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('collects task two and platform metrics in the same Grafana dashboard', async ({ page }) => {
   const url = process.env.WORKBENCH_URL
   test.skip(!url, 'Requires the integrated workbench and its local Grafana')
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url!)) throw Error('Local workbench only')
+  if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(url!)) throw Error('Local workbench only')
   test.setTimeout(90_000)
   await page.goto(url! + '/monitoring')
   await page.getByLabel('用户名').fill(process.env.GUOYUAN_AUTH_ADMIN_USERNAME || 'admin')
@@ -11,11 +11,12 @@ test('collects task two and platform metrics in the same Grafana dashboard', asy
   await page.locator('button[type=submit]').click()
   const frame = page.locator('iframe[title="服务运行指标"]')
   await expect(frame).toBeVisible()
-  const grafana = new URL((await frame.getAttribute('src'))!).origin
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(grafana)) throw Error('Local Grafana only')
+  const grafanaSrc = new URL((await frame.getAttribute('src'))!, page.url())
+  if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(grafanaSrc.origin)) throw Error('Local Grafana only')
+  const grafanaBase = grafanaSrc.pathname.startsWith('/grafana/') ? `${grafanaSrc.origin}/grafana` : grafanaSrc.origin
   const expected = ['alert-service', 'api-gateway', 'auth-service', 'data-service', 'feature-service', 'push-service']
   const services = async (query: string) => {
-    const response = await page.request.get(grafana + '/api/datasources/proxy/uid/prometheus/api/v1/query', {
+    const response = await page.request.get(grafanaBase + '/api/datasources/proxy/uid/prometheus/api/v1/query', {
       params: { query },
     })
     expect(response.ok()).toBe(true)
@@ -27,7 +28,7 @@ test('collects task two and platform metrics in the same Grafana dashboard', asy
     await expect.poll(() => services(query), { timeout: 30_000 }).toEqual(expect.arrayContaining(expected))
   }
   // An entirely zero series otherwise falls back to a 0–10,000% axis in Grafana.
-  const config = await page.request.get(grafana + '/api/dashboards/uid/guoyuan')
+  const config = await page.request.get(grafanaBase + '/api/dashboards/uid/guoyuan')
   expect(config.ok()).toBe(true)
   const { dashboard } = await config.json()
   const errors = dashboard.panels.find((panel: { title: string }) => panel.title === '服务端错误率')

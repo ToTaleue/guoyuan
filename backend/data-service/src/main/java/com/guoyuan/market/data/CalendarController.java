@@ -33,7 +33,7 @@ class CalendarController {
         this.mysql = mysql;
         this.catalog = catalog;
         this.warehouse = warehouse;
-        this.lineageUrl = URI.create(metadataUrl).resolve("/table/guoyuan_clickhouse.default.guoyuan_data.dwd_calendar_release/lineage");
+        this.lineageUrl = OpenMetadataUrls.lineage(metadataUrl, "dwd_calendar_release");
     }
 
     @GetMapping("/api/data/calendar")

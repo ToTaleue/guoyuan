@@ -352,7 +352,7 @@ def verify(port, username, password, require_research=False, *, internal=False, 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=18000)
+    parser.add_argument("--port", type=int, default=80)
     parser.add_argument("--check-schema", action="store_true", help="Validate live responses with PyYAML and jsonschema")
     parser.add_argument("--precomputed", action="store_true", help="Expect the snapshot workbench with alerts paused")
     args = parser.parse_args()

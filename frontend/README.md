@@ -6,7 +6,7 @@ React + Vite 看板。通过 API 网关查询数据和订阅实时推送，展�
 
 ## Compose 部署
 
-从仓库根目录执行 `docker compose up --build -d --wait`，打开 `http://127.0.0.1:18000/`。镜像构建时执行 pnpm 安装和正式构建，Nginx 提供静态页面并将同源 `/api` 和 `/ws` 请求转发到 API 网关。前端端口可通过 `GUOYUAN_FRONTEND_PORT` 设置。OpenMetadata 公开地址由构建参数传入，默认使用 `GUOYUAN_OPENMETADATA_URL` 或 `http://127.0.0.1:8585`，端口跟随 `GUOYUAN_OPENMETADATA_PORT`。
+从仓库根目录执行 `docker compose up --build -d --wait`，打开 `http://127.0.0.1/`。镜像构建时执行 pnpm 安装和正式构建，Nginx 监听 80 端口提供静态页面，并将同源 `/api`、`/ws`、`/swagger-ui.html`、`/v3/api-docs` 转发到 API 网关，将 `/grafana/` 和 `/openmetadata/` 分别转发到 Grafana 与 OpenMetadata。宿主机端口和绑定地址可通过 `GUOYUAN_FRONTEND_PORT`（默认 `80`）与 `GUOYUAN_FRONTEND_BIND`（默认 `0.0.0.0`）调整；Grafana 与 OpenMetadata 路径可通过 `GUOYUAN_GRAFANA_URL`（默认 `/grafana`）和 `GUOYUAN_OPENMETADATA_URL`（默认 `/openmetadata`）覆盖。
 
 ## 本地开发
 
@@ -21,4 +21,4 @@ rtk proxy pnpm --dir frontend dev
 
 登录后从侧栏打开「资讯」（`/content`）。右上角可切换分栏阅读、紧凑表格和资讯卡片，三种布局共用筛选、搜索和详情。关键词搜索需启动 [资讯索引](../backend/data-service/README.md#资讯查询)。
 
-开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。数据血缘页默认使用 `http://127.0.0.1:8585`，可通过 `VITE_OPENMETADATA_URL` 设置 OpenMetadata 的公开地址。
+开发服务器将同源 `/api` 和 `/ws` 请求转发到网关。通过 [后端启动说明](../backend/README.md#启动认证注册发现和行情查询) 启用认证与行情 API。默认网关为 `http://127.0.0.1:18080`，Adminer 为 `http://127.0.0.1:18090`。使用其他网关地址时，在 `frontend/.env.local` 中设置 `GUOYUAN_GATEWAY_URL`。数据血缘页默认指向同源 `/openmetadata`，本地 Vite 直连独立实例时可通过 `VITE_OPENMETADATA_URL` 设置公开地址。

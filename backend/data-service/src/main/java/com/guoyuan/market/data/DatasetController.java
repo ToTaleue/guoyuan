@@ -21,14 +21,14 @@ class DatasetController {
     private final JdbcClient mysql;
     private final AssetCatalog catalog;
     private final WarehouseQuery warehouse;
-    private final URI metadataUrl;
+    private final String metadataUrl;
 
     DatasetController(JdbcClient mysql, AssetCatalog catalog, WarehouseQuery warehouse,
                       @Value("${guoyuan.openmetadata.base-url}") String metadataUrl) {
         this.mysql = mysql;
         this.catalog = catalog;
         this.warehouse = warehouse;
-        this.metadataUrl = URI.create(metadataUrl);
+        this.metadataUrl = metadataUrl;
     }
 
     @GetMapping("/api/data/datasets")
@@ -42,7 +42,7 @@ class DatasetController {
                     WHERE batch_id = :batch ORDER BY target_table
                     """).param("batch", batch).query((row, index) -> new Target(row.getString("target_table"),
                             row.getLong("row_count"), row.getString("status"))).list();
-            datasets.add(new Dataset(name, batch, results, metadataUrl.resolve("/table/guoyuan_clickhouse.default.guoyuan_data." + name + "/lineage")));
+            datasets.add(new Dataset(name, batch, results, OpenMetadataUrls.lineage(metadataUrl, name)));
         }
         return datasets;
     }

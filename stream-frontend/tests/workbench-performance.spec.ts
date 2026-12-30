@@ -10,7 +10,7 @@ const root = resolve(import.meta.dirname, '../..')
 test.skip(!url, 'Set WORKBENCH_PERF_URL to benchmark a running workbench')
 
 async function signIn(request: APIRequestContext) {
-  expect(url).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/)
+  expect(url).toMatch(/^http:\/\/127\.0\.0\.1(?::\d+)?$/)
   const username = process.env.GUOYUAN_AUTH_ADMIN_USERNAME || 'admin'
   const response = await request.post(`${url}/api/auth/login`, {
     data: { username, password: process.env.GUOYUAN_AUTH_ADMIN_PASSWORD },

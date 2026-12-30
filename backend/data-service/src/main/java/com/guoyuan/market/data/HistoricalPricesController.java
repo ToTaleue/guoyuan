@@ -32,7 +32,7 @@ class HistoricalPricesController {
     private static final LocalDate EXCLUSIVE_DATE_LIMIT = LocalDate.of(2300, 1, 1);
     private static final BigInteger MAX_ASSET_ID = BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE);
     private static final int MAX_RANGE_DAYS = 366;
-    private static final String LINEAGE_PATH = "/table/guoyuan_clickhouse.default.guoyuan_data.dwd_asset_daily/lineage";
+    private static final String LINEAGE_TABLE = "dwd_asset_daily";
 
     private final AssetCatalog assets;
     private final DailyPrices prices;
@@ -48,7 +48,7 @@ class HistoricalPricesController {
                                @Value("${guoyuan.openmetadata.base-url}") String openMetadataUrl) {
         this.assets = assets;
         this.prices = prices;
-        this.lineageUrl = URI.create(openMetadataUrl).resolve(LINEAGE_PATH);
+        this.lineageUrl = OpenMetadataUrls.lineage(openMetadataUrl, LINEAGE_TABLE);
     }
 
     @GetMapping

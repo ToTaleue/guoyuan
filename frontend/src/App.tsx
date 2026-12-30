@@ -51,7 +51,8 @@ async function prefetchPage(path: string, token: string) {
 const sessionKey = 'guoyuan.auth.session'
 const featuresEnabled = import.meta.env.VITE_FEATURES_ENABLED === 'true'
 const FeaturePage = lazy(() => import('./FeaturePage').then(module => ({ default: module.FeaturePage })))
-const dashboardUrl = `${import.meta.env.VITE_GRAFANA_URL || 'http://127.0.0.1:13000'}/d/guoyuan/services?refresh=10s&theme=light`
+const grafanaBase = (import.meta.env.VITE_GRAFANA_URL || '/grafana').replace(/\/+$/, '')
+const dashboardUrl = `${grafanaBase}/d/guoyuan/services?refresh=10s&theme=light`
 
 function MonitoringPage() {
   return <section className="market-page">

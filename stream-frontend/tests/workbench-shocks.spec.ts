@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('reconciles historical shock phases, drilldown and the workbench state matrix', async ({ page }) => {
   const url = process.env.WORKBENCH_URL
   test.skip(!url, 'Requires the authenticated workbench with the competition history and frozen models')
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url!)) throw Error('Local workbench only')
+  if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(url!)) throw Error('Local workbench only')
   const errors: string[] = []
   page.on('pageerror', e => errors.push(e.message))
   page.on('response', r => {
