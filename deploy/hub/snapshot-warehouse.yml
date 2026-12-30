@@ -1,7 +1,7 @@
 # The workbench restores the content package and uses Compose service discovery.
 services:
   nacos: !reset null
-  openmetadata-search:
+  content-search:
     profiles: !reset []
     volumes:
       - type: bind

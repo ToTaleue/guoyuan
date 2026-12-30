@@ -26,7 +26,6 @@ services:
     networks: [warehouse]
     depends_on:
       verify-workbench: {condition: service_completed_successfully}
-      lineage-init: {condition: service_completed_successfully, required: false}
     build:
       args:
         VITE_FEATURES_ENABLED: "true"

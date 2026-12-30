@@ -101,7 +101,7 @@ class WarehouseQualityTest {
 
     @Test
     void indicatorsAndDatasetCatalogExposeReadyBatchAndRejectInvalidRanges() {
-        var controller = new IndicatorController(mysql, catalog, warehouse, "http://metadata.test");
+        var controller = new IndicatorController(mysql, catalog, warehouse);
         var date = LocalDate.of(2026, 4, 1);
         when(warehouse.query(anyString(), eq(Map.of("batch", INDICATOR_BATCH)), eq(IndicatorController.CoverageRows.class)))
                 .thenReturn(new IndicatorController.CoverageRows(java.util.List.of(new IndicatorController.Coverage("7", date, date, 1))));
@@ -117,7 +117,7 @@ class WarehouseQualityTest {
         assertThat(series.points()).singleElement().satisfies(point -> assertThat(point.value()).isEqualByComparingTo("1.5"));
         assertThatThrownBy(() -> controller.observations(id, date, date)).isInstanceOf(ResponseStatusException.class).hasMessageContaining("400");
         assertThatThrownBy(() -> controller.observations(java.math.BigInteger.TEN, date, date.plusDays(1))).isInstanceOf(ResponseStatusException.class).hasMessageContaining("404");
-        var datasets = new DatasetController(mysql, catalog, warehouse, "http://metadata.test").datasets();
+        var datasets = new DatasetController(mysql, catalog, warehouse).datasets();
         assertThat(datasets).hasSize(3);
         assertThat(datasets.getFirst().targets()).singleElement().satisfies(target -> assertThat(target.rowCount()).isEqualTo(3));
     }

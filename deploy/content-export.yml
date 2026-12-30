@@ -7,7 +7,7 @@ x-export: &export
   bind: {create_host_path: false}
 
 services:
-  openmetadata-search:
+  content-search:
     volumes: [*export]
   import-content:
     volumes: [*export]

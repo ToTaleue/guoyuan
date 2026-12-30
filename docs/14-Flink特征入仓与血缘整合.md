@@ -37,7 +37,7 @@
 
 1. 登记 DWD 日行情和指标观测的 Parquet、回放 Kafka topic、Flink 作业、DWS 日频和跨资产特征、ADS 状态与事件。实际回放读的是交付包中的 DWD 文件，可从同一文件同时追到历史库的 DWD 表和特征计算路径。
 2. 登记模型和规则产物及其版本。状态能追到 DWS 输入和冻结模型，预警能追到风险向量、冻结规则和 MySQL 事件。关键字段关联 `batch_id`、来源文件与行号、`feature_version`、`model_version` 或 `rule_version`。滚动特征另需记录输入窗口口径，当前观测的来源行只能定位窗口末日。先按已验收批次幂等登记并读回血缘边，再确认 Flink 运行事件的自动采集范围。
-3. 在工作台增加特征与状态的血缘入口。抽查一条日特征、一条成交额派生的流动性特征和一条状态或预警，核对页面、目标表、OpenMetadata 边和源文件一致。 [现有血缘登记与字段映射](../deploy/openmetadata/register_lineage.py#L195) · [Flink 血缘接入设计](03-确定技术栈.md#数据血缘)
+3. 在工作台「数据血缘」页查看特征与状态的血缘图。抽查一条日特征、一条成交额派生的流动性特征和一条状态或预警，核对页面、目标表、血缘边、字段映射与源文件一致。 [数仓血缘实现](../backend/data-service/src/main/java/com/guoyuan/market/data/WarehouseLineageService.java) · [数仓血缘设计](09-数仓血缘设计.md)
 
 ## 表与查询
 
@@ -62,9 +62,9 @@
 docker compose up --build -d --wait --wait-timeout 1800
 ```
 
-启动先导入 DWD，校验历史包 ID、行情与指标批次，以及结果包的模型、规则、文件摘要，再把六张 DWS、ADS 和审计表装载到同一个 ClickHouse。按业务键排序读回行数和内容摘要后发布。用原卷再次启动会核对同一批次。工作台可查看冻结特征、状态与模式事件，实时预警消费和推送在评审环境暂停。OpenMetadata 登记这些结果原有的 Flink 计算路径和源文件。评审环境的网关通过 Compose 网络连接单副本服务。
+启动先导入 DWD，校验历史包 ID、行情与指标批次，以及结果包的模型、规则、文件摘要，再把六张 DWS、ADS 和审计表装载到同一个 ClickHouse。按业务键排序读回行数和内容摘要后发布。用原卷再次启动会核对同一批次。工作台可查看冻结特征、状态、模式事件及对应的 Flink 计算血缘路径与源文件，实时预警消费和推送在评审环境暂停。评审环境的网关通过 Compose 网络连接单副本服务。
 
-完整历史回放使用 `docker-compose.hub-replay.yml`。传入 `--profile lineage` 可一起登记血缘。回放启动 Kafka、Flink 和预警台账，核对结果后发布。从已发布的回放工程再导出下一版结果时，先指定一个已有的空父目录 `GUOYUAN_FEATURE_EXPORT_DIR`，在同一个工程下执行。
+完整历史回放使用 `docker-compose.hub-replay.yml`。回放启动 Kafka、Flink 和预警台账，核对结果后发布，血缘由 `data-service` 直接基于数仓与清单实时生成。从已发布的回放工程再导出下一版结果时，先指定一个已有的空父目录 `GUOYUAN_FEATURE_EXPORT_DIR`，在同一个工程下执行。
 
 ```bash
 docker compose -f docker-compose.hub-replay.yml run --rm --no-deps --build export-features

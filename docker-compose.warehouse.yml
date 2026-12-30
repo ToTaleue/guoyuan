@@ -1,23 +1,5 @@
 name: guoyuan-warehouse
 
-x-openmetadata-environment: &openmetadata-environment
-  DB_DRIVER_CLASS: com.mysql.cj.jdbc.Driver
-  DB_SCHEME: mysql
-  DB_PARAMS: allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
-  DB_HOST: mysql
-  DB_PORT: 3306
-  OM_DATABASE: openmetadata_db
-  DB_USER: openmetadata_user
-  DB_USER_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:?Set GUOYUAN_OPENMETADATA_DB_PASSWORD in .env}
-  ELASTICSEARCH_HOST: openmetadata-search
-  ELASTICSEARCH_PORT: 9200
-  SEARCH_TYPE: elasticsearch
-  PIPELINE_SERVICE_CLIENT_ENABLED: "false"
-  AUTHENTICATION_ENABLE_SELF_SIGNUP: "false"
-  BASE_PATH: ${GUOYUAN_OPENMETADATA_BASE_PATH:-/openmetadata}
-  SERVER_USE_FORWARDED_HEADERS: "true"
-  SERVER_HOST_API_URL: http://openmetadata-server:8585${GUOYUAN_OPENMETADATA_BASE_PATH:-/openmetadata}/api
-
 x-backend-healthcheck: &backend-healthcheck
   test:
     - CMD
@@ -121,7 +103,7 @@ services:
     depends_on:
       import-history:
         condition: service_completed_successfully
-      openmetadata-search:
+      content-search:
         condition: service_healthy
     environment:
       MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
@@ -239,10 +221,9 @@ services:
       SERVER_PORT: 18081
       GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_data?connectTimeout=3000&socketTimeout=5000
       GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
-      GUOYUAN_CONTENT_SEARCH_URL: ${GUOYUAN_CONTENT_SEARCH_URL:-http://openmetadata-search:9200}
+      GUOYUAN_CONTENT_SEARCH_URL: ${GUOYUAN_CONTENT_SEARCH_URL:-http://content-search:9200}
       GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
       GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD in .env}
-      GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-/openmetadata}
       GUOYUAN_S3_ENDPOINT: http://seaweedfs:8333
       GUOYUAN_S3_ACCESS_KEY: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
       GUOYUAN_S3_SECRET_KEY: ${GUOYUAN_S3_SECRET_KEY:?Set GUOYUAN_S3_SECRET_KEY in .env}
@@ -342,7 +323,6 @@ services:
       context: ./frontend
       args:
         VITE_GRAFANA_URL: ${GUOYUAN_GRAFANA_URL:-/grafana}
-        VITE_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-/openmetadata}
     depends_on:
       grafana: {condition: service_started}
       api-gateway:
@@ -357,8 +337,8 @@ services:
       timeout: 3s
       retries: 12
 
-  openmetadata-search:
-    profiles: [lineage, content, content-delivery]
+  content-search:
+    profiles: [content, content-delivery]
     image: docker.elastic.co/elasticsearch/elasticsearch:9.3.0
     environment:
       discovery.type: single-node
@@ -366,7 +346,7 @@ services:
       ES_JAVA_OPTS: -Xms1g -Xmx1g
       path.repo: /snapshots
     volumes:
-      - openmetadata-search-data:/usr/share/elasticsearch/data
+      - content-search-data:/usr/share/elasticsearch/data
       - type: bind
         source: ${GUOYUAN_CONTENT_PACKAGE_ROOT:-./cleaned-data/content-delivery}
         target: /snapshots
@@ -381,67 +361,10 @@ services:
       timeout: 5s
       retries: 36
 
-  openmetadata-db-init:
-    profiles: [lineage]
-    build: *history-build
-    entrypoint: ["python", "-u", "/app/openmetadata/init_database.py"]
-    environment:
-      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD in .env}
-      OPENMETADATA_DB_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:?Set GUOYUAN_OPENMETADATA_DB_PASSWORD in .env}
-    depends_on:
-      mysql:
-        condition: service_healthy
-
-  openmetadata-migrate:
-    profiles: [lineage]
-    image: ${GUOYUAN_OPENMETADATA_IMAGE:-docker.getcollate.io/openmetadata/server:2.1.1}
-    command: ["./bootstrap/openmetadata-ops.sh", "migrate"]
-    environment: *openmetadata-environment
-    depends_on:
-      openmetadata-db-init:
-        condition: service_completed_successfully
-      openmetadata-search:
-        condition: service_healthy
-
-  openmetadata-server:
-    profiles: [lineage]
-    image: ${GUOYUAN_OPENMETADATA_IMAGE:-docker.getcollate.io/openmetadata/server:2.1.1}
-    environment: *openmetadata-environment
-    ports:
-      - "127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}:8585"
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8586/healthcheck"]
-      interval: 5s
-      timeout: 5s
-      retries: 36
-    depends_on:
-      openmetadata-migrate:
-        condition: service_completed_successfully
-      openmetadata-search:
-        condition: service_healthy
-
-  lineage-init:
-    profiles: [lineage]
-    build: *history-build
-    entrypoint: ["python", "-u", "/app/openmetadata/register_lineage.py"]
-    environment:
-      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
-      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD in .env}
-      BASE_PATH: ${GUOYUAN_OPENMETADATA_BASE_PATH:-/openmetadata}
-      OPENMETADATA_ADMIN_EMAIL: ${GUOYUAN_OPENMETADATA_ADMIN_EMAIL:-admin@open-metadata.org}
-      OPENMETADATA_ADMIN_PASSWORD: ${GUOYUAN_OPENMETADATA_ADMIN_PASSWORD:-}
-      OPENMETADATA_TOKEN: ${GUOYUAN_OPENMETADATA_TOKEN:-}
-    volumes: *history-package
-    depends_on:
-      import-history:
-        condition: service_completed_successfully
-      openmetadata-server:
-        condition: service_healthy
-
 volumes:
   prometheus-data:
   mysql-data:
   clickhouse-data:
   seaweedfs:
-  openmetadata-search-data:
+  content-search-data:
   nacos-data:

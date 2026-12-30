@@ -48,11 +48,7 @@ services:
     networks: [warehouse]
     depends_on: !override
       history-mysql: {condition: service_healthy}
-  openmetadata-db-init:
-    networks: [warehouse]
-    depends_on: !override
-      history-mysql: {condition: service_healthy}
-  openmetadata-search:
+  content-search:
     networks: [warehouse]
     environment:
       ES_JAVA_OPTS: -Xms384m -Xmx384m -XX:MaxDirectMemorySize=128m -XX:ActiveProcessorCount=2
@@ -61,30 +57,7 @@ services:
     healthcheck:
       start_period: 180s
     volumes: !override
-      - openmetadata-search-data:/usr/share/elasticsearch/data
-  openmetadata-migrate:
-    networks: [warehouse]
-    depends_on:
-      import-history: {condition: service_completed_successfully}
-    environment:
-      JAVA_TOOL_OPTIONS: -Xms128m -Xmx512m -XX:ActiveProcessorCount=2
-  openmetadata-server:
-    networks: [warehouse]
-    depends_on:
-      publish-features: {condition: service_completed_successfully}
-    environment:
-      OPENMETADATA_HEAP_OPTS: -Xms128m -Xmx512m
-      JAVA_TOOL_OPTIONS: -XX:MaxDirectMemorySize=192m -XX:ActiveProcessorCount=2
-  lineage-init:
-    networks: [warehouse]
-    depends_on:
-      publish-features: {condition: service_completed_successfully}
-      alert-service: {condition: service_healthy}
-    volumes:
-      - feature-result:/result:ro
-      - alert-keys:/alerts:ro
-    environment:
-      GUOYUAN_FEATURE_LINEAGE: "true"
+      - content-search-data:/usr/share/elasticsearch/data
   auth-service:
     environment:
       GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-admin}
