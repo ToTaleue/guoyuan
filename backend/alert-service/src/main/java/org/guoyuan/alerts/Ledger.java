@@ -26,6 +26,36 @@ class Ledger {
     private final TransactionTemplate transaction;
     private final Policy rule;
     private final ObjectMapper json;
+    private final boolean roundsEnabled = Boolean.parseBoolean(System.getenv("GUOYUAN_REPLAY_ROUNDS_ENABLED"));
+    private volatile long round;
+
+    boolean roundsEnabled() { return roundsEnabled; }
+    long round() { return round; }
+    synchronized void advanceRound(long next) { round = Math.max(round, next); }
+
+    void initializeRounds() {
+        if (!roundsEnabled) return;
+        if (!hasRound("risk_daily")) db.execute("""
+                ALTER TABLE risk_daily ADD COLUMN replay_round BIGINT NOT NULL DEFAULT 0,
+                  DROP PRIMARY KEY, ADD PRIMARY KEY (rule_version,batch_id,wind_code,measure,trade_date,replay_round)
+                """);
+        if (!hasRound("alert_event")) db.execute("""
+                ALTER TABLE alert_event ADD COLUMN replay_round BIGINT NOT NULL DEFAULT 0,
+                  ADD INDEX replay_history (rule_version,replay_round,trade_date,published_at)
+                """);
+    }
+
+    private boolean hasRound(String table) {
+        return db.queryForObject("""
+                SELECT COUNT(*) FROM information_schema.columns WHERE table_schema=DATABASE()
+                    AND table_name=? AND column_name='replay_round'
+                """, Integer.class, table) > 0;
+    }
+
+    private String filter(long selected) {
+        return roundsEnabled ? " AND replay_round=" + selected : "";
+    }
+
 
     Ledger(JdbcTemplate db, TransactionTemplate transaction, Policy rule, ObjectMapper json) {
         this.db = db;
@@ -45,6 +75,7 @@ class Ledger {
 
     void save(List<Decision> rows) {
         if (rows.isEmpty()) return;
+        if (roundsEnabled) rows.forEach(r -> advanceRound(r.replayRound()));
         transaction.executeWithoutResult(tx -> {
             var decisions = rule.persistence() == null ? rows : applyReminders(rows);
             if (decisions.isEmpty()) return;
@@ -57,22 +88,30 @@ class Ledger {
                             "guoyuan-daily-v1", r.volatility95(), r.trainEnd()}).toList());
             // input_sha is NOT NULL. Conflicting retries fail closed under MySQL strict mode.
             db.batchUpdate("""
-                    INSERT INTO risk_daily (rule_version,batch_id,wind_code,measure,trade_date,input_sha,result)
-                    VALUES (?,?,?,?,?,?,?) AS incoming
+                    INSERT INTO risk_daily (rule_version,batch_id,wind_code,measure,trade_date,input_sha,result%s)
+                    VALUES (?,?,?,?,?,?,?%s) AS incoming
                     ON DUPLICATE KEY UPDATE input_sha =
                        IF(risk_daily.input_sha=incoming.input_sha,risk_daily.input_sha,NULL)
-                    """, decisions.stream().map(r -> new Object[]{rule.version(),r.batch(),r.code(),r.measure(),
-                            r.day(),r.inputHash(),r.payload()}).toList());
-            var alerts = decisions.stream().filter(r -> r.eventId()!=null).map(r -> new Object[]{r.eventId(),
-                    rule.version(), r.batch(),r.code(),r.measure(),r.day(),r.payload()}).toList();
+                    """.formatted(roundsEnabled ? ",replay_round" : "", roundsEnabled ? ",?" : ""),
+                    decisions.stream().map(r -> roundArgs(r.replayRound(), rule.version(),r.batch(),r.code(),r.measure(),
+                            r.day(),r.inputHash(),r.payload())).toList());
+            var alerts = decisions.stream().filter(r -> r.eventId()!=null).map(r -> roundArgs(r.replayRound(), r.eventId(),
+                    rule.version(), r.batch(),r.code(),r.measure(),r.day(),r.payload())).toList();
             if (!alerts.isEmpty()) db.batchUpdate("""
-                    INSERT INTO alert_event (event_id,rule_version,batch_id,wind_code,measure,trade_date,payload)
-                    VALUES (?,?,?,?,?,?,?) ON DUPLICATE KEY UPDATE event_id = event_id
-                    """, alerts);
+                    INSERT INTO alert_event (event_id,rule_version,batch_id,wind_code,measure,trade_date,payload%s)
+                    VALUES (?,?,?,?,?,?,?%s) ON DUPLICATE KEY UPDATE event_id = event_id
+                    """.formatted(roundsEnabled ? ",replay_round" : "", roundsEnabled ? ",?" : ""), alerts);
         });
     }
 
-    private record Series(String batch, String code, String measure) {}
+    private Object[] roundArgs(long selected, Object... values) {
+        if (!roundsEnabled) return values;
+        var args = java.util.Arrays.copyOf(values, values.length + 1);
+        args[values.length] = selected;
+        return args;
+    }
+
+    private record Series(String batch, String code, String measure, long replayRound) {}
     private record Observation(Series series, LocalDate day) {}
     private record Cursor(LocalDate day, Decision.Timing timing) {}
 
@@ -81,9 +120,9 @@ class Ledger {
     private Cursor latest(Series key) {
         var last = db.query("""
                 SELECT trade_date,result FROM risk_daily
-                WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?
+                WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?%s
                 ORDER BY trade_date DESC LIMIT 1 FOR UPDATE
-                """, (r,i) -> new Cursor(r.getObject(1, LocalDate.class),
+                """.formatted(filter(key.replayRound())), (r,i) -> new Cursor(r.getObject(1, LocalDate.class),
                 Decision.Timing.read(json.readTree(r.getString(2)), rule)),
                 rule.version(), key.batch(), key.code(), key.measure());
         return last.isEmpty() ? new Cursor(null, Decision.Timing.EMPTY) : last.getFirst();
@@ -94,7 +133,8 @@ class Ledger {
         var seen = new HashMap<Observation, String>();
         var decisions = new ArrayList<Decision>(rows.size());
         for (var row : rows) {
-            var key = new Series(row.batch(), row.code(), row.measure());
+            long selected = roundsEnabled ? row.replayRound() : 0L;
+            var key = new Series(row.batch(), row.code(), row.measure(), selected);
             String prior = seen.putIfAbsent(new Observation(key, row.day()), row.inputHash());
             if (prior != null) {
                 Policy.require(prior.equals(row.inputHash()), "Conflicting duplicate risk observation");
@@ -104,8 +144,8 @@ class Ledger {
             if (cursor.day() != null && !row.day().isAfter(cursor.day())) {
                 var stored = db.queryForList("""
                         SELECT input_sha FROM risk_daily WHERE rule_version=? AND batch_id=?
-                        AND wind_code=? AND measure=? AND trade_date=? FOR UPDATE
-                        """, String.class, rule.version(), row.batch(), row.code(), row.measure(), row.day());
+                        AND wind_code=? AND measure=? AND trade_date=?%s FOR UPDATE
+                        """.formatted(filter(selected)), String.class, rule.version(), row.batch(), row.code(), row.measure(), row.day());
                 Policy.require(stored.equals(List.of(row.inputHash())), "Conflicting or out-of-order risk observation");
                 continue;
             }
@@ -118,9 +158,9 @@ class Ledger {
 
     List<Pending> pending() {
         return db.query("""
-                SELECT event_id,payload FROM alert_event WHERE published_at IS NULL AND rule_version=?
+                SELECT event_id,payload FROM alert_event WHERE published_at IS NULL AND rule_version=?%s
                 ORDER BY seq LIMIT 128
-                """, (r,i) -> new Pending(r.getString(1), r.getString(2)), rule.version());
+                """.formatted(filter(round)), (r,i) -> new Pending(r.getString(1), r.getString(2)), rule.version());
     }
 
     void delivered(List<Pending> confirmed) {
@@ -131,56 +171,65 @@ class Ledger {
     }
 
     Stats stats() {
+        String filter = filter(round);
         return db.queryForObject("""
-                SELECT (SELECT COUNT(*) FROM risk_daily WHERE rule_version=?),
-                       COUNT(*),COUNT(*)-COUNT(published_at) FROM alert_event WHERE rule_version=?
-                """, (r,i) -> new Stats(r.getLong(1),r.getLong(2),r.getLong(3)), rule.version(), rule.version());
+                SELECT (SELECT COUNT(*) FROM risk_daily WHERE rule_version=?%s),
+                       COUNT(*),COUNT(*)-COUNT(published_at) FROM alert_event WHERE rule_version=?%s
+                """.formatted(filter, filter), (r,i) -> new Stats(r.getLong(1),r.getLong(2),r.getLong(3)), rule.version(), rule.version());
     }
 
     List<JsonNode> recentPublished() {
+        return recentPublished(round);
+    }
+
+    List<JsonNode> recentPublished(long selected) {
         return db.query("""
-                SELECT payload FROM alert_event WHERE rule_version=? AND published_at IS NOT NULL
+                SELECT payload FROM alert_event WHERE rule_version=? AND published_at IS NOT NULL%s
                 ORDER BY trade_date DESC, seq DESC LIMIT 30
-                """, (row, index) -> json.readTree(row.getString(1)), rule.version());
+                """.formatted(filter(selected)), (row, index) -> json.readTree(row.getString(1)), rule.version());
     }
 
     History history(String batch, String code, String measure, String before, int limit) {
+        long selected = round;
+        String filter = filter(selected);
         var current = db.query("""
-                SELECT result FROM risk_daily WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?
+                SELECT result FROM risk_daily WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?%s
                 ORDER BY trade_date DESC LIMIT 1
-                """, (r,i) -> json.readTree(r.getString(1)), rule.version(),batch,code,measure);
+                """.formatted(filter), (r,i) -> json.readTree(r.getString(1)), rule.version(),batch,code,measure);
         var events = db.query("""
                 SELECT payload FROM alert_event WHERE rule_version=? AND batch_id=? AND wind_code=? AND measure=?
-                    AND trade_date < ? ORDER BY trade_date DESC LIMIT ?
-                """, (r,i) -> json.readTree(r.getString(1)), rule.version(),batch,code,measure,before,limit);
+                    AND trade_date < ?%s ORDER BY trade_date DESC LIMIT ?
+                """.formatted(filter), (r,i) -> json.readTree(r.getString(1)), rule.version(),batch,code,measure,before,limit);
         var recent = db.query("""
-                SELECT payload FROM alert_event WHERE rule_version=? AND batch_id=?
+                SELECT payload FROM alert_event WHERE rule_version=? AND batch_id=?%s
                 ORDER BY trade_date DESC, wind_code ASC LIMIT 10
-                """, (r,i) -> json.readTree(r.getString(1)), rule.version(),batch);
-        return new History(current, events, recent, overview(batch));
+                """.formatted(filter), (r,i) -> json.readTree(r.getString(1)), rule.version(),batch);
+        return new History(current, events, recent, overview(batch, selected));
     }
 
     // Review the same persisted observations as the Python low-score cohort. Never modify the outbox.
     // The full descending primary key lets MySQL stop after depth rows in each lateral index scan.
     // Ordering by trade_date alone sorts every observation in the series on MySQL 8.4.
-    private List<Score> overview(String batch) {
+    private List<Score> overview(String batch, long selected) {
         int depth = rule.onset() == null ? 1 : rule.onset().quiet() + 1;
+        String filter = filter(selected);
+        String lateralFilter = roundsEnabled ? " AND r.replay_round=" + selected : "";
         var windows = new LinkedHashMap<Series, List<JsonNode>>();
         db.query("""
                 SELECT k.wind_code, k.measure, d.result FROM (
                     SELECT rule_version, batch_id, wind_code, measure
-                    FROM risk_daily WHERE rule_version=? AND batch_id=?
+                    FROM risk_daily WHERE rule_version=? AND batch_id=?%s
                     GROUP BY rule_version, batch_id, wind_code, measure
                 ) k JOIN LATERAL (
                     SELECT r.result, r.trade_date FROM risk_daily r
                     WHERE r.rule_version=k.rule_version AND r.batch_id=k.batch_id
-                      AND r.wind_code=k.wind_code AND r.measure=k.measure
+                      AND r.wind_code=k.wind_code AND r.measure=k.measure%s
                     ORDER BY r.rule_version DESC, r.batch_id DESC, r.wind_code DESC,
                              r.measure DESC, r.trade_date DESC LIMIT ?
                 ) d ON TRUE
                 ORDER BY k.wind_code, k.measure, d.trade_date DESC
-                """, r -> {
-                    var key = new Series(batch, r.getString(1), r.getString(2));
+                """.formatted(filter, lateralFilter), r -> {
+                    var key = new Series(batch, r.getString(1), r.getString(2), selected);
                     windows.computeIfAbsent(key, ignored -> new ArrayList<>(depth)).add(json.readTree(r.getString(3)));
                 }, rule.version(), batch, depth);
         return windows.values().stream().map(rows -> score(rows, rule.onset(), rule.gate())).toList();

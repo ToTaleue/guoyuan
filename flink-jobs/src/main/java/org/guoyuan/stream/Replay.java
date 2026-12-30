@@ -8,6 +8,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.ByteArrayDeserializer;
 import java.util.HexFormat;
@@ -27,6 +28,7 @@ public final class Replay implements AutoCloseable {
     private final ReplayFile prepared;
     private final byte[] snapshot;
     private final String resumeFrom;
+    private final long round;
     private boolean inRange;
     private String current;
     private long sent;
@@ -39,7 +41,7 @@ public final class Replay implements AutoCloseable {
         return last.seal == null ? LocalDate.parse(last.day()) : LocalDate.parse(last.seal).plusDays(1);
     }
 
-    private static Observation last(String broker, String snapshot) throws Exception {
+    private static ConsumerRecord<byte[], byte[]> tail(String broker) throws Exception {
         var partition = new TopicPartition(DailyJob.TOPIC, 0);
         var settings = Map.<String, Object>of("bootstrap.servers", broker, "enable.auto.commit", false);
         try (var reader = new KafkaConsumer<>(settings, new ByteArrayDeserializer(), new ByteArrayDeserializer())) {
@@ -49,12 +51,48 @@ public final class Replay implements AutoCloseable {
             if (end == 0) return null;
             reader.seek(partition, end - 1);
             for (var record : reader.poll(Duration.ofSeconds(15))) {
-                var header = record.headers().lastHeader("snapshot");
-                Observation.require(header != null && snapshot.equals(new String(header.value(), StandardCharsets.UTF_8)),
-                        "Different replay content. Select a separate Compose project and port.");
-                return Observation.parse(record.value(), record.partition(), record.offset());
+                return record;
             }
             throw new IllegalStateException("Cannot read replay tail safely");
+        }
+    }
+
+    static long round(org.apache.kafka.common.header.Headers headers) {
+        var header = headers.lastHeader("replay_round");
+        long round = header == null ? 0 : Long.parseLong(new String(header.value(), StandardCharsets.UTF_8));
+        Observation.require(round >= 0, "Invalid replay round");
+        return round;
+    }
+
+    private static String broker() {
+        return System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092");
+    }
+
+    static long currentRound() throws Exception {
+        var last = tail(broker());
+        return last == null ? 0 : round(last.headers());
+    }
+
+    static boolean isReset(org.apache.kafka.common.header.Headers headers) {
+        return headers.lastHeader("reset") != null;
+    }
+
+    private static Observation last(String broker, String snapshot, long round) throws Exception {
+        var record = tail(broker);
+        if (record == null || isReset(record.headers()) || round(record.headers()) != round) return null;
+        var header = record.headers().lastHeader("snapshot");
+        Observation.require(header != null && snapshot.equals(new String(header.value(), StandardCharsets.UTF_8)),
+                "Different replay content. Select a separate Compose project and port.");
+        return Observation.parse(record.value(), record.partition(), record.offset());
+    }
+
+    static void reset(long round) throws Exception {
+        var settings = Map.<String, Object>of("bootstrap.servers", broker(), "acks", "all", "enable.idempotence", true);
+        try (var producer = new KafkaProducer<>(settings, new StringSerializer(), new ByteArraySerializer())) {
+            var marker = new ProducerRecord<>(DailyJob.TOPIC, 0, "reset", new byte[0]);
+            marker.headers().add("reset", new byte[0]);
+            marker.headers().add("replay_round", Long.toString(round).getBytes(StandardCharsets.UTF_8));
+            producer.send(marker).get();
         }
     }
 
@@ -76,7 +114,7 @@ public final class Replay implements AutoCloseable {
         }
     }
 
-    private Replay(Options options, ReplayFile prepared, String snapshot, long startMs) throws Exception {
+    private Replay(Options options, ReplayFile prepared, String snapshot, long startMs, long round) throws Exception {
         var settings = new Properties();
         settings.put("bootstrap.servers", System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092"));
         settings.put("acks", "all");
@@ -86,8 +124,9 @@ public final class Replay implements AutoCloseable {
         this.prepared = prepared;
         this.snapshot = snapshot.getBytes(StandardCharsets.UTF_8);
         this.startMs = startMs;
+        this.round = round;
         long timer = System.nanoTime();
-        resumeFrom = boundary(last(settings.getProperty("bootstrap.servers"), snapshot)).toString();
+        resumeFrom = boundary(last(settings.getProperty("bootstrap.servers"), snapshot, round)).toString();
         tailMs = Duration.ofNanos(System.nanoTime() - timer).toMillis();
         if (options.pause() == 0) {
             settings.put("batch.size", 128 * 1024);
@@ -99,9 +138,11 @@ public final class Replay implements AutoCloseable {
     }
 
     private void send(String key, byte[] line) throws Exception {
+        if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
         if (error.get() != null) throw error.get();
         var message = new ProducerRecord<>(DailyJob.TOPIC, 0, key, line);
         message.headers().add("snapshot", snapshot);
+        message.headers().add("replay_round", Long.toString(round).getBytes(StandardCharsets.UTF_8));
         long timer = profile && sent == 0 ? System.nanoTime() : 0;
         producer.send(message, (meta, exception) -> {
             if (exception != null) error.compareAndSet(null, exception);
@@ -119,8 +160,15 @@ public final class Replay implements AutoCloseable {
         // a crash before the seal may repeat news, with the same event_id.
         var pending = new java.util.ArrayList<java.util.concurrent.Future<org.apache.kafka.clients.producer.RecordMetadata>>();
         for (var event : news) {
-            var record = new ProducerRecord<>(ReplayNews.TOPIC, 0, event.id(), event.value());
+            byte[] payload = event.value();
+            if (round != 0) {
+                var newsPayload = (com.fasterxml.jackson.databind.node.ObjectNode) Observation.JSON.readTree(payload);
+                newsPayload.put("replay_round", round);
+                payload = Observation.JSON.writeValueAsBytes(newsPayload);
+            }
+            var record = new ProducerRecord<>(ReplayNews.TOPIC, 0, event.id(), payload);
             record.headers().add("snapshot", snapshot);
+            record.headers().add("replay_round", Long.toString(round).getBytes(StandardCharsets.UTF_8));
             pending.add(producer.send(record));
         }
         for (var delivery : pending) delivery.get();
@@ -189,7 +237,13 @@ public final class Replay implements AutoCloseable {
 
     @Override
     public void close() {
-        producer.close();
+        // Drain outstanding sends before the control service writes the next round boundary.
+        boolean interrupted = Thread.interrupted();
+        try {
+            producer.close(Duration.ofSeconds(5));
+        } finally {
+            if (interrupted) Thread.currentThread().interrupt();
+        }
     }
 
     public static void main(String[] args) throws Exception {
@@ -198,14 +252,14 @@ public final class Replay implements AutoCloseable {
             ReplayControl.serve(options);
         } else {
             try (var prepared = options.prepare()) {
-                run(options, prepared, System.currentTimeMillis());
+                run(options, prepared, System.currentTimeMillis(), currentRound());
             }
         }
     }
 
-    static void run(Options options, ReplayFile prepared, long startMs) throws Exception {
+    static void run(Options options, ReplayFile prepared, long startMs, long round) throws Exception {
         String id = prepared == null ? hash("guoyuan.synthetic.v1") : prepared.snapshot;
-        try (var input = new Replay(options, prepared, id, startMs)) {
+        try (var input = new Replay(options, prepared, id, startMs, round)) {
             if (prepared == null) {
                 input.demo();
                 Observation.require(input.inRange, "No data in requested range");

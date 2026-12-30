@@ -35,6 +35,7 @@ final class RiskFactors {
                 "volatility_20","change_unit","state","state_name","kafka_partition","kafka_offset")) {
             payload.put(field, row.get(field));
         }
+        if (row.containsKey("replay_round")) payload.put("replay_round", row.get("replay_round"));
         payload.put("risk_version", VERSION);
         payload.put("train_end", trainingEnd);
         payload.put("volatility_95", high);

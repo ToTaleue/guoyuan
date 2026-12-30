@@ -66,6 +66,7 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
         for (String field : QUOTE_FIELDS) quote.put(field, row.get(field));
         // Preserve UInt64 revision precision across JavaScript and ClickHouse JSON.
         quote.put("revision", row.get("revision").toString());
+        if (row.containsKey("replay_round")) quote.put("replay_round", row.get("replay_round"));
         if (row.containsKey("producer_ms")) quote.put("producer_ms", row.get("producer_ms"));
         return quote;
     }
@@ -138,7 +139,7 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
             firstFeatureLogged = true;
         }
         if (liveQuotes) ctx.output(DailyJob.QUOTES, Observation.JSON.writeValueAsString(quote(row)));
-        out.collect(compactDaily ? DailyInsert.encode(row) : Observation.JSON.writeValueAsString(row));
+        out.collect(compactDaily ? DailyInsert.encode(row, Boolean.parseBoolean(System.getenv("REPLAY_ROUNDS_ENABLED"))) : Observation.JSON.writeValueAsString(row));
         if (window.size() == 21) window.remove(0);
         history.update(window);
     }

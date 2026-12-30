@@ -5,6 +5,27 @@
 .replay-page .market-panel h2 { font-size: 17px; margin: 0; font-weight: 600 }
 .replay-page .market-panel small, .replay-feed time { color: var(--muted); font-size: 12px }
 .replay-controls p { margin: 0; line-height: 1.75 }
+.replay-chart-heading { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px 10px }
+.replay-chart-heading strong { font-size: 18px; font-variant-numeric: tabular-nums }
+.replay-chart-heading span { font-size: 13px; color: var(--muted); font-variant-numeric: tabular-nums }
+.replay-asset-select { min-width: 220px; max-width: 100% }
+.replay-chart-container { position: relative }
+.replay-chart-pulse { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 1; pointer-events: none; will-change: transform }
+.replay-chart-pulse::before, .replay-chart-pulse::after { content: ''; position: absolute; width: 8px; height: 8px; border-radius: 50%; transform: translate(-50%, -50%); background: var(--accent) }
+.replay-chart-pulse::before { animation: replay-chart-pulse 1.4s ease-out infinite }
+@keyframes replay-chart-pulse {
+  0% { transform: translate(-50%, -50%) scale(1); opacity: 0.6 }
+  100% { transform: translate(-50%, -50%) scale(3.2); opacity: 0 }
+}
+@media (prefers-reduced-motion: reduce) {
+  .replay-chart-pulse::before { animation: none; opacity: 0 }
+}
+.replay-chart-fit { position: absolute; top: 8px; left: 8px; z-index: 2 }
+.replay-chart { position: relative; z-index: 0; width: 100%; height: clamp(340px, 43vh, 400px) }
+@media (max-width: 600px) {
+  .replay-asset-select { width: 100%; min-width: 0 }
+  .replay-chart { height: 280px }
+}
 :root[data-theme='light'] .replay-controls button.ant-btn-primary:not(:disabled) { color: white }
 .replay-feed { max-height: clamp(150px, 22vh, 250px); overflow-y: auto; scrollbar-width: thin; scroll-padding-block: 6px }
 .replay-feed:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px }

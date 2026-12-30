@@ -1,6 +1,8 @@
-# The workbench restores the content package and uses Compose service discovery.
+# The workbench restores the content package and enables Nacos discovery.
 services:
-  nacos: !reset null
+  nacos:
+    ports: !override
+      - "127.0.0.1:${GUOYUAN_NACOS_CONSOLE_PORT:-18880}:8080"
   content-search:
     profiles: !reset []
     volumes:
@@ -13,10 +15,6 @@ services:
     profiles: !reset []
     networks: [warehouse]
   auth-service:
-    depends_on:
-      nacos: !reset null
-    environment:
-      GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
     healthcheck:
       start_period: 120s
   data-service:
@@ -27,32 +25,16 @@ services:
         read_only: true
         bind: {create_host_path: false}
     depends_on:
-      nacos: !reset null
       import-content:
         condition: service_completed_successfully
         required: true
     environment:
-      GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
       GUOYUAN_QUALITY_CONTENT_MANIFEST: /content-manifest.json
     healthcheck:
       start_period: 120s
   push-service:
-    depends_on:
-      nacos: !reset null
-    environment:
-      GUOYUAN_NACOS_DISCOVERY_ENABLED: "false"
     healthcheck:
       start_period: 120s
   api-gateway:
-    environment:
-      SPRING_APPLICATION_JSON: >-
-        {"spring":{"cloud":{"nacos":{"discovery":{"enabled":false}},"discovery":{"client":{"simple":{"instances":{
-          "auth-service":[{"uri":"http://auth-service:18084"}],
-          "data-service":[{"uri":"http://data-service:18081"}],
-          "push-service":[{"uri":"http://push-service:18085"}]
-        }}}}}}}
     healthcheck:
       start_period: 120s
-
-volumes:
-  nacos-data: !reset null

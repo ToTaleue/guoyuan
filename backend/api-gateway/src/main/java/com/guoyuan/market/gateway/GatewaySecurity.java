@@ -53,7 +53,7 @@ class GatewaySecurity {
                         .pathMatchers(HttpMethod.GET, "/api/data/graphiql").permitAll()
                         .pathMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/v3/api-docs/auth", "/v3/api-docs/data").permitAll()
-                        .pathMatchers(HttpMethod.POST, "/api/replay/start").access((authentication, context) ->
+                        .pathMatchers(HttpMethod.POST, "/api/replay/start", "/api/replay/reset").access((authentication, context) ->
                                 authentication.<AuthorizationResult>map(authenticated -> new AuthorizationDecision(
                                         authenticated instanceof JwtAuthenticationToken jwt
                                                 && jwt.getToken().getClaimAsStringList("roles") != null

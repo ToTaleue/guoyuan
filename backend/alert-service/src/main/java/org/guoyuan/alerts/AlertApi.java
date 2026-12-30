@@ -32,8 +32,8 @@ class AlertApi {
     }
 
     @GetMapping("/alerts/recent")
-    List<JsonNode> recentPublished() {
-        return ledger.recentPublished();
+    List<JsonNode> recentPublished(@RequestParam(required=false) Long round) {
+        return round == null ? ledger.recentPublished() : ledger.recentPublished(round);
     }
 
     @GetMapping("/alerts")

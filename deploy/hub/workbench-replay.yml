@@ -1,0 +1,347 @@
+# Isolated real-time replay stack wired into the integrated workbench.
+# Keeps its own Kafka, Flink, ClickHouse, MySQL, Redis, SeaweedFS, alert and feed services
+# so precomputed snapshot stores and verification contracts stay untouched.
+
+x-replay-ready: &replay-ready
+  interval: 5s
+  timeout: 4s
+  retries: 40
+  start_period: 10s
+
+x-replay-runner: &replay-runner
+  image: guoyuan-daily:${COMPOSE_PROJECT_NAME}
+  build: ./flink-jobs
+  pull_policy: never
+
+x-replay-flink: &replay-flink
+  <<: *replay-runner
+  volumes:
+    - replay-write-keys:/run/guoyuan:ro
+    - type: bind
+      source: ${REPLAY_DIR:-./data/workbench-news-linked-replay}
+      target: /replay
+      read_only: true
+      bind: {create_host_path: false}
+  environment: &replay-properties
+    REPLAY_ROUNDS_ENABLED: "true"
+    EVENT_Z: ${EVENT_Z:-3}
+    EVENT_CONFIRM: ${EVENT_CONFIRM:-2}
+    EVENT_HORIZON: ${EVENT_HORIZON:-5}
+    PROFILE_FEATURES: ${PROFILE_FEATURES:-false}
+    REPLAY_COMPUTE_PARALLELISM: ${REPLAY_COMPUTE_PARALLELISM:-1}
+    REPLAY_DAILY_DISABLE_CHAINING: ${REPLAY_DAILY_DISABLE_CHAINING:-false}
+    REPLAY_DAILY_BATCH_ROWS: ${REPLAY_DAILY_BATCH_ROWS:-4096}
+    REPLAY_DAILY_FLUSH_MS: ${REPLAY_DAILY_FLUSH_MS:-30}
+    REPLAY_DAILY_COMPACT: ${REPLAY_DAILY_COMPACT:-true}
+    REPLAY_DAILY_IN_FLIGHT: ${REPLAY_DAILY_IN_FLIGHT:-1}
+    REPLAY_LIVE_QUOTES_ENABLED: ${REPLAY_LIVE_QUOTES_ENABLED:-true}
+    REPLAY_BUFFER_TIMEOUT_MS: ${REPLAY_BUFFER_TIMEOUT_MS:-10}
+    ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-2.3.1.jar
+    FLINK_PROPERTIES: |
+      jobmanager.rpc.address: jobmanager
+      rest.address: jobmanager
+      rest.bind-address: 0.0.0.0
+      jobmanager.memory.process.size: 1280m
+      taskmanager.memory.process.size: 2048m
+      taskmanager.numberOfTaskSlots: ${REPLAY_TASK_SLOTS:-2}
+      parallelism.default: 1
+      execution.checkpointing.storage: filesystem
+      execution.checkpointing.dir: s3://guoyuan-state/checkpoints
+      execution.checkpointing.savepoint-dir: s3://guoyuan-state/savepoints
+      execution.checkpointing.max-concurrent-checkpoints: 1
+      execution.checkpointing.timeout: 120s
+      execution.checkpointing.min-pause: 3s
+      execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
+      restart-strategy.type: fixed-delay
+      restart-strategy.fixed-delay.attempts: 15
+      restart-strategy.fixed-delay.delay: 5s
+      s3.endpoint: http://seaweedfs:8333
+      s3.path.style.access: true
+      s3.connection.ssl.enabled: false
+
+services:
+  replay-keys:
+    image: chrislusf/seaweedfs:4.57
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/bootstrap/keys.sh"]
+    networks: [replay]
+    volumes:
+      - ./deploy/init/keys.sh:/bootstrap/keys.sh:ro
+      - replay-read-keys:/read
+      - replay-write-keys:/write
+      - replay-alert-keys:/alerts
+      - replay-mysql-admin:/admin
+      - replay-archive-keys:/archive
+
+  replay-kafka:
+    image: apache/kafka:4.3.2
+    networks:
+      replay:
+        aliases: [kafka]
+    environment:
+      KAFKA_NODE_ID: "1"
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,INTERNAL:PLAINTEXT
+      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: "0"
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx512m
+    volumes:
+      - replay-kafka-data:/var/lib/kafka/data
+    healthcheck:
+      <<: *replay-ready
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --list >/dev/null"]
+      interval: 15s
+      timeout: 10s
+
+  replay-topics:
+    image: apache/kafka:4.3.2
+    networks: [replay]
+    depends_on:
+      replay-kafka: {condition: service_healthy}
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - |
+        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered guoyuan.replay.quotes.v1 news.received; do
+          /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
+            --topic "$$topic" --partitions 1 --replication-factor 1 --config retention.ms=-1
+        done
+
+  replay-seaweedfs:
+    image: chrislusf/seaweedfs:4.57
+    networks:
+      replay:
+        aliases: [seaweedfs]
+    depends_on:
+      replay-keys: {condition: service_completed_successfully}
+    entrypoint: ["/bin/sh", "/bootstrap/seaweed.sh"]
+    tmpfs: [/run/iam]
+    volumes:
+      - ./deploy/init/seaweed.sh:/bootstrap/seaweed.sh:ro
+      - replay-write-keys:/write:ro
+      - replay-archive-keys:/archive:ro
+      - replay-seaweed-data:/data
+    healthcheck:
+      <<: *replay-ready
+      test:
+        - CMD-SHELL
+        - >-
+          wget -qO /dev/null http://127.0.0.1:8333/status &&
+          wget -qO /dev/null http://127.0.0.1:8888/buckets/guoyuan-state/ &&
+          wget -qO /dev/null http://127.0.0.1:8888/buckets/guoyuan-archive/
+
+  replay-clickhouse:
+    image: clickhouse/clickhouse-server:26.8.56.12
+    environment:
+      CLICKHOUSE_ALWAYS_RUN_INITDB_SCRIPTS: "1"
+    networks:
+      replay:
+        aliases: [clickhouse]
+    depends_on:
+      replay-keys: {condition: service_completed_successfully}
+    volumes:
+      - replay-ch-data:/var/lib/clickhouse
+      - replay-write-keys:/write:ro
+      - replay-read-keys:/read:ro
+      - ./deploy/init/01-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      - ./deploy/init/02-roles.sh:/docker-entrypoint-initdb.d/02-roles.sh:ro
+      - ./deploy/init/replay-rounds.sh:/docker-entrypoint-initdb.d/03-replay-rounds.sh:ro
+    healthcheck:
+      <<: *replay-ready
+      test:
+        - CMD-SHELL
+        - >-
+          clickhouse-client -q 'SELECT gap FROM guoyuan.cep_match LIMIT 0' &&
+          clickhouse-client -q 'SELECT indicator_version, event_types, feature_contributions FROM guoyuan.daily LIMIT 0'
+          && clickhouse-client -q 'SELECT group_version, liquidity_20 FROM guoyuan.market_group LIMIT 0'
+          && clickhouse-client -q 'SHOW CREATE USER stream_reader' >/dev/null
+
+  replay-redis:
+    image: redis:8.2.12
+    networks:
+      replay:
+        aliases: [redis]
+    depends_on:
+      replay-keys: {condition: service_completed_successfully}
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        printf 'requirepass %s\n' "$$(cat /read/redis)" > /data/redis.conf
+        exec /usr/local/bin/docker-entrypoint.sh redis-server /data/redis.conf --save '' --appendonly no
+    volumes:
+      - replay-read-keys:/read:ro
+    tmpfs: [/data]
+    healthcheck:
+      <<: *replay-ready
+      test: ["CMD-SHELL", "REDISCLI_AUTH=$$(cat /read/redis) redis-cli ping | grep -q PONG"]
+
+  replay-jobmanager:
+    <<: *replay-flink
+    command: ["standalone-job"]
+    networks:
+      replay:
+        aliases: [jobmanager]
+    environment:
+      <<: *replay-properties
+      RESTORE_FROM: ${RESTORE_FROM:-}
+    depends_on:
+      replay-seaweedfs: {condition: service_healthy}
+      replay-topics: {condition: service_completed_successfully}
+      replay-clickhouse: {condition: service_healthy}
+    healthcheck:
+      <<: *replay-ready
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/overview >/dev/null"]
+
+  replay-taskmanager:
+    <<: *replay-flink
+    command: ["taskmanager"]
+    networks: [replay]
+    depends_on:
+      replay-jobmanager: {condition: service_started}
+
+  replay:
+    <<: *replay-runner
+    command: ["replay", "serve"]
+    networks:
+      replay:
+      features:
+        aliases: [workbench-replay-control]
+    environment:
+      REPLAY_ROUNDS_ENABLED: "true"
+      REPLAY_MODE: ${REPLAY_MODE:-file}
+      DAY_PAUSE_MS: ${DAY_PAUSE_MS:-250}
+      CHECK_LATE: ${CHECK_LATE:-false}
+      PROFILE_FEATURES: ${PROFILE_FEATURES:-false}
+      FROM_DAY: ${FROM_DAY:-2025-10-01}
+      UNTIL_DAY: ${UNTIL_DAY:-2026-04-30}
+      JAVA_TOOL_OPTIONS: -Xmx256m
+    volumes:
+      - type: bind
+        source: ${REPLAY_DIR:-./data/workbench-news-linked-replay}
+        target: /replay
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      replay-topics: {condition: service_completed_successfully}
+      replay-jobmanager: {condition: service_healthy}
+      replay-taskmanager: {condition: service_started}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/status >/dev/null"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
+  replay-mysql:
+    image: mysql:8.4.13.1
+    networks:
+      replay:
+        aliases: [mysql]
+    depends_on:
+      replay-keys: {condition: service_completed_successfully}
+    environment:
+      MYSQL_ROOT_PASSWORD_FILE: /admin/mysql_root
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_DATABASE: guoyuan_alerts
+      MYSQL_USER: alert_service
+      MYSQL_PASSWORD_FILE: /alerts/alerts_mysql
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_bin", "--default-time-zone=+00:00"]
+    volumes:
+      - replay-mysql-admin:/admin:ro
+      - replay-alert-keys:/alerts:ro
+      - replay-mysql-data:/var/lib/mysql
+    healthcheck:
+      <<: *replay-ready
+      test: ["CMD-SHELL", "MYSQL_PWD=$$(cat /alerts/alerts_mysql) mysql --protocol=TCP -h 127.0.0.1 -ualert_service -Dguoyuan_alerts -e 'SELECT 1' >/dev/null"]
+
+  replay-alert-service:
+    image: guoyuan-alerts:${COMPOSE_PROJECT_NAME}
+    build: ./backend/alert-service
+    pull_policy: never
+    networks:
+      replay:
+        aliases: [alert-service]
+    depends_on:
+      replay-mysql: {condition: service_healthy}
+      replay-topics: {condition: service_completed_successfully}
+    environment:
+      REPLAY_MODE: ${REPLAY_MODE:-file}
+      GUOYUAN_REPLAY_ROUNDS_ENABLED: "true"
+      ALERT_PROFILE: ${ALERT_PROFILE:-balanced}
+      ALERT_PUBLISH: ${ALERT_PUBLISH:-true}
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    volumes:
+      - replay-alert-keys:/run/guoyuan:ro
+      - type: bind
+        source: ${REPLAY_RULE_DIR:-${GUOYUAN_FEATURE_PACKAGE_DIR:-./cleaned-data/feature-package}/rule}
+        target: /rules
+        read_only: true
+        bind: {create_host_path: false}
+
+  replay-dashboard:
+    image: guoyuan-dashboard:${COMPOSE_PROJECT_NAME}
+    build:
+      context: .
+      dockerfile: backend/feature-service/Dockerfile
+    pull_policy: never
+    networks:
+      replay:
+      features:
+        aliases: [workbench-replay-feed]
+    environment:
+      SERVER_COMPRESSION_ENABLED: "true"
+      GUOYUAN_REPLAY_ROUNDS_ENABLED: "true"
+      GUOYUAN_REPLAY_LIVE_QUOTES_ENABLED: ${REPLAY_LIVE_QUOTES_ENABLED:-true}
+      GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS: ${GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS:-40}
+      GUOYUAN_REPLAY_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80}}
+      SPRING_DATA_REDIS_HOST: redis
+      SPRING_DATA_REDIS_TIMEOUT: 650ms
+      SPRING_DATA_REDIS_CONNECT_TIMEOUT: 650ms
+      JAVA_TOOL_OPTIONS: -Xmx384m
+    volumes:
+      - replay-read-keys:/run/guoyuan:ro
+      - type: bind
+        source: ${GUOYUAN_FEATURE_PACKAGE_DIR:-./cleaned-data/feature-package}/research
+        target: /research
+        read_only: true
+        bind: {create_host_path: false}
+    depends_on:
+      replay-clickhouse: {condition: service_healthy}
+      replay-redis: {condition: service_healthy}
+      replay-jobmanager: {condition: service_started}
+      replay-taskmanager: {condition: service_started}
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -ec
+        - |
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          printf 'GET /api/stream/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          read -r status <&3
+          [[ "$$status" == *" 200 "* ]]
+      interval: 4s
+      timeout: 4s
+      start_period: 120s
+      retries: 30
+
+networks:
+  replay:
+
+volumes:
+  replay-read-keys:
+  replay-write-keys:
+  replay-kafka-data:
+  replay-ch-data:
+  replay-seaweed-data:
+  replay-mysql-data:
+  replay-alert-keys:
+  replay-mysql-admin:
+  replay-archive-keys:

@@ -40,6 +40,7 @@ class ReplayQuotes {
     private Thread reader;
     private volatile boolean running;
     private boolean changed;
+    private long round;
     private long lastBroadcast = System.nanoTime() - BURST_INTERVAL;
     private long lastBurst = lastBroadcast - BURST_HOLD;
 
@@ -56,7 +57,17 @@ class ReplayQuotes {
         publishIfDue(0);
     }
 
+    private void alignRound() {
+        long current = updates.round();
+        if (round == current) return;
+        latest.clear();
+        round = current;
+        changed = false;
+    }
+
     synchronized void merge(JsonNode row) {
+        if (!updates.acceptRound(row.path("replay_round").asLong(0))) return;
+        alignRound();
         var key = new Asset(row.required("batch_id").asString(), row.required("wind_code").asString(),
                 row.required("measure").asString());
         var day = LocalDate.parse(row.required("trade_date").asString());
@@ -71,16 +82,19 @@ class ReplayQuotes {
     }
 
     synchronized List<JsonNode> snapshot() {
+        alignRound();
         return latest.values().stream().map(Quote::row).toList();
     }
 
     private synchronized void publishIfDue(int polledRows) {
+        alignRound();
         long now = System.nanoTime();
         // A 39-asset demo seal fits in one ordinary poll. Slow sustained bursts to at most 10 snapshots/s.
         if (polledRows >= BURST_POLL_ROWS) lastBurst = now;
         long interval = now - lastBurst < BURST_HOLD ? BURST_INTERVAL : BROADCAST_INTERVAL;
         if (!changed || now - lastBroadcast < interval) return;
-        updates.publishReplay(snapshot());
+        if (updates.roundsEnabled()) updates.publishReplay(snapshot(), round);
+        else updates.publishReplay(snapshot());
         lastBroadcast = now;
         changed = false;
     }

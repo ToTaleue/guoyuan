@@ -31,6 +31,10 @@ final class DailyInsert {
     private DailyInsert() {}
 
     static String encode(Map<String, Object> row) throws IOException {
+        return encode(row, false);
+    }
+
+    static String encode(Map<String, Object> row, boolean rounds) throws IOException {
         var output = new StringWriter(1024);
         try (var json = Observation.JSON.getFactory().createGenerator(output)) {
             json.writeStartArray();
@@ -43,6 +47,7 @@ final class DailyInsert {
                     writeValue(json, value);
                 }
             }
+            if (rounds) writeValue(json, row.getOrDefault("replay_round", 0L));
             json.writeEndArray();
         }
         return output.toString();

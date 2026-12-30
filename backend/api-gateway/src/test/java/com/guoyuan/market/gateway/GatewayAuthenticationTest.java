@@ -138,6 +138,9 @@ class GatewayAuthenticationTest {
         gateway.post().uri("/api/replay/start").exchange().expectStatus().isUnauthorized();
         gateway.post().uri("/api/replay/start").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
                 .exchange().expectStatus().isForbidden();
+        gateway.post().uri("/api/replay/reset").exchange().expectStatus().isUnauthorized();
+        gateway.post().uri("/api/replay/reset").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
+                .exchange().expectStatus().isForbidden();
     }
 
     @Test

@@ -87,7 +87,7 @@ spring:
             - id: replay-control
               uri: http://workbench-replay-control:8080
               predicates:
-                - Path=/api/replay/status,/api/replay/start
+                - Path=/api/replay/status,/api/replay/start,/api/replay/reset
               filters:
                 - StripPrefix=2
                 - RemoveRequestHeader=Cookie

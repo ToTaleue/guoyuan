@@ -67,22 +67,27 @@ class Warehouse {
 
     // Read key columns for every day, then materialize the wide feature vectors only at the last date.
     List<JsonNode> latest() {
+        return latest(null);
+    }
+
+    List<JsonNode> latest(Long round) {
         if (integrated) {
             return query("SELECT * FROM guoyuan_data.feature_latest ORDER BY batch_id, wind_code, measure", Map.of());
         }
+        String filter = round == null ? "" : " WHERE replay_round = " + round;
         return query("""
             WITH latest AS (
                 SELECT batch_id, wind_code, measure, max(trade_date) AS last_date, count() AS observations
-                FROM guoyuan.daily FINAL GROUP BY batch_id, wind_code, measure
+                FROM guoyuan.daily FINAL%s GROUP BY batch_id, wind_code, measure
             )
-            SELECT d.*, s.observations, (SELECT count() FROM guoyuan.late FINAL) AS late_count
+            SELECT d.*, s.observations, (SELECT count() FROM guoyuan.late FINAL%s) AS late_count
             FROM (
                 SELECT * FROM guoyuan.daily FINAL
-                WHERE (batch_id, wind_code, measure, trade_date) IN
+                WHERE %s(batch_id, wind_code, measure, trade_date) IN
                      (SELECT batch_id, wind_code, measure, last_date FROM latest)
             ) AS d INNER JOIN latest AS s USING (batch_id, wind_code, measure)
             ORDER BY d.batch_id, d.wind_code, d.measure
-            """, Map.of());
+            """.formatted(filter, filter, round == null ? "" : "replay_round = " + round + " AND "), Map.of());
     }
 
     private static void range(String batch, int limit, LocalDate before) {
