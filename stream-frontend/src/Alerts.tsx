@@ -115,7 +115,7 @@ export function Alerts({ row, connected, alertId, assets, choose }: {
   return <article className="panel risk" aria-label="高波动预警">
     <div className="row risk-head">
       <div><h3>高波动预警</h3>
-        {status && !status.disabled && <span className="rule-label">{label[status.profile]} · 回放</span>}</div>
+        {status && !status.disabled && <span className="rule-label">{label[status.profile] ?? (status.profile || '未知')} · 回放</span>}</div>
       <Segmented aria-label="预警范围" size="small" options={['全部资产', '当前资产']} value={scope} onChange={setScope}/>
     </div>
     {failed ? <p role="status" className="note">预警服务暂不可用，正在重试。</p> :

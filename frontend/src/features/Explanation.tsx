@@ -38,7 +38,7 @@ export function Explanation({ row, read }: { row: FeatureRow; read: Reader }) {
   const catalog = useQuery<Entry[]>(read, 'catalog')
   const [global, setGlobal] = useState(false)
   const labels = new Map(catalog.data?.filter(item => item.versionId === row.featureVersion
-    || item.versionId === row.indicatorVersion || item.versionId === 'guoyuan-equity-inputs-v1')
+    || item.versionId === (row.indicatorVersion ?? 'guoyuan-indicators-v1') || item.versionId === 'guoyuan-equity-inputs-v1')
     .map(item => [item.definition.key, item.definition.label]))
   return <>
     <div className="fh-tools fh-explain-options">
