@@ -28,13 +28,16 @@ rtk proxy env GUOYUAN_PACKAGE_DIR=./cleaned-data/warehouse-calendar-cleaned \
 ```sh
 uv run --python 3.13 --script data-pipelines/replay/prepare.py \
   --warehouse cleaned-data/warehouse --models cleaned-data/feature-package/models.json \
-  --output data/workbench-alert-replay
+  --content cleaned-data/content/content.jsonl \
+  --output data/workbench-alert-replay-news
 
-REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay \
+REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay-news \
   RULE_DIR=./cleaned-data/feature-package/rule FROM_DAY=2025-10-01 UNTIL_DAY=2026-04-30 \
   docker compose -p guoyuan-workbench-real-replay -f docker-compose.stream.yml \
     -f deploy/workbench-replay.yml --profile replay up --build -d --wait
 ```
+
+`--content` 为可选参数。资讯按交易日对齐，非交易日的记录顺延至下一个观测日，每日最多 8 条，使用离线关键词和资产匹配规则标记情绪与预警。可选 `--content-ids` 接收主库导出的 `source_type,source_record_key,content_id` CSV，未关联时保留来源记录键。资讯通过独立的 `news.received` topic 发布，页面实时展示并补读最近 50 条。模拟模式提供标记为「模拟」的资讯。
 
 管理员登录后打开「实时回放」，等推送连接后点击「开始回放」。展开预警可查看触发值、阈值和规则版本。重连后页面补读最近 30 条已发送预警，并按事件 ID 合并。所有已登录账号可查看本次回放。
 
@@ -48,7 +51,7 @@ REPLAY_MODE=demo docker compose -p guoyuan-workbench-demo-replay \
 浏览器验收使用待开始的回放工程。以下命令验证真实行情模式收到 WebSocket 预警和重连补读。验收模拟模式时，将 `REPLAY_MODE` 改为 `demo`。
 
 ```sh
-WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file \
+WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file REPLAY_NEWS_EXPECTED=true \
   node --env-file=.env stream-frontend/node_modules/@playwright/test/cli.js \
   test -c stream-frontend/playwright.config.ts workbench-replay.spec.ts
 ```
