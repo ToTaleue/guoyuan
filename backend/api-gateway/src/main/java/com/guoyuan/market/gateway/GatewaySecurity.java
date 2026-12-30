@@ -6,8 +6,11 @@ import java.util.Set;
 import reactor.core.publisher.Mono;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.cloud.gateway.filter.GatewayFilterChain;
+import org.springframework.cloud.gateway.filter.GlobalFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
 import org.springframework.http.HttpCookie;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authorization.AuthorizationDecision;
@@ -28,6 +31,7 @@ import org.springframework.security.web.server.SecurityWebFilterChain;
 import org.springframework.security.web.server.context.NoOpServerSecurityContextRepository;
 import org.springframework.security.web.server.util.matcher.ServerWebExchangeMatchers;
 import org.springframework.util.StringUtils;
+import org.springframework.web.server.ServerWebExchange;
 
 @Configuration(proxyBeanMethods = false)
 @EnableWebFluxSecurity
@@ -77,6 +81,33 @@ class GatewaySecurity {
                         }))
                         .jwt(Customizer.withDefaults()))
                 .build();
+    }
+
+    @Bean
+    GlobalFilter replaySessionExpiry() {
+        return new ReplaySessionExpiryFilter();
+    }
+
+    private static final class ReplaySessionExpiryFilter implements GlobalFilter, Ordered {
+        @Override
+        public int getOrder() {
+            return 0;
+        }
+
+        @Override
+        public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
+            if (!"/ws/replay".equals(exchange.getRequest().getPath().value())) {
+                return chain.filter(exchange);
+            }
+            String header = "X-Guoyuan-Session-Expires-At";
+            var request = exchange.getRequest().mutate().headers(headers -> headers.remove(header)).build();
+            return exchange.getPrincipal()
+                    .ofType(JwtAuthenticationToken.class)
+                    .flatMap(jwt -> Mono.justOrEmpty(jwt.getToken().getExpiresAt()))
+                    .map(expiresAt -> request.mutate().header(header, String.valueOf(expiresAt.toEpochMilli())).build())
+                    .defaultIfEmpty(request)
+                    .flatMap(upstream -> chain.filter(exchange.mutate().request(upstream).build()));
+        }
     }
 
     @Bean

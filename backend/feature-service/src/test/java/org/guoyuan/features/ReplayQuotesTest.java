@@ -4,6 +4,7 @@ import java.net.URI;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
@@ -51,6 +52,8 @@ class ReplayQuotesTest {
     private void connect(String path, AtomicReference<TextMessage> received) throws Exception {
         var session = mock(WebSocketSession.class);
         when(session.getUri()).thenReturn(URI.create(path));
+        when(session.getHandshakeHeaders()).thenReturn(new HttpHeaders());
+        when(session.getId()).thenReturn(path);
         when(session.isOpen()).thenReturn(true);
         doAnswer(call -> { received.set(call.getArgument(0)); return null; }).when(session).sendMessage(any());
         updates.afterConnectionEstablished(session);

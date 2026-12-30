@@ -105,8 +105,8 @@ def normalized_event(message, scenario, replay_id: str, sequence: int) -> tuple[
         asset_ids = payload.get("asset_ids", [])
         if not isinstance(asset_ids, list) or any(not isinstance(value, str) for value in asset_ids):
             raise ValueError("news asset_ids must be a string list")
-        normalized = {"source_record_key": f"tree:{source_event_id}", "title": title, "body": body,
-                      "publisher": {"key": f"tree:{source}", "name": source, "type": "organization"},
+        normalized = {"source_record_key": f"news:{source_event_id}", "title": title, "body": body,
+                      "publisher": {"key": f"news:{source}", "name": source, "type": "organization"},
                       "source_url": payload.get("link") if isinstance(payload.get("link"), str) else None,
                       "images": images, "asset_ids": list(dict.fromkeys(asset_ids))}
         topic, key = "news.received", f"{replay_id}:{source_event_id}"

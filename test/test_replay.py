@@ -38,7 +38,7 @@ def make_scenario(root: Path, offsets=(0, 1, 2)) -> Path:
         path = directory / f"{stream}.jsonl"
         data = "".join(json.dumps(message) + "\n" for message in messages).encode()
         path.write_bytes(data)
-        files.append({"stream": stream, "source": "binance" if stream == "market" else "tree-news",
+        files.append({"stream": stream, "source": "binance" if stream == "market" else "news-replay",
                       "file": path.name, "sha256": hashlib.sha256(data).hexdigest(), "record_count": len(messages)})
     manifest = directory / "manifest.json"
     manifest.write_text(json.dumps({"format_version": 1, "scenario_id": "demo", "assets": ["BTCUSDT"],

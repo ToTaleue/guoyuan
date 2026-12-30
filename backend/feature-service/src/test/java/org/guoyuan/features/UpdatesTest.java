@@ -1,9 +1,12 @@
 package org.guoyuan.features;
 
 import java.net.URI;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.socket.CloseStatus;
 import org.springframework.web.socket.TextMessage;
 import org.springframework.web.socket.WebSocketSession;
 import tools.jackson.databind.JsonNode;
@@ -13,11 +16,53 @@ import static org.mockito.Mockito.*;
 
 class UpdatesTest {
     @Test
+    void expiredReplayConnectionIsClosedAndReceivesNoMoreFrames() throws Exception {
+        var updates = new Updates(new ObjectMapper());
+        var session = replaySession(String.valueOf(Instant.now().plusMillis(1000).toEpochMilli()));
+        updates.afterConnectionEstablished(session);
+        verify(session).sendMessage(new TextMessage("{\"type\":\"ready\"}"));
+
+        Thread.sleep(1100);
+        updates.expireReplaySessions();
+        verify(session).close(new CloseStatus(4401, "Token expired"));
+        updates.news("{}");
+        updates.heartbeat();
+        verify(session, times(1)).sendMessage(any());
+    }
+
+    @Test
+    void expiredOrMalformedReplayHandshakeIsClosedImmediately() throws Exception {
+        var updates = new Updates(new ObjectMapper());
+        var expired = replaySession("0");
+        updates.afterConnectionEstablished(expired);
+        verify(expired).close(new CloseStatus(4401, "Token expired"));
+        verify(expired, never()).sendMessage(any());
+
+        var invalid = replaySession("invalid");
+        updates.afterConnectionEstablished(invalid);
+        verify(invalid).close(CloseStatus.POLICY_VIOLATION);
+        verify(invalid, never()).sendMessage(any());
+    }
+
+    private WebSocketSession replaySession(String expiry) {
+        var session = mock(WebSocketSession.class);
+        var headers = new HttpHeaders();
+        headers.set("X-Guoyuan-Session-Expires-At", expiry);
+        when(session.getHandshakeHeaders()).thenReturn(headers);
+        when(session.getUri()).thenReturn(URI.create("/ws/replay"));
+        when(session.getId()).thenReturn(expiry);
+        when(session.isOpen()).thenReturn(true);
+        return session;
+    }
+
+    @Test
     void workbenchFrameFitsAllAssetsAndIncludesLiveFeatures() throws Exception {
         var json = new ObjectMapper();
         var updates = new Updates(json);
         var session = mock(WebSocketSession.class);
         when(session.getUri()).thenReturn(URI.create("/ws/replay"));
+        when(session.getHandshakeHeaders()).thenReturn(new HttpHeaders());
+        when(session.getId()).thenReturn("workbench");
         when(session.isOpen()).thenReturn(true);
         var last = new AtomicReference<TextMessage>();
         doAnswer(call -> { last.set(call.getArgument(0)); return null; }).when(session).sendMessage(any());
