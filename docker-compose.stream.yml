@@ -21,6 +21,8 @@ x-flink: &flink
     EVENT_CONFIRM: ${EVENT_CONFIRM:-2}
     EVENT_HORIZON: ${EVENT_HORIZON:-5}
     PROFILE_FEATURES: ${PROFILE_FEATURES:-false}
+    REPLAY_COMPUTE_PARALLELISM: ${REPLAY_COMPUTE_PARALLELISM:-1}
+    REPLAY_DAILY_DISABLE_CHAINING: ${REPLAY_DAILY_DISABLE_CHAINING:-false}
     REPLAY_LIVE_QUOTES_ENABLED: ${REPLAY_LIVE_QUOTES_ENABLED:-false}
     ENABLE_BUILT_IN_PLUGINS: flink-s3-fs-hadoop-2.3.1.jar
     FLINK_PROPERTIES: |
@@ -29,7 +31,7 @@ x-flink: &flink
       rest.bind-address: 0.0.0.0
       jobmanager.memory.process.size: 1280m
       taskmanager.memory.process.size: 2048m
-      taskmanager.numberOfTaskSlots: 2
+      taskmanager.numberOfTaskSlots: ${REPLAY_TASK_SLOTS:-2}
       parallelism.default: 1
       execution.checkpointing.storage: filesystem
       execution.checkpointing.dir: s3://guoyuan-state/checkpoints

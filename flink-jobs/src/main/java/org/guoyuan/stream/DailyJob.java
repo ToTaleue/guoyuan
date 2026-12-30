@@ -66,6 +66,8 @@ public final class DailyJob {
             env.setBufferTimeout(Long.parseLong(bufferTimeout));
         }
         env.enableCheckpointing(5000);
+        int computeParallelism = Integer.parseInt(System.getenv().getOrDefault("REPLAY_COMPUTE_PARALLELISM", "1"));
+        Observation.require(computeParallelism >= 1 && computeParallelism <= 8, "Invalid replay compute parallelism");
         String brokers = System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092");
         var source = KafkaSource.<Observation>builder()
                 .setBootstrapServers(brokers)
@@ -76,37 +78,39 @@ public final class DailyJob {
                 .build();
         var watermarks = WatermarkStrategy.<Observation>forGenerator(ctx -> new Seals())
                 .withTimestampAssigner((o, ignored) -> o.timestamp());
-        var replay = env.fromSource(source, watermarks, "market-replay").uid("market-replay-v1")
-                .filter(o -> o.seal == null).uid("replay-observations-v1");
-        var closed = replay.filter(Observation::isAsset).uid("asset-observations-v1")
+        var replay = env.fromSource(source, watermarks, "market-replay").uid("market-replay-v1").setParallelism(1)
+                .filter(o -> o.seal == null).uid("replay-observations-v1").setParallelism(1);
+        var closed = replay.filter(Observation::isAsset).uid("asset-observations-v1").setParallelism(1)
                 .keyBy(Observation::key)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)
-                .reduce(Observation::resolve).name("1d event time").uid("daily-close-v1");
-        var indicators = replay.filter(Observation::isMarketIndicator).uid("market-indicators-v1")
+                .reduce(Observation::resolve).name("1d event time").uid("daily-close-v1").setParallelism(computeParallelism);
+        var indicators = replay.filter(Observation::isMarketIndicator).uid("market-indicators-v1").setParallelism(1)
                 .keyBy(Observation::key)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)
-                .reduce(Observation::resolve).name("market indicator 1d").uid("indicator-close-v1");
+                .reduce(Observation::resolve).name("market indicator 1d").uid("indicator-close-v1").setParallelism(1);
         var features = closed.keyBy(Observation::key).process(new Rolling())
-                .name("20 changes + frozen model").uid("features-v1");
-        features.sinkTo(new ClickHouseSink("daily")).name("DWS daily").uid("write-daily-v1");
+                .name("20 changes + frozen model").uid("features-v1").setParallelism(computeParallelism);
+        var daily = features.sinkTo(new ClickHouseSink("daily")).name("DWS daily").uid("write-daily-v1")
+                .setParallelism(computeParallelism);
+        if (Boolean.parseBoolean(System.getenv("REPLAY_DAILY_DISABLE_CHAINING"))) daily.disableChaining();
         var rules = PatternState.Rules.from(System.getenv());
         RegimeCep.matches(features.getSideOutput(SIGNALS), rules.horizon())
-                .sinkTo(new ClickHouseSink("cep_match")).name("CEP evidence").uid("write-cep-v1");
-        closed.union(indicators).filter(MarketGroups::accepts).uid("market-group-input-v1")
+                .sinkTo(new ClickHouseSink("cep_match")).name("CEP evidence").uid("write-cep-v1").setParallelism(1);
+        closed.union(indicators).filter(MarketGroups::accepts).uid("market-group-input-v1").setParallelism(1)
                 .keyBy(o -> "market-groups")
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
-                .process(new MarketGroups()).name("Cross-asset 1d").uid("market-groups-v1")
-                .sinkTo(new ClickHouseSink("market_group")).name("DWS groups").uid("write-groups-v1");
+                .process(new MarketGroups()).name("Cross-asset 1d").uid("market-groups-v1").setParallelism(1)
+                .sinkTo(new ClickHouseSink("market_group")).name("DWS groups").uid("write-groups-v1").setParallelism(1);
         closed.getSideOutput(LATE).union(indicators.getSideOutput(LATE)).union(features.getSideOutput(LATE))
-                .map(o -> Observation.JSON.writeValueAsString(DailyFeatures.identity(o))).uid("late-row-v1")
-                .sinkTo(new ClickHouseSink("late")).name("Late event audit").uid("write-late-v1");
+                .map(o -> Observation.JSON.writeValueAsString(DailyFeatures.identity(o))).uid("late-row-v1").setParallelism(1)
+                .sinkTo(new ClickHouseSink("late")).name("Late event audit").uid("write-late-v1").setParallelism(1);
         var riskSink = KafkaSink.<String>builder().setBootstrapServers(brokers)
                 .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
                 .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(RiskFactors.TOPIC)
                         .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
-        features.getSideOutput(RISK).sinkTo(riskSink).name("Risk inputs").uid("risk-kafka-v1");
+        features.getSideOutput(RISK).sinkTo(riskSink).name("Risk inputs").uid("risk-kafka-v1").setParallelism(1);
         if (Boolean.parseBoolean(System.getenv("REPLAY_LIVE_QUOTES_ENABLED"))) {
             var quotesSink = KafkaSink.<String>builder().setBootstrapServers(brokers)
                     .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
@@ -116,7 +120,7 @@ public final class DailyJob {
                     .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(QUOTES_TOPIC)
                             .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
             features.getSideOutput(QUOTES).sinkTo(quotesSink).name("Workbench quotes")
-                    .uid("workbench-quotes-kafka-v1").disableChaining();
+                    .uid("workbench-quotes-kafka-v1").setParallelism(1).disableChaining();
         }
         env.execute("guoyuan-daily-v1");
     }

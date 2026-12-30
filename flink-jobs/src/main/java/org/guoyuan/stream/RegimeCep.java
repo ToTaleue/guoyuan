@@ -71,6 +71,6 @@ final class RegimeCep {
     static SingleOutputStreamOperator<String> matches(DataStream<Signal> signals, int horizon) {
         return CEP.pattern(signals.keyBy(Signal::key), pattern(horizon))
                 .inEventTime().select(RegimeCep::encode, Types.STRING)
-                .name("Shock followed by confirmed regime switch").uid("regime-cep-v1");
+                .name("Shock followed by confirmed regime switch").uid("regime-cep-v1").setParallelism(1);
     }
 }

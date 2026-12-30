@@ -53,12 +53,14 @@ async function measureClock() {
   return samples.sort((a, b) => a.uncertaintyMs - b.uncertaintyMs)[0]
 }
 
-async function logFields(service: string, prefix: string) {
+async function logFields(service: string, prefix: string, earliestField: string) {
   const { stdout } = await docker('docker', ['logs', `${project}-${service}-1`],
     { encoding: 'utf8', timeout: 5000, maxBuffer: 32 * 1024 * 1024 })
-  const line = stdout.split('\n').find(value => value.includes(prefix))
-  if (!line) return {}
-  return Object.fromEntries(Array.from(line.matchAll(/(\w+)=(\d+)/g), ([, field, value]) => [field, Number(value)]))
+  const matches = stdout.split('\n').filter(line => line.includes(prefix)).map(line =>
+    Object.fromEntries(Array.from(line.matchAll(/(\w+)=(\d+)/g), ([, field, value]) => [field, Number(value)])))
+  return matches.filter(fields => fields[earliestField] > 0)
+    .reduce<Record<string, number>>((earliest, fields) =>
+      fields[earliestField] < (earliest[earliestField] ?? Infinity) ? fields : earliest, {})
 }
 
 test('measures fresh browser navigation to workbench data', async ({ browser, request }) => {
@@ -170,7 +172,7 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
     round(quantileExact(0.95)(state_inference_ns) / 1000, 1) AS inferenceP95Us
     FROM guoyuan.daily FINAL FORMAT JSONEachRow`))
   const [startup, flink] = await Promise.all([
-    logFields('replay', 'replay-startup'), logFields('taskmanager', 'replay-first-feature'),
+    logFields('replay', 'replay-startup', 'startMs'), logFields('taskmanager', 'replay-first-feature', 'featureMs'),
   ])
   expect(startup.startMs, 'Missing Replay startup profile').toBeGreaterThan(0)
   expect(flink.featureMs, 'Missing first Flink feature profile').toBeGreaterThan(0)
@@ -185,7 +187,7 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
       firstFrameToDomMs: firstRow - firstSnapshot,
     },
     producerRowsPerSecond: Math.round(lines.length * 1000 / (lastProduced - earliest)),
-    observations: lines.length, frames, rowsPerSecond: Math.round(lines.length * 1000 / (lastWritten - earliest)),
+    observations: lines.length, frames, elapsedMs: lastWritten - earliest, rowsPerSecond: Math.round(lines.length * 1000 / (lastWritten - earliest)),
     startToFirstFrameMs: firstSnapshot - started, startToVisibleRowMs: firstRow - started,
     frameCoverage: { samples: snapshotDelays.length, totalRows: lines.length },
     kafkaToWrite: summary(writtenDelays), kafkaToBrowserSnapshot: summary(snapshotDelays),
