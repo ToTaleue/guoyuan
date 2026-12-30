@@ -146,7 +146,7 @@ class SourceCatalogController {
 
     @ExceptionHandler({DataAccessException.class, RestClientException.class, SdkException.class, IOException.class})
     ProblemDetail unavailable(Exception error) {
-        LOG.warn("Source catalog query failed", error);
+        LOG.warn("Source catalog query failed: {}", error.getClass().getSimpleName());
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Source catalog is unavailable");
     }
 

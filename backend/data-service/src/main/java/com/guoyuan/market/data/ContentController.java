@@ -332,7 +332,7 @@ class ContentController {
 
     @ExceptionHandler({DataAccessException.class, SdkException.class, IOException.class, JacksonException.class})
     ProblemDetail unavailable(Exception error) {
-        LOG.warn("Content storage request failed", error);
+        LOG.warn("Content storage request failed: {}", error.getClass().getSimpleName());
         return ProblemDetail.forStatusAndDetail(HttpStatus.SERVICE_UNAVAILABLE, "Content storage is unavailable");
     }
 

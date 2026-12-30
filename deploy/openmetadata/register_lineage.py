@@ -36,8 +36,7 @@ def request(method, path, payload=None, token=None):
         with urlopen(Request(f'{API}/{path}', data, headers, method=method), timeout=60) as response:
             body = response.read()
     except HTTPError as error:
-        detail = error.read().decode(errors='replace') if token else error.reason
-        raise RuntimeError(f'{method} {path} returned HTTP {error.code}: {detail}') from error
+        raise RuntimeError(f'{method} {path} returned HTTP {error.code}') from None
     return json.loads(body) if body else None
 
 
@@ -45,7 +44,10 @@ def authenticate():
     token = os.environ.get('OPENMETADATA_TOKEN')
     if token:
         return token
-    password = b64encode(os.environ['OPENMETADATA_ADMIN_PASSWORD'].encode()).decode()
+    configured_password = os.environ.get('OPENMETADATA_ADMIN_PASSWORD')
+    if not configured_password:
+        raise SystemExit('Set GUOYUAN_OPENMETADATA_ADMIN_PASSWORD or GUOYUAN_OPENMETADATA_TOKEN after securing the OpenMetadata administrator.')
+    password = b64encode(configured_password.encode()).decode()
     session = request('POST', 'users/login', {
         'email': os.environ['OPENMETADATA_ADMIN_EMAIL'], 'password': password,
     })

@@ -12,7 +12,7 @@
 
 首次启动在仓库根目录的本地 `.env` 或当前 shell 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`，用于在 MySQL 中初始化首个管理员。管理员和普通账号都会随 MySQL 数据卷保留。升级原先的单账号部署时，使用新变量初始化管理员，并按需通过开通接口重建原演示账号。通过[后端启动说明](../README.md#启动认证注册发现和行情查询)启动全链路。
 
-单独调试时，先启动 Compose 的数据库初始化服务，再在当前 shell 导出管理员变量后运行 Maven。认证服务默认监听 `127.0.0.1:18084`。如果在 Compose 中自定义了 `GUOYUAN_AUTH_MYSQL_PASSWORD`，在本机运行认证服务时也需要导出同一个值。
+单独调试时，先启动 Compose 的数据库初始化服务，再在当前 shell 导出管理员变量后运行 Maven。认证服务默认监听 `127.0.0.1:18084`。在本机运行认证服务时也需要导出 `.env` 中的 `GUOYUAN_AUTH_MYSQL_PASSWORD`。
 
 ```sh
 rtk proxy docker compose up --build auth-db-init

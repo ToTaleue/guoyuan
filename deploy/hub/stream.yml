@@ -28,7 +28,7 @@ services:
     entrypoint: ["python", "-u", "/app/hub/feature_warehouse.py", "init"]
     networks: [warehouse]
     environment:
-      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD in .env}
       EVENT_Z: ${EVENT_Z:-3}
       EVENT_CONFIRM: ${EVENT_CONFIRM:-2}
       EVENT_HORIZON: ${EVENT_HORIZON:-5}

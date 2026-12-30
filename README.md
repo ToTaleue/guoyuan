@@ -12,7 +12,7 @@
 | `cleaned-data/feature-package/` | 对应历史批次的预计算特征、市场状态和事件 |
 | `cleaned-data/content-delivery/release/` | 资讯记录、正文和全文搜索快照 |
 
-在根目录 `.env` 中设置 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD`（15 至 256 个字符）。尚无 `.env` 时可执行 `python deploy/hub/create_env.py` 生成随机凭据。在仓库根目录执行以下命令。
+首次启动执行 `python deploy/hub/create_env.py`，在根目录 `.env` 生成随机的管理员、数据库、对象存储和 Sentinel 凭据。已有 `.env` 请按 [凭据升级说明](deploy/README.md#本地凭据) 补齐配置。管理员密码需为 15 至 256 个字符。在仓库根目录执行以下命令。
 
 ```sh
 docker compose up --build -d --wait --wait-timeout 1800
@@ -22,7 +22,7 @@ docker compose up --build -d --wait --wait-timeout 1800
 
 Prometheus 和 Grafana 随工作台启动。登录后从「运行监控」查看请求量、延迟、错误率和 JVM 指标。
 
-在 `docker compose` 后添加 `--profile lineage` 可在同一个项目启用 OpenMetadata 血缘。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
+在 `docker compose` 后添加 `--profile lineage` 可在同一个项目启用 OpenMetadata 血缘，首次启用需按 [血缘初始化说明](deploy/openmetadata/README.md) 配置管理员或令牌。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
 
 工作台的「实时回放」支持启动赛题历史行情回放，查看日行情更新和高波动预警。启用方式见 [实时回放与预警](deploy/README.md#实时回放与预警)。
 

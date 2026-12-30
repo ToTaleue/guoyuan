@@ -113,7 +113,11 @@ docker compose -f docker-compose.warehouse.yml exec clickhouse sh -c 'clickhouse
 docker compose -f docker-compose.warehouse.yml logs import-history
 ```
 
-在 [Adminer](http://127.0.0.1:18090/) 选择 MySQL，服务器填 `mysql`，用户填 `guoyuan`，库名填 `guoyuan_data`，默认密码为 `guoyuan-local`。ClickHouse 页面可执行 `SHOW TABLES FROM guoyuan_data`。SeaweedFS 的 S3 端点是 `http://127.0.0.1:18333`，默认访问键为 `guoyuan`，密钥为 `guoyuan-local-secret`。所有发布端口绑定在本机地址，可用 `docker-compose.warehouse.yml` 里的 `GUOYUAN_*` 变量覆盖。
+在 [Adminer](http://127.0.0.1:18090/) 选择 MySQL，服务器填 `mysql`，用户填 `guoyuan`，库名填 `guoyuan_data`，密码使用 `.env` 中的 `GUOYUAN_MYSQL_PASSWORD`。ClickHouse 页面可执行 `SHOW TABLES FROM guoyuan_data`。SeaweedFS 的 S3 端点是 `http://127.0.0.1:18333`，访问键默认 `guoyuan`，密钥使用 `GUOYUAN_S3_SECRET_KEY`。所有发布端口绑定在本机地址，可用 `docker-compose.warehouse.yml` 里的 `GUOYUAN_*` 变量覆盖。
+
+## 本地凭据
+
+首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。新增加的 `GUOYUAN_OPENMETADATA_DB_PASSWORD`、`GUOYUAN_SENTINEL_PASSWORD` 也必须设置，可用 `python -c 'import secrets; print(secrets.token_hex(24))'` 为每项分别生成值。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 
