@@ -2,7 +2,10 @@ package com.guoyuan.market.gateway;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
+import java.time.Duration;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.Set;
 
 import com.alibaba.csp.sentinel.adapter.gateway.common.rule.GatewayFlowRule;
@@ -16,6 +19,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.oauth2.jwt.BadJwtException;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -23,18 +27,22 @@ import org.springframework.security.oauth2.jwt.ReactiveJwtDecoder;
 import org.springframework.test.context.DynamicPropertyRegistrar;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.web.reactive.socket.client.ReactorNettyWebSocketClient;
 import reactor.core.publisher.Mono;
+import reactor.netty.DisposableServer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = {
         "server.address=127.0.0.1",
+        "spring.cloud.gateway.server.webflux.websocket.allowed-origins[0]=http://127.0.0.1:5173",
         "spring.cloud.nacos.discovery.enabled=false",
         "spring.cloud.service-registry.auto-registration.enabled=false"
 })
 @Import(GatewayAuthenticationTest.FixtureConfiguration.class)
 class GatewayAuthenticationTest {
 
+    private static final Instant EXPIRES_AT = Instant.parse("2030-01-01T00:00:00Z");
     private static final String ACCESS_TOKEN = "fixture-access-token";
 
     @LocalServerPort
@@ -48,7 +56,7 @@ class GatewayAuthenticationTest {
             if (!ACCESS_TOKEN.equals(token)) {
                 return Mono.error(new BadJwtException("Unknown fixture token"));
             }
-            return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("fixture-user").build());
+            return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("fixture-user").expiresAt(EXPIRES_AT).build());
         };
     }
 
@@ -89,6 +97,20 @@ class GatewayAuthenticationTest {
         gateway.get().uri("/api/replay/health").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
                 .cookie("fixture", "cookie").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.kafka.reachable").isEqualTo(true);
+    }
+
+    @Test
+    void replaySessionExpiryReplacesUntrustedHeaderWithJwtExpiry() {
+        var headers = new HttpHeaders();
+        headers.setOrigin("http://127.0.0.1:5173");
+        headers.add("Cookie", "guoyuan_ws=" + ACCESS_TOKEN);
+        headers.add("X-Guoyuan-Session-Expires-At", "9999999999999");
+        headers.add("X-Guoyuan-Session-Expires-At", "0");
+        var received = new java.util.concurrent.atomic.AtomicReference<String>();
+        new ReactorNettyWebSocketClient().execute(URI.create("ws://127.0.0.1:" + port + "/ws/replay"), headers,
+                session -> session.receive().next().doOnNext(message -> received.set(message.getPayloadAsText())).then())
+                .block(Duration.ofSeconds(10));
+        assertThat(received.get()).isEqualTo(EXPIRES_AT.toEpochMilli() + "|null|null");
     }
 
     @Test
@@ -140,11 +162,22 @@ class GatewayAuthenticationTest {
             return new Upstream(server);
         }
 
+        @Bean(destroyMethod = "disposeNow")
+        DisposableServer replaySocket() {
+            return reactor.netty.http.server.HttpServer.create().host("127.0.0.1").port(0)
+                    .route(routes -> routes.ws("/ws/replay", (in, out) -> {
+                        var headers = in.headers();
+                        return out.sendString(Mono.just(String.join(",", headers.getAll("X-Guoyuan-Session-Expires-At"))
+                                + "|" + headers.get("Authorization") + "|" + headers.get("Cookie")));
+                    })).bindNow();
+        }
+
         @Bean
-        DynamicPropertyRegistrar serviceDiscovery(Upstream upstream) {
+        DynamicPropertyRegistrar serviceDiscovery(Upstream upstream, DisposableServer replaySocket) {
             return registry -> {
                 registry.add("spring.cloud.discovery.client.simple.instances.auth-service[0].uri", upstream::url);
                 registry.add("guoyuan.replay.feed-url", upstream::url);
+                registry.add("guoyuan.replay.socket-url", () -> "ws://127.0.0.1:" + replaySocket.port());
                 registry.add("spring.cloud.discovery.client.simple.instances.data-service[0].uri", upstream::url);
             };
         }

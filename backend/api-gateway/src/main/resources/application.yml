@@ -42,7 +42,7 @@ spring:
                 - Path=/ws/push
                 - Method=GET
             - id: replay-socket
-              uri: ws://workbench-replay-feed:8080
+              uri: ${guoyuan.replay.socket-url:ws://workbench-replay-feed:8080}
               predicates:
                 - Path=/ws/replay
                 - Method=GET

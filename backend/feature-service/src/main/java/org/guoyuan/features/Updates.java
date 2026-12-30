@@ -1,8 +1,10 @@
 package org.guoyuan.features;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.context.annotation.Configuration;
@@ -22,6 +24,7 @@ import tools.jackson.databind.node.ObjectNode;
 @Configuration
 @EnableWebSocket
 class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
+    private static final CloseStatus TOKEN_EXPIRED = new CloseStatus(4401, "Token expired");
     private static final String REPLAY_PATH = "/ws/replay";
     private static final List<String> QUOTE_FIELDS = List.of(
             "batch_id", "wind_code", "measure", "trade_date", "revision", "display_name", "value", "change_unit",
@@ -29,6 +32,7 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
             "rsi_14", "macd_hist_2x", "window_status", "state_name");
     private final Set<WebSocketSession> marketListeners = ConcurrentHashMap.newKeySet();
     private final Set<WebSocketSession> replayListeners = ConcurrentHashMap.newKeySet();
+    private final Map<String, Instant> replayExpirations = new ConcurrentHashMap<>();
     private final ObjectMapper json;
 
     Updates(ObjectMapper json) {
@@ -49,6 +53,23 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     @Override
     public void afterConnectionEstablished(WebSocketSession session) throws IOException {
         var safe = new ConcurrentWebSocketSessionDecorator(session, 3000, 256 * 1024);
+        if (listeners(session) == replayListeners) {
+            String header = session.getHandshakeHeaders().getFirst("X-Guoyuan-Session-Expires-At");
+            if (header != null) {
+                Instant expiresAt;
+                try {
+                    expiresAt = Instant.ofEpochMilli(Long.parseLong(header));
+                } catch (NumberFormatException invalid) {
+                    session.close(CloseStatus.POLICY_VIOLATION);
+                    return;
+                }
+                if (!Instant.now().isBefore(expiresAt)) {
+                    session.close(TOKEN_EXPIRED);
+                    return;
+                }
+                replayExpirations.put(session.getId(), expiresAt);
+            }
+        }
         listeners(session).add(safe);
         safe.sendMessage(new TextMessage("{\"type\":\"ready\"}"));
     }
@@ -56,6 +77,7 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     @Override
     public void afterConnectionClosed(WebSocketSession session, CloseStatus status) {
         listeners(session).removeIf(s -> s.getId().equals(session.getId()));
+        if (listeners(session) == replayListeners) replayExpirations.remove(session.getId());
     }
 
     private Set<WebSocketSession> listeners(WebSocketSession session) {
@@ -108,14 +130,40 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
         broadcast(replayListeners, new TextMessage("{\"type\":\"heartbeat\"}"));
     }
 
+    @Scheduled(fixedDelay = 1000)
+    void expireReplaySessions() {
+        for (var session : replayListeners) {
+            expireReplaySession(session);
+        }
+    }
+
+    private boolean expireReplaySession(WebSocketSession session) {
+        synchronized (session) {
+            var expiresAt = replayExpirations.get(session.getId());
+            if (expiresAt == null || Instant.now().isBefore(expiresAt)) return false;
+            replayListeners.remove(session);
+            replayExpirations.remove(session.getId());
+            try { session.close(TOKEN_EXPIRED); } catch (IOException ignored) {}
+            return true;
+        }
+    }
+
     private void broadcast(Set<WebSocketSession> listeners, TextMessage event) {
         for (var session : listeners) {
-            try {
-                if (session.isOpen()) session.sendMessage(event);
-                else listeners.remove(session);
-            } catch (Exception e) {
-                listeners.remove(session);
-                try { session.close(CloseStatus.SERVER_ERROR); } catch (IOException ignored) {}
+            synchronized (session) {
+                if (!listeners.contains(session)) continue;
+                if (listeners == replayListeners && expireReplaySession(session)) continue;
+                try {
+                    if (session.isOpen()) session.sendMessage(event);
+                    else {
+                        listeners.remove(session);
+                        if (listeners == replayListeners) replayExpirations.remove(session.getId());
+                    }
+                } catch (Exception e) {
+                    listeners.remove(session);
+                    if (listeners == replayListeners) replayExpirations.remove(session.getId());
+                    try { session.close(CloseStatus.SERVER_ERROR); } catch (IOException ignored) {}
+                }
             }
         }
     }
