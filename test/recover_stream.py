@@ -104,8 +104,9 @@ class Drill:
                 job = self.job()
                 details = self.flink(job["jid"] + "/checkpoints")
                 restored = details["latest"].get("restored")
-                if job["state"] == "RUNNING" and restored and details["latest"].get("completed"):
-                    check(restored["is_savepoint"] == bool(savepoint), "Wrong recovery mode")
+                if (job["state"] == "RUNNING" and restored and details["latest"].get("completed")
+                        and restored["is_savepoint"] == bool(savepoint)):
+                    # After a kill, REST can still report the prior savepoint restore until recovery begins.
                     path = restored["external_path"]
                     if savepoint:
                         check(path == savepoint, "Unexpected savepoint")
