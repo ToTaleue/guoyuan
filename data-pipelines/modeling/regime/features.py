@@ -8,6 +8,9 @@ import numpy as np
 from . import inputs
 
 VERSION = "guoyuan-daily-v1"
+EQUITY_VERSION = "guoyuan-equity-inputs-v1"
+CONTEXT_VERSION = "guoyuan-equity-context-v1"
+EQUITY_WARMUP = 25  # The first usable DIF needs 26 closes.
 TURNOVER = inputs.TURNOVER
 EQUITIES = ("000300.SH", "000905.SH", "000852.SH", "399006.SZ")
 BONDS = ("S0059744", "S0059747", "S0059749", "S0059752")
@@ -117,6 +120,39 @@ def ema(values, period):
     return result
 
 
+def equity_inputs(rows):
+    """Rebuild model inputs from the full ordered price history, including all warm-up days."""
+    values = np.array([float(r["value"]) for r in rows])
+    dif = ema(values, 12) - ema(values, 26)
+    gain = loss = 0.0
+    changes = deque(maxlen=20)
+    for i, row in enumerate(rows):
+        if i:
+            delta = values[i] - values[i - 1]
+            up, down = max(delta, 0), max(-delta, 0)
+            if i <= 14:
+                gain += up
+                loss += down
+                if i == 14:
+                    gain /= 14
+                    loss /= 14
+            else:
+                gain = (13 * gain + up) / 14
+                loss = (13 * loss + down) / 14
+            changes.append(row["return_1d"])
+        if i >= 14:
+            row["rsi_14"] = 100 * (gain / (gain + loss)) if gain + loss else 50.0
+        if row["window_status"] != "ok":
+            continue
+        inputs.check(len(changes) == 20 and None not in changes, "Incomplete equity history")
+        sigma = max(row["volatility_20"], 0.0001)
+        downside = math.sqrt(sum(x * x for x in changes if x < 0) / 20)
+        row["momentum_scaled_20"] = row["momentum_20"] / sigma
+        row["downside_ratio_20"] = downside / sigma
+        if i >= EQUITY_WARMUP:
+            row["macd_scaled_dif"] = dif[i] / values[i] / sigma
+
+
 def equity_observations(rows):
     prices = np.array([float(row["value"]) for row in rows])
     dif = ema(prices, 12) - ema(prices, 26)
@@ -135,6 +171,8 @@ def equity_observations(rows):
                 vote,
                 float(dif[i]) if math.isfinite(dif[i]) else None,
                 float(slow[i]) if math.isfinite(slow[i]) else None,
+                row["momentum_20"] if row["window_status"] == "ok" else None,
+                row.get("rsi_14") if row["window_status"] == "ok" else None,
             ),
         )
         previous = row["trade_date"]
@@ -171,13 +209,17 @@ def equity_group(series):
             pairs.append((large, small))
             if len(pairs) == 21 and all(min(pair) > 0 for pair in pairs):
                 size = small / pairs[0][1] - large / pairs[0][0]
-        obs = [q.get(day, (None,) * 6) for q in quotes]
+        obs = [q.get(day, (None,) * 8) for q in quotes]
         votes = [r[3] for r in obs]
         if None not in votes:
             label = "偏多" if votes.count(1) >= 3 else "偏空" if votes.count(-1) >= 3 else "震荡／分化"
+        breadth = strong = None
         if len({r[0] for r in obs}) == 1 and all(r[1] is not None for r in obs):
             aligned.append([r[1] for r in obs])
             covariance, corr, mean = matrix(aligned)
+            if all(r[6] is not None and r[7] is not None for r in obs):
+                breadth = sum(int(r[6] > 0) for r in obs)
+                strong = sum(int(r[7] > 50) for r in obs)
         yield {
             "trade_date": day,
             "sample_count": len(aligned),
@@ -185,11 +227,31 @@ def equity_group(series):
             "correlation_60": corr,
             "mean_correlation_60": mean,
             "risk_appetite_20": size,
+            "positive_momentum_count": breadth,
+            "strong_rsi_count": strong,
             "votes": votes,
             "dif": [r[4] for r in obs],
             "ema50": [r[5] for r in obs],
             "reference_label": label,
         }
+
+
+def confirm_equity(votes, group):
+    """Keep the three-vote label intact. Only resolve mixed, non-defensive days."""
+    up, down = votes.count(2), votes.count(0)
+    base = "偏多" if up >= 3 else "偏空" if down >= 3 else "震荡／分化"
+    breadth, strong = group["positive_momentum_count"], group["strong_rsi_count"]
+    corr, appetite = group["mean_correlation_60"], group["risk_appetite_20"]
+    if len(votes) != 4 or None in votes:
+        return None, "incomplete"
+    if None in (breadth, strong, corr, appetite):
+        return base, "incomplete"
+    if down == 0 and breadth >= 3 and strong >= 3:
+        if up == 2:
+            return "偏多", "two_votes"
+        if up == 1 and corr >= 0.70 and appetite >= 0:
+            return "偏多", "risk_on"
+    return base, "unchanged"
 
 
 def liquidity(indicators, *, warehouse=None):

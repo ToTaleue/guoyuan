@@ -24,7 +24,7 @@ import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.*;
 
 class DailyJobTest {
-    private static List<Observation> prices() throws Exception {
+    static List<Observation> prices() throws Exception {
         List<Observation> data = new ArrayList<>();
         for (int i = 0; i <= 20; i++) {
             Observation o = Replay.example(i, 0, LocalDate.of(2026, 1, 1).plusDays(i));
@@ -35,7 +35,7 @@ class DailyJobTest {
         return data;
     }
 
-    private static Observation decode(Observation o) throws Exception {
+    static Observation decode(Observation o) throws Exception {
         return Observation.parse(Observation.JSON.writeValueAsBytes(o), 0, 32);
     }
 

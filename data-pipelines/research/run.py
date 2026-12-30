@@ -45,7 +45,10 @@ def run(daily, rules, output):
             "alerts": reminders.research(daily, rules, stage / "selection.json"),
             "allocation": allocation.research(daily, stage / "allocation.csv"),
         }
-        summary["audit"] = {name: sha(stage / name) for name in ("selection.json", "allocation.csv")}
+        files = ["selection.json", "allocation.csv"]
+        if "calm_review" in summary["alerts"]["test"]:
+            files.extend(("calm-review.csv", "calm-outcomes.csv"))
+        summary["audit"] = {name: sha(stage / name) for name in files}
         # Mount only the aggregate artifact into the query service.
         public = stage / "summary"
         public.mkdir()

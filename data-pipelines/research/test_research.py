@@ -38,7 +38,7 @@ class ResearchTests(unittest.TestCase):
         flags[3] = True
         day = np.arange(8)
         score = np.array([0.2, 0.6, 0.7, 0.6, 0.6, 0.7, 0.8, 0.7])
-        block = Block("A", day, day >= 0, day >= 0, day < 5, flags, flags, score, np.r_[np.nan, score[:-1]])
+        block = Block("A", day, day >= 0, day >= 0, day < 5, flags, flags, score, np.r_[np.nan, score[:-1]], day)
         predicted = reminders(block, 0.5, 3)
         self.assertEqual(np.flatnonzero(predicted).tolist(), [2, 3, 6])
         block.truth = ~block.truth

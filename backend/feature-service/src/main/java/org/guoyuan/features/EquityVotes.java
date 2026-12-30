@@ -27,6 +27,7 @@ final class EquityVotes {
             var vote = ((ObjectNode) group).putObject("equity_votes");
             var members = vote.putArray("members");
             int rules = 0, bullish = 0, bearish = 0, models = 0, aggressive = 0, defensive = 0;
+            int enhanced = 0, valid = 0, positive = 0, strong = 0;
             for (var code : group.required("equity_codes")) {
                 var member = members.addObject();
                 member.put("wind_code", code.asString());
@@ -38,6 +39,15 @@ final class EquityVotes {
                 for (var field : List.of("source_available_at", "available_at", "sample_count", "window_status"))
                     member.set(field, quote == null ? null : quote.get(field));
                 if (quote == null) continue;
+                if (quote.path("equity_inputs").asBoolean(false)) enhanced++;
+                if ("ok".equals(quote.path("window_status").asString(""))
+                        && quote.path("momentum_20").isNumber() && quote.path("rsi_14").isNumber()) {
+                    valid++;
+                    member.set("momentum_20", quote.get("momentum_20"));
+                    member.set("rsi_14", quote.get("rsi_14"));
+                    if (quote.get("momentum_20").asDouble() > 0) positive++;
+                    if (quote.get("rsi_14").asDouble() > 50) strong++;
+                }
                 for (var key : List.of("value", "ema_50", "macd_dif", "feature_version",
                         "indicator_version", "state", "state_name", "model_version")) {
                     member.set(key, quote.required(key));
@@ -60,7 +70,26 @@ final class EquityVotes {
                 }
             }
             vote.put("reference_label", label(rules, bullish, bearish));
-            vote.put("model_label", label(models, aggressive, defensive));
+            String base = label(models, aggressive, defensive);
+            vote.put("model_label", base);
+            boolean aligned = valid == 4 && group.path("aligned").asBoolean(false);
+            vote.put("positive_momentum_count", aligned ? Integer.valueOf(positive) : null);
+            vote.put("strong_rsi_count", aligned ? Integer.valueOf(strong) : null);
+            if (base == null || enhanced != 4) continue;
+
+            // The independent reference vote is never an input to this decision.
+            String reason = "unchanged";
+            if (!aligned || group.path("sample_count").asInt(0) < 60
+                    || !group.path("mean_correlation_60").isNumber() || !group.path("risk_appetite_20").isNumber()) {
+                reason = "incomplete";
+            } else if (defensive == 0 && positive >= 3 && strong >= 3) {
+                if (aggressive == 2) reason = "two_votes";
+                if (aggressive == 1 && group.get("mean_correlation_60").asDouble() >= 0.70
+                        && group.get("risk_appetite_20").asDouble() >= 0) reason = "risk_on";
+            }
+            vote.put("context_version", "guoyuan-equity-context-v1");
+            vote.put("context_label", reason.equals("two_votes") || reason.equals("risk_on") ? "偏多" : base);
+            vote.put("context_reason", reason);
         }
     }
 }

@@ -15,6 +15,51 @@ from deploy.hub.create_env import NAMES, create
 
 
 class LauncherTest(unittest.TestCase):
+    def test_cached_signals_cannot_silently_change_profile(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            daily = path / "daily"
+            daily.mkdir()
+            (daily / "models.json").write_text('{"000300.SH":{}}', encoding="utf8")
+            with self.assertRaisesRegex(SystemExit, "Equity models differ"):
+                start.prepare(path, "example", path, signal_profile="enhanced")
+            (daily / "report.json").write_text('{"package_id":"example"}', encoding="utf8")
+            (daily / "manifest.json").write_text('{"files":{}}', encoding="utf8")
+            rule = path / "rule"
+            rule.mkdir()
+            (rule / "rule.json").write_text('{"design":"excess-v1"}', encoding="utf8")
+            (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
+            with self.assertRaisesRegex(SystemExit, "Risk rule differs"):
+                start.prepare(path, "example", path)
+            for config, profile in (("{}", "persistent"), ('{"persistence":{"threshold":0.4,"gap":3}}', "balanced")):
+                (rule / "rule.json").write_text(config, encoding="utf8")
+                (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
+                with self.assertRaisesRegex(SystemExit, "--alert-profile"):
+                    start.prepare(path, "example", path, alert_profile=profile)
+            with self.assertRaisesRegex(SystemExit, "Unknown alert profile"):
+                start.prepare(path, "example", path, alert_profile="typo")
+            with self.assertRaisesRegex(SystemExit, "--signal-profile enhanced"):
+                start.prepare(path, "example", path, alert_profile="discovery")
+            from modeling.regime.features import (
+                CONTEXT_VERSION,
+                EQUITIES,
+                EQUITY_VERSION,
+            )
+
+            models = {code: {"input_version": EQUITY_VERSION} for code in EQUITIES}
+            (daily / "models.json").write_text(json.dumps(models), encoding="utf8")
+            with self.assertRaisesRegex(SystemExit, "stale equity context"):
+                start.prepare(path, "example", path, signal_profile="enhanced")
+            metadata = {"package_id": "example", "cn_equity": {"context_version": CONTEXT_VERSION}}
+            (daily / "report.json").write_text(json.dumps(metadata), encoding="utf8")
+            cfg = {"design": "excess-v1", "persistence": {"threshold": .4, "gap": 3}}
+            for requested in ("discovery", "persistent"):
+                (rule / "rule.json").write_text(json.dumps(cfg), encoding="utf8")
+                (rule / "rule.sha256").write_text(start.digest(rule / "rule.json"), encoding="ascii")
+                with self.assertRaisesRegex(SystemExit, "Risk rule differs"):
+                    start.prepare(path, "example", path, signal_profile="enhanced", alert_profile=requested)
+                cfg["onset"] = {"threshold": .065, "quiet": 3, "gap": 5}
+
     def test_locked_models_require_intact_files_and_the_same_package(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder)

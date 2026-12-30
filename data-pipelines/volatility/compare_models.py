@@ -2,7 +2,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["numpy==2.5.5", "pyarrow==26.0.1", "tzdata==2026.6"]
 # ///
-"""Offline challenger experiment. Preserve the alert policy and never replace deployed artifacts."""
+"""Compare frozen rules or fit an offline challenger. Never replace deployed artifacts."""
 
 import argparse
 import hashlib
@@ -11,15 +11,15 @@ from pathlib import Path
 
 import numpy as np
 from evaluation import decisions, read_rule, resample, summarize
-from risk import VALID, load, require
+from risk import VALID, load, require, score_metrics
 from validation import BUDGETS, evaluate, out_of_fold
 
 BASE = (None, 10.0)
 CONFIGS = [(window, l2) for window in (None, 5) for l2 in (1.0, 10.0, 100.0)]
 
 
-def measure(series, profile, window, l2):
-    folds, weights = out_of_fold(series, l2=l2, lookback_years=window)
+def measure(series, profile, window, l2, *, design_name="base"):
+    folds, weights = out_of_fold(series, l2=l2, lookback_years=window, design_name=design_name)
     legacy = folds["legacy"]
     gate = folds[f"shock-{float(profile['gate'])}"]
     crossing = (legacy[:, 2] > 1.0) & (legacy[:, 3] <= 1.0)
@@ -45,7 +45,10 @@ def measure(series, profile, window, l2):
 
 def select_candidate(series, rule):
     require(all(s.days.max() <= VALID for s in series), "Exclude test data before selection")
-    rows = [measure(series, rule["profiles"]["balanced"], *config) for config in CONFIGS]
+    rows = [
+        measure(series, rule["profiles"]["balanced"], *config, design_name=rule.get("design", "base"))
+        for config in CONFIGS
+    ]
     baseline = rows[CONFIGS.index(BASE)]
     require(np.allclose(baseline["coefficients"], rule["coefficients"], atol=1e-8, rtol=0),
             "Frozen weights do not match the reference training history")
@@ -74,34 +77,60 @@ def paired_test(reference, alternative):
     }
 
 
-def run(daily, rule_dir, output):
+def rule_sha(rule):
+    return hashlib.sha256(json.dumps(
+        rule, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode()).hexdigest()
+
+
+def run(daily, rule_dir, output, challenger_dir=None):
     require(not output.exists(), "Choose a new report file")
     source = daily / "dws_asset_daily.parquet"
     rule, sha = read_rule(rule_dir)
-    development = load(source, through=VALID)
-    candidates, chosen = select_candidate(development, rule)
-    alternative = {**rule, "coefficients": chosen["coefficients"]}
-    alt_sha = hashlib.sha256(json.dumps(
-        alternative, sort_keys=True, separators=(",", ":"), allow_nan=False
-    ).encode()).hexdigest()
+    if challenger_dir is None:
+        development = load(source, through=VALID)
+        candidates, chosen = select_candidate(development, rule)
+        alternative = {**rule, "coefficients": chosen["coefficients"]}
+        alt_sha = rule_sha(alternative)
+    else:
+        alternative, alt_sha = read_rule(challenger_dir)
+        chosen = {"design": alternative.get("design", "base"), "profile": alternative["profiles"]["balanced"]}
     models = json.loads((daily / "models.json").read_bytes())
     full = load(source, through=None)
-    require(full[0].batch == development[0].batch, "Source batch changed during evaluation")
+    if challenger_dir is None:
+        require(full[0].batch == development[0].batch, "Source batch changed during evaluation")
 
     def rows(settings, version):
         for asset in full:
             yield from decisions(asset, models[asset.code], settings, version, "balanced")
 
-    comparison = paired_test(rows(rule, sha), rows(alternative, alt_sha))
+    current = list(rows(rule, sha))
+    challenger = list(rows(alternative, alt_sha))
+    comparison = paired_test(current, challenger)
     report = {
         "batch_id": full[0].batch,
         "base_rule_sha256": sha,
         "candidate_sha256": alt_sha,
         "profile": rule["profiles"]["balanced"],
-        "validation": candidates,
         "selected": chosen,
         "test": comparison,
     }
+    if challenger_dir is None:
+        report["validation"] = candidates
+    else:
+        # Cross the two policies and two sets of coefficients on exactly the
+        # same rows, without fitting or selecting anything on this period.
+        for name, model, policy in (
+            ("model_only", alternative, rule),
+            ("thresholds_only", rule, alternative),
+        ):
+            control = {**model, "profiles": policy["profiles"], "watch": policy["watch"]}
+            comparison[name] = paired_test(current, rows(control, rule_sha(control)))["alternative"]
+        for name, data in (("current", current), ("alternative", challenger)):
+            valid = [r for r in data if r["split"] == "test" and r["outcome"] is not None]
+            comparison[name + "_scores"] = score_metrics(
+                [r["outcome"] for r in valid], [r["score"] for r in valid]
+            )
     output.parent.mkdir(parents=True, exist_ok=True)
     with output.open("x", encoding="utf8") as stream:
         json.dump(report, stream, indent=2, allow_nan=False)
@@ -112,7 +141,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--daily-dir", type=Path, required=True)
     parser.add_argument("--rule-dir", type=Path, required=True)
+    parser.add_argument("--challenger-dir", type=Path, help="Compare a second frozen rule without retraining")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    result = run(args.daily_dir, args.rule_dir, args.output)
+    result = run(args.daily_dir, args.rule_dir, args.output, args.challenger_dir)
     print(json.dumps({"selected": result["selected"], "test": result["test"]}, indent=2))
