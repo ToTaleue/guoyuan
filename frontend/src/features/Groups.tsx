@@ -39,11 +39,11 @@ function Votes({ day, batch, read }: { day: string; batch: string; read: Reader 
     </div>
     {votes.positiveMomentumCount !== undefined && <p className="fh-note">
       四指数宽度 · 20 期正动量 {votes.positiveMomentumCount ?? '—'}/4 · RSI14 高于 50 的有 {votes.strongRsiCount ?? '—'}/4。
-      {votes.contextReason && reasons[votes.contextReason]}
+      {votes.contextReason && (reasons[votes.contextReason] ?? '')}
     </p>}
     <div className="fh-votes">
       {votes.members.map(item => <div key={item.windCode}>
-        <b>{indexNames[item.windCode]}</b>
+        <b>{indexNames[item.windCode] ?? item.windCode}</b>
         <span title={item.modelVersion ?? undefined}>聚类 {item.stateName ?? '—'}</span>
         <span>规则 {direction(item.referenceVote)}</span>
         <small>收盘 {item.value == null ? '—' : fmt(Number(item.value))} · EMA50 {fmt(item.ema50)} · DIF {fmt(item.macdDif, 3)}</small>

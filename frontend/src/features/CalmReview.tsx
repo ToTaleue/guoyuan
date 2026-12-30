@@ -67,7 +67,7 @@ export function CalmReview({ study, limit }: { study: CalmStudy; limit: number }
     </>}
     <details>
       <summary>低分、平静和提前发现如何界定</summary>
-      <p>低分要求当期及前 {study.quiet} 期观测有效，均无均衡档通知和持续补发，首发分 ≤ {fmt(limit, 3)}。
+      <p>低分要求当期及前 {study.quiet} 期观测有效，均无均衡档通知和持续补发，首发分 ≤ {fmt(limit, 3)}（{pct(limit)}）。
         平静子集还要求这几期的单期绝对变动均低于训练期波动阈值。复核清单还排除最近 {study.gap - 1} 期收到任何正式通知的资产。</p>
       <p>平静期提前发现要求风险段起点可确认，段首符合平静条件，段首前 {study.quiet} 期无通知或同清单记录，
         且首条复核记录早于段首后 5 期内首次冲击。按业务日期回放，未核实数据实际可用时间。</p>

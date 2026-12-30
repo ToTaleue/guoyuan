@@ -111,7 +111,7 @@
 .fh-results > div { display: grid; text-align: right; padding: 12px 10px; gap: 12px; border-bottom: 1px solid var(--fh-border) }
 .fh-results > div > :first-child { text-align: left }
 .fh-results > div:first-child { background: var(--fh-soft); color: var(--fh-accent); border-radius: 6px 6px 0 0; font-size: 12px }
-.fh-portfolios > div { grid-template-columns: 1.2fr repeat(4,1fr); min-width: 534px }
+.fh-portfolios > div { grid-template-columns: minmax(140px, 1.5fr) repeat(4, 1fr); min-width: 560px }
 .fh-backtest > div { grid-template-columns: 1.3fr repeat(3,0.8fr) repeat(3,1fr); min-width: 534px }
 .fh-research-title { padding-top: 22px; border-top: 1px solid var(--fh-border); margin-top: 20px }
 @container (max-width: 770px) {

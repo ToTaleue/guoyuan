@@ -172,3 +172,164 @@ test('shows alert profile, run status, ledger and rule version in feature analys
   await page.setViewportSize({ width: 320, height: 844 })
   expect(await page.locator('.workspace-content').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
 })
+
+const featureRow = {
+  batchId: 'a'.repeat(64), assetId: '1', windCode: '000300.SH', displayName: '沪深300', tradeDate: '2025-10-31',
+  measure: 'close', value: 3000, qualityStatus: 'ok', sampleCount: 20, eventTypes: [], stateName: '震荡',
+  featureVersion: 'guoyuan-daily-v1', writtenAt: '2025-10-31T00:00:00Z', volatility20: .02, momentum20: .04,
+  simulated: false,
+}
+
+async function mockFeatureRows(page: Page) {
+  await page.route('**/api/features/v1/latest', r => r.fulfill({ json: { batchId: featureRow.batchId, assets: [featureRow] } }))
+  await page.route('**/api/features/v1/history?*', r => r.fulfill({ json: [featureRow] }))
+}
+
+async function expectNoHorizontalOverflow(page: Page) {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await expect.poll(() => page.locator('.workspace-content').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+}
+
+test('shows persistent and discovery evidence with precise thresholds and optional fields', async ({ page }) => {
+  await mockFeatureRows(page)
+  await page.route('**/api/features/v1/events?*', r => r.fulfill({ json: [] }))
+  const status = { disabled: null, consuming: true, publishing: true }
+  const current = { tradeDate: featureRow.tradeDate, score: .52, previousScore: .39, watch: true,
+    watchThreshold: .4, watchEntry: true, cooldownRemaining: 2 }
+  const event = { tradeDate: '2025-10-30', score: .53, crossing: false, newShock: false }
+  const persistentEvents = [
+    { ...event, eventId: 'persistent', persistentReminder: true, reminderThreshold: .5, reminderGap: 3 },
+    { ...event, eventId: 'missing-gap', persistentReminder: true, reminderThreshold: .5 },
+    { ...event, eventId: 'unknown-cause' },
+  ]
+  let profile = 'persistent'
+  let onsetReady = true
+  await page.route('**/api/features/v1/alerts?*', r => {
+    const onset = { onsetAlert: onsetReady, onsetReady, onsetScore: .0651, onsetThreshold: .065, onsetRemaining: onsetReady ? 4 : 0 }
+    return r.fulfill({ json: { status: { ...status, profile }, history: {
+      latest: [profile === 'discovery' ? { ...current, ...onset } : current],
+      events: profile === 'discovery' ? [
+        { ...event, ...onset, onsetAlert: true, onsetQuiet: 3, eventId: 'onset' },
+        { ...event, ...onset, onsetAlert: true, eventId: 'missing-quiet' },
+        ...persistentEvents,
+      ] : persistentEvents,
+    } } })
+  })
+  await login(page, '/features', ['USER'])
+  await page.getByRole('button', { name: '事件与预警' }).click()
+  const panel = page.getByRole('region', { name: '特征分析' })
+  for (const text of ['规则档位 持续提醒', '新进关注', '39.00% → 52.00%', '未来 2 期暂停补发',
+    '持续风险补发 · 连续两期 ≥ 50.00%，间隔至少 3 期', '高波动触发']) await expect(panel).toContainText(text)
+  await expect(panel).not.toContainText('undefined')
+  profile = 'discovery'
+  await page.getByRole('button', { name: /^刷\s*新$/ }).click()
+  for (const text of ['规则档位 首发增强', '首发分 6.510%，触发线 6.500%', '本期已发首发提醒',
+    '接下来 4 期暂停首发', '前 3 期无原规则通知', '首发提醒 · 首发分 6.510%，触发线 6.500%']) await expect(panel).toContainText(text)
+  await expect(panel).not.toContainText('undefined')
+  onsetReady = false
+  await page.getByRole('button', { name: /^刷\s*新$/ }).click()
+  await expect(panel).toContainText('未满足连续静默条件')
+  await expect(panel).not.toContainText('本期已发首发提醒')
+  await expectNoHorizontalOverflow(page)
+})
+
+test('shows enhanced equity votes and accepts a classic comparison without context', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', err => errors.push(err.message))
+  await mockFeatureRows(page)
+  const day = { tradeDate: featureRow.tradeDate, equityCodes: ['000300.SH', '000905.SH', '000852.SH', '399006.SZ'],
+    sampleCount: 60, aligned: true, groupVersion: 'guoyuan-groups-v1', equityCount: 4, curveCount: 4,
+    turnoverTrillion: 1.2, liquidity20: .04, riskAppetite20: .03, meanCorrelation60: .8, liquiditySamples: 20,
+    correlation60: Array(16).fill(.8), covariance60: Array(16).fill(.001),
+    spread10y1yBp: 12, spread5y1yBp: 6, spread30y10yBp: 3 }
+  const members = day.equityCodes.map((windCode, i) => ({ windCode, value: '3000', referenceVote: 1,
+    stateName: i === 0 ? '进攻' : '震荡', ema50: 2900, macdDif: 1.5 }))
+  const classic = { referenceLabel: '偏多', modelLabel: '震荡／分化', members }
+  let enhanced = true
+  await page.route('**/api/features/v1/groups?*', r => {
+    const votes = enhanced ? { ...classic, contextLabel: '偏多', contextVersion: 'guoyuan-equity-context-v1',
+      contextReason: 'risk_on', positiveMomentumCount: 3, strongRsiCount: 4,
+      members: members.map((m, i) => ({ ...m, momentum20: i === 0 ? -.01 : .02, rsi14: 60 })) } : classic
+    const expanded = new URL(r.request().url()).searchParams.get('votes') === 'true'
+    return r.fulfill({ json: [expanded ? { ...day, equityVotes: votes } : day] })
+  })
+  await login(page, '/features', ['USER'])
+  await page.getByRole('button', { name: '跨资产', exact: true }).click()
+  await page.getByText('四指数状态对照 · 2025-10-31').click()
+  const comparison = page.locator('.fh-comparison')
+  for (const text of ['跨资产确认 · 偏多', '正动量 3/4', 'RSI14 高于 50 的有 4/4', '一票进攻、无防御票',
+    '20 期动量 -1.00%', 'RSI14 60.00']) await expect(comparison).toContainText(text)
+  await expect(comparison.getByText('跨资产确认 · 偏多')).toHaveAttribute('title', 'guoyuan-equity-context-v1')
+  enhanced = false
+  await page.getByRole('button', { name: /^刷\s*新$/ }).click()
+  await expect(comparison).not.toContainText('跨资产确认')
+  await expect(comparison).not.toContainText('四指数宽度')
+  await expect(comparison).toContainText('聚类投票 · 震荡／分化')
+  await expect(comparison.locator('.fh-votes > div')).toHaveCount(4)
+  expect(errors).toEqual([])
+})
+
+test('renders enhanced research, all three calm review views and legacy research', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', err => errors.push(err.message))
+  await mockFeatureRows(page)
+  const performance = { netReturn: .12, annualVolatility: .1, maxDrawdown: -.08, turnover: 2,
+    start: '2025-01-01', end: featureRow.tradeDate, days: 200 }
+  const periods = Object.fromEntries(['0', '5', '10'].map(fee => [fee, { test: performance, validation: performance }]))
+  const allocation = { equal: periods, inverse: periods, regime: periods }
+  const score = { eligible: 1000, outcomes: 100, signals: 40, hits: 20, falsePositives: 20, precision: .5, recall: .2, f1: .286 }
+  const onsetStudy = { threshold: .065, gap: 5, quiet: 3, episodes: 60, covered: 30, added: 5,
+    earlier: 2, neverWatched: 1, before: 4, freshBefore: 3, calmBefore: 2, firstDay: 12, firstDayBase: 10,
+    freshBase: 7, freshCombined: 10, missed: { belowThreshold: 20, quiet: 5, cooldown: 3, unavailable: 2 },
+    combined: score, extra: score, matchedControl: { combined: score, freshBefore: 1, covered: 25 } }
+  const ranking = { eligible: 30, outcomes: 6, topSize: 10, onset: { averagePrecision: .2, topHits: 2 },
+    risk: { averagePrecision: .3, topHits: 3 }, joint: { averagePrecision: .4, topHits: 4 } }
+  const queue = { threshold: .035, reviewed: 10, hits: 4, nonHits: 6, pending: 2, missedSegmentsFound: 3,
+    freshBefore: 2, calmBefore: 1, neverWatched: 1, peakMonthNonHits: 2, peakAssetNonHits: 2 }
+  const calmReview = { version: 'calm-review-v1', dailyLimit: 1, quiet: 3, gap: 5, low: ranking,
+    calm: { ...ranking, eligible: 20, outcomes: 4 }, queues: { onset: queue, risk: queue, joint: queue } }
+  const legacy = { first: '2025-01-01', lastEligible: featureRow.tradeDate, balanced: score, proposed: score,
+    legacy: score, monthBlockBootstrap: null }
+  let enhanced = true
+  await page.route('**/api/features/v1/research?*', r => r.fulfill({ json: {
+    available: true, version: 'research-v1', checksum: 'c'.repeat(64),
+    allocation: { results: enhanced ? { ...allocation, context: periods } : allocation },
+    alerts: { ...(enhanced ? { scoreDesign: 'excess-v1', persistentEnabled: true } : {}),
+      selected: { threshold: .5, gap: 3 }, candidateCount: 39, calibrationEnd: '2024-12-31',
+      test: enhanced ? { ...legacy, onsetStudy, calmReview } : legacy },
+  } }))
+  await login(page, '/features', ['USER'])
+  await page.getByRole('button', { name: '研究回测' }).click()
+  const panel = page.getByRole('region', { name: '特征分析' })
+  await expect(panel.locator('.fh-portfolios > div')).toHaveCount(5)
+  await expect(panel.locator('.fh-backtest > div')).toHaveCount(5)
+  await expect(panel.locator('.fh-portfolios')).toContainText('逆波动 + 跨资产确认')
+  const contextLabel = panel.locator('.fh-portfolios').getByText('逆波动 + 跨资产确认')
+  expect(await contextLabel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await expect(panel).toContainText('增强评分还会计算 7 个')
+  const first = panel.getByRole('region', { name: '首发增强回测' })
+  await expect(first).toContainText('覆盖 30 / 60 段')
+  const review = panel.getByRole('region', { name: '低分样本复核' })
+  await expect(review.getByRole('table', { name: '平静期复核清单比较' }).locator('tbody tr')).toHaveCount(3)
+  await review.getByRole('button', { name: '低分排序', exact: true }).click()
+  await expect(review).toContainText('30 个可评分资产日')
+  await expect(review.getByRole('table', { name: '低分排序比较' }).locator('tbody tr')).toHaveCount(3)
+  await review.getByRole('button', { name: '平静子集排序' }).click()
+  await expect(review).toContainText('20 个可评分资产日')
+  await review.getByRole('button', { name: '平静期复核' }).click()
+  await expect(review.getByRole('table', { name: '平静期复核清单比较' })).toBeVisible()
+  await review.getByText('低分、平静和提前发现如何界定').click()
+  await expect(review).toContainText('首发分 ≤ 0.065（6.50%）')
+  await expectNoHorizontalOverflow(page)
+  await review.getByRole('button', { name: '低分排序', exact: true }).click()
+  await expectNoHorizontalOverflow(page)
+  enhanced = false
+  await page.getByRole('button', { name: /^刷\s*新$/ }).click()
+  await expect(panel.locator('.fh-portfolios > div')).toHaveCount(4)
+  await expect(panel.locator('.fh-backtest > div')).toHaveCount(4)
+  await expect(first).toHaveCount(0)
+  await expect(review).toHaveCount(0)
+  await expect(panel).not.toContainText('逆波动 + 跨资产确认')
+  await expectNoHorizontalOverflow(page)
+  expect(errors).toEqual([])
+})
