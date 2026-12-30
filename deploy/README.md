@@ -4,6 +4,8 @@
 
 [任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
 
+系统平台的 JMeter 混合业务、阶梯、Sentinel 与 Redis 并发压测命令和本机实测结果见[系统平台并发压测报告](../docs/17-系统平台并发压测报告.md)。官方 HTML、JTL 和 Prometheus 时间序列生成在 `data/load-test-reports/`。
+
 ## 更新工作台的经济日历
 
 已有工作台继续使用原历史包启动。日历修正包单独导入到同一个 Compose 项目。导入会核对行情和指标的批次清单、日历原件与行数，以及已发布的日历字典定义。新日历通过入库核对后，查询服务按就绪时间读取新批次。已有数据目录和特征包继续沿用启动时的配置。
@@ -90,6 +92,34 @@ WORKBENCH_PERF_URL=http://127.0.0.1:18000 WORKBENCH_PERF_PROJECT=guoyuan-replay-
 | 同上 | 本轮 | 8,832 | 6.06 s | 22.34 s | 1.93 s | 1,136 |
 
 演示回放的 Kafka 到浏览器快照 p95 从 634 ms 降到 295 ms，特征计算 p95 为 139 µs。全量生产者从 28,295 提升到 66,037 条/秒，ClickHouse 日线从 676 个月分区降到 57 个年分区。本轮全量写入前的尾延迟和首行耗时均上升。生产者发送更集中，可能加重下游排队，具体原因待单项复测。全量首次沿用 10 ms 网络缓冲时遇到一次 27 秒的检查点，最终写齐 314,269 条，复测改用 100 ms。交接记录中的历史峰值约为 16,600 条/秒，本机本轮对照低于该结果，当前仍有明显运行波动。100 ms 端到端与推送目标、100,000 条/秒目标仍有差距。剖析、已试改动和待比较的方案见 [工作台回放性能实验记录](../docs/15-工作台回放性能实验记录.md)。
+
+#### 并行度、批次和恢复复测
+
+`REPLAY_COMPUTE_PARALLELISM` 默认是 1，仅控制日封口、滚动特征和日线写入。提高并行度时，给单个 TaskManager 设置至少同样数量的 `REPLAY_TASK_SLOTS`，例如 `REPLAY_COMPUTE_PARALLELISM=4 REPLAY_TASK_SLOTS=4`。保持 Kafka 单分区。用独立的项目和空卷逐项对比 `REPLAY_DAILY_DISABLE_CHAINING`、`REPLAY_DAILY_BATCH_ROWS`（4,096、8,192、16,384）、`REPLAY_DAILY_COMPACT` 和 `REPLAY_DAILY_IN_FLIGHT`（1、2、4）。仓库写入保持原来的 2,048 行批次，日线按显式列清单路由到物化视图。
+
+全量突发复测使用 `REPLAY_COMPUTE_PARALLELISM=2 REPLAY_TASK_SLOTS=4 REPLAY_DAILY_BATCH_ROWS=8192 REPLAY_DAILY_COMPACT=true REPLAY_DAILY_IN_FLIGHT=4`，沿用上面的无间隔发送和 100 ms 网络缓冲。演示复测保留 4,096 行、一个在途请求和 30 ms 短批刷新。每个写入 subtask 最多持有 32,768 行及 32 MiB 已提交数据，单批最多 16 MiB。结果和时钟披露见 [吞吐优化复测](../docs/15-工作台回放性能实验记录.md#吞吐优化复测)。
+
+给基线和候选的已构建镜像设置不同标签，再运行扩缩容演练。起始标签需要对应 `guoyuan-daily`、`guoyuan-dashboard` 和 `guoyuan-alerts`，候选标签需要对应 `guoyuan-daily`。脚本验证 1 → 4 → 1、并行度 4 下的 TaskManager 恢复、冷重放摘要和告警去重。
+
+```sh
+rtk proxy uv run --no-project --python 3.13 python test/recover_stream.py \
+  --resize-from-image throughput-base --resize-image throughput-final \
+  --enable-live-quotes-on-restore --output /tmp/guoyuan-resize.json
+```
+
+#### Flink 计算吞吐
+
+以下命令使用已生成的真实回放输入与冻结模型。预先校验输入并写入内存文件系统。每个并行度跑一次预热和两次正式测量，均从空状态开始。测量包含 Flink 本地作业启动、真实输入解析、按日封口、滚动特征、模型推理、风险输入、CEP 信号、报价输出和末端摘要完全排空。原始输入包含指标和封口记录，日线输出按业务键和日期去重。指标和封口参与输入读取与水位线，日线计算分支消费行情。各并行度的输出按内容摘要核对。下列命令的末端为 Flink 内存计数与摘要，ClickHouse 和浏览器端到端结果由前面的工作台测试测量。
+
+```sh
+rtk proxy docker build -t guoyuan-daily:throughput-final flink-jobs
+rtk proxy docker run --rm --tmpfs /tmp:exec,size=600m \
+  -e REPLAY_LIVE_QUOTES_ENABLED=true \
+  -v "$PWD/data/workbench-alert-replay:/replay:ro" \
+  --entrypoint java guoyuan-daily:throughput-final \
+  -Xmx3g -cp '/opt/flink/usrlib/*:/opt/flink/lib/*' \
+  org.guoyuan.stream.ComputeBenchmark /replay/observations.ndjson 1 2
+```
 
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。

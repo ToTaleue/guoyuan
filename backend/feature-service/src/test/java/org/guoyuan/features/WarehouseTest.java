@@ -6,6 +6,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.Test;
 import tools.jackson.databind.ObjectMapper;
 import static org.junit.jupiter.api.Assertions.*;
@@ -58,6 +59,43 @@ class WarehouseTest {
             server.stop(0);
         }
         assertThrows(IllegalStateException.class, warehouse::latest);
+    }
+
+    @Test
+    void publishedReadsFollowThePublicationAndKeepMutableNodesIsolated() throws Exception {
+        var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+        var publication = new AtomicReference<>("first");
+        var payloadReads = new AtomicInteger();
+        server.createContext("/", exchange -> {
+            String sql = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+            String response;
+            if (sql.contains("feature_result_publication")) {
+                response = "{\"result_batch_id\":\"" + publication.get() + "\"}\n";
+            } else {
+                payloadReads.incrementAndGet();
+                response = "{\"value\":\"" + publication.get() + "\"}\n";
+            }
+            byte[] bytes = response.getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200, bytes.length);
+            exchange.getResponseBody().write(bytes);
+            exchange.close();
+        });
+        server.start();
+        var db = new Warehouse(new ObjectMapper(),
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort()), "test-only", true, true);
+        var batch = "a".repeat(64);
+        var before = LocalDate.of(2026, 5, 1);
+        try {
+            var row = db.history(batch, "000300.SH", "close", 20, before).getFirst();
+            ((tools.jackson.databind.node.ObjectNode) row).put("value", "mutated");
+            assertEquals("first", db.history(batch, "000300.SH", "close", 20, before).getFirst().get("value").asString());
+            assertEquals(1, payloadReads.get());
+            publication.set("second");
+            assertEquals("second", db.history(batch, "000300.SH", "close", 20, before).getFirst().get("value").asString());
+            assertEquals(2, payloadReads.get());
+        } finally {
+            server.stop(0);
+        }
     }
 
     @Test

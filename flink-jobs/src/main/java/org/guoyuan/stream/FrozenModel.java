@@ -14,7 +14,9 @@ import static org.guoyuan.stream.Observation.require;
 /** Inference only. Read the canonical bytes exported by prepare.py from the frozen Python model. */
 final class FrozenModel {
     private final JsonNode model;
-    private final String version;
+    private final String version, trainEnd;
+    private final double volatility95;
+    private static final String[] IDENTITY = {"wind_code", "measure", "unit", "feature_version"};
     private final double[][] projectedBack;
     private final String[] featureNames;
 
@@ -25,6 +27,8 @@ final class FrozenModel {
         require(actual.equals(version), "Model checksum mismatch");
         this.version = version;
         model = Observation.JSON.readTree(bytes);
+        trainEnd = model.required("train_end").asText();
+        volatility95 = model.required("volatility_95").asDouble();
         require(model.path("algorithm").asText().equals("daily-pca-kmeans-v1")
                 && model.path("feature_version").asText().equals(DailyFeatures.VERSION), "Unsupported model");
         int n = model.required("features").size();
@@ -45,19 +49,18 @@ final class FrozenModel {
         }
     }
 
-    double volatility95() { return model.required("volatility_95").asDouble(); }
-    String trainingEnd() { return model.required("train_end").asText(); }
+    double volatility95() { return volatility95; }
+    String trainingEnd() { return trainEnd; }
 
     void apply(Map<String, Object> row) throws IOException {
-        for (String k : new String[]{"wind_code", "measure", "unit", "feature_version"}) {
+        for (String k : IDENTITY) {
             require(Objects.equals(row.get(k), model.required(k).asText()), "Model mismatch: " + k);
         }
         if (!row.get("window_status").equals("ok") ||
-                row.get("trade_date").toString().compareTo(model.required("train_end").asText()) <= 0) return;
-        JsonNode fields = model.get("features");
-        double[] z = new double[fields.size()];
+                row.get("trade_date").toString().compareTo(trainEnd) <= 0) return;
+        double[] z = new double[featureNames.length];
         for (int j = 0; j < z.length; j++) {
-            Object input = row.get(fields.get(j).asText());
+            Object input = row.get(featureNames[j]);
             double scale = model.get("scale").get(j).asDouble();
             require(input instanceof Number && scale > 0, "Missing feature or invalid scale");
             z[j] = (((Number) input).doubleValue() - model.get("mean").get(j).asDouble()) / scale;
@@ -93,7 +96,7 @@ final class FrozenModel {
         row.put("state_name", model.get("profiles").get(best).required("name").asText());
         row.put("distance", first);
         row.put("separation", second > 0 ? (second - first) / second : 0);
-        row.put("volatility_95", model.required("volatility_95").asDouble());
+        row.put("volatility_95", volatility95);
         // For orthonormal PCA axes, the per-feature differences of squared distances
         // to the back-projected centroids sum to the winning margin in PCA space.
         double[] contribution = new double[z.length];
