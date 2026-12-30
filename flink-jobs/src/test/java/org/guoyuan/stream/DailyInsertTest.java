@@ -32,8 +32,8 @@ class DailyInsertTest {
         row.put("producer_ms", -42L);
         row.put("volatility_20", Double.NaN);
         row.put("separation", Double.NEGATIVE_INFINITY);
-        row.put("model_features", List.of("\n中文", "\""));
-        row.put("feature_contributions", List.of(1.5, Double.POSITIVE_INFINITY));
+        row.put("model_features", new String[]{"\n中文", "\""});
+        row.put("feature_contributions", new double[]{1.5, Double.POSITIVE_INFINITY});
         JsonNode json = Observation.JSON.readTree(DailyInsert.encode(row));
         assertEquals(DailyInsert.COLUMNS.size(), json.size());
         assertEquals("1900-01-01", column(json, "trade_date").textValue());
@@ -50,6 +50,8 @@ class DailyInsertTest {
         assertTrue(column(json, "return_1d").isNull());
         assertTrue(column(json, "event_types").isArray());
         assertTrue(column(json, "event_types").isEmpty());
+        assertEquals("regime_switch", column(Observation.JSON.readTree(DailyInsert.encode(
+                java.util.Map.of("event_types", List.of("regime_switch")))), "event_types").get(0).textValue());
         assertEquals("\n中文", column(json, "model_features").get(0).textValue());
         assertEquals(1.5, column(json, "feature_contributions").get(0).doubleValue());
         assertEquals("Infinity", column(json, "feature_contributions").get(1).textValue());
