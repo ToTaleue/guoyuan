@@ -76,7 +76,7 @@ test('starts workbench replay and receives and restores volatility alerts', asyn
     await expect(news.first()).toContainText('资讯预警')
     await news.first().locator('summary').click()
     await expect(news.first()).toContainText('来源记录')
-    await page.getByRole('button', { name: '全部', exact: true }).click()
+    await page.getByRole('button', { name: /^全\s*部$/ }).click()
   }
 
   await page.getByRole('link', { name: '数据目录', exact: true }).click()
