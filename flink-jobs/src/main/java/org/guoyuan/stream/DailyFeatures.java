@@ -59,7 +59,7 @@ final class DailyFeatures {
                 positive &= x[i] > 0;
             }
             if (o.available_at == null) known = false;
-            else {
+            else if (known) {
                 Instant t = Instant.parse(o.available_at);
                 if (t.isAfter(latest)) latest = t;
             }

@@ -1,7 +1,9 @@
 package org.guoyuan.stream;
 
+import com.fasterxml.jackson.core.JsonGenerator;
 import java.io.IOException;
 import java.io.StringWriter;
+import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -38,11 +40,30 @@ final class DailyInsert {
                     json.writeStartArray();
                     json.writeEndArray();
                 } else {
-                    json.writeObject(value);
+                    writeValue(json, value);
                 }
             }
             json.writeEndArray();
         }
         return output.toString();
+    }
+
+    private static void writeValue(JsonGenerator json, Object value) throws IOException {
+        if (value == null) json.writeNull();
+        else if (value instanceof String text) json.writeString(text);
+        else if (value instanceof Double number) json.writeNumber(number.doubleValue());
+        else if (value instanceof Integer number) json.writeNumber(number.intValue());
+        else if (value instanceof Long number) json.writeNumber(number.longValue());
+        else if (value instanceof Boolean flag) json.writeBoolean(flag);
+        else if (value instanceof BigInteger number) json.writeNumber(number);
+        else if (value instanceof double[] numbers) json.writeArray(numbers, 0, numbers.length);
+        else if (value instanceof String[] strings) json.writeArray(strings, 0, strings.length);
+        else if (value instanceof List<?> values) {
+            json.writeStartArray();
+            for (Object element : values) writeValue(json, element);
+            json.writeEndArray();
+        } else {
+            throw new IOException("Unsupported daily column value type: " + value.getClass().getName());
+        }
     }
 }
