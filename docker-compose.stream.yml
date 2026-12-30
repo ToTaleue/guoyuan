@@ -96,7 +96,7 @@ services:
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |
-        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered guoyuan.replay.quotes.v1; do
+        for topic in guoyuan.market.replay.v1 guoyuan.risk.features.v1 alert.triggered guoyuan.replay.quotes.v1 news.received; do
           /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:9092 --create --if-not-exists \
             --topic "$$topic" --partitions 1 --replication-factor 1 --config retention.ms=-1
         done

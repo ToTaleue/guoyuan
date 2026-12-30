@@ -16,6 +16,10 @@ import java.nio.file.StandardOpenOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.Set;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.List;
 
 /** A private copy of the selected records, built from the same bytes that were checksummed. */
 final class ReplayFile implements AutoCloseable {
@@ -27,16 +31,21 @@ final class ReplayFile implements AutoCloseable {
     final String snapshot;
     private final FileChannel spool;
     private final long records;
+    private final Map<String, List<ReplayNews.Event>> news;
 
-    private ReplayFile(String snapshot, FileChannel spool, long records) {
+    private ReplayFile(String snapshot, FileChannel spool, long records, Map<String, List<ReplayNews.Event>> news) {
         this.snapshot = snapshot;
         this.spool = spool;
         this.records = records;
+        this.news = news;
     }
 
     static ReplayFile prepare(Path path, String from, String until) throws Exception {
         var info = Observation.JSON.readTree(path.resolveSibling("input.json").toFile());
         var indicatorPath = path.resolveSibling("indicators.ndjson");
+        var newsPath = path.resolveSibling("news.ndjson");
+        boolean hasNews = Files.exists(newsPath);
+        Set<String> days = new HashSet<>();
         var spool = FileChannel.open(Files.createTempFile("guoyuan-replay-", ".bin"),
                 StandardOpenOption.READ, StandardOpenOption.WRITE, StandardOpenOption.DELETE_ON_CLOSE);
         try (var assets = new Input(path);
@@ -55,6 +64,7 @@ final class ReplayFile implements AutoCloseable {
                     out.writeInt(next.value().length);
                     out.write(next.value());
                     count++;
+                    if (hasNews) days.add(next.day());
                 }
                 if (takeAsset) asset = assets.read();
                 else indicator = indicators.read();
@@ -70,7 +80,15 @@ final class ReplayFile implements AutoCloseable {
                 snapshot = Replay.hash(assetHash + ":" + indicatorHash);
             }
             Observation.require(count > 0, "No data in requested range");
-            return new ReplayFile(snapshot, spool, count);
+            Map<String, List<ReplayNews.Event>> news = Map.of();
+            if (hasNews) {
+                var newsHash = info.required("news_sha256").asText();
+                news = ReplayNews.load(newsPath, newsHash, from, until, days);
+                snapshot = Replay.hash(snapshot + ":" + newsHash);
+            } else {
+                Observation.require(!info.has("news_sha256"), "Missing news.ndjson");
+            }
+            return new ReplayFile(snapshot, spool, count, news);
         } catch (Exception failure) {
             try {
                 spool.close();
@@ -79,6 +97,10 @@ final class ReplayFile implements AutoCloseable {
             }
             throw failure;
         }
+    }
+
+    List<ReplayNews.Event> news(String day) {
+        return news.getOrDefault(day, List.of());
     }
 
     void publish(String resumeFrom, Publisher publisher) throws Exception {
