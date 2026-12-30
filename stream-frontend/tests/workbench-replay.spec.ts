@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type WebSocketRoute } from '@playwright/test'
 
 test('starts workbench replay and receives and restores volatility alerts', async ({ page }) => {
   const url = process.env.WORKBENCH_REPLAY_URL
@@ -12,6 +12,8 @@ test('starts workbench replay and receives and restores volatility alerts', asyn
   let heartbeats = 0
   let largestSnapshot = 0
   let snapshotAssets = 0
+  let regressions = 0
+  const latest = new Map<string, { trade_date: string; revision: bigint }>()
   const received = new Set<string>()
   let firstAlert: { event_id: string; trade_date: string; display_name: string; simulated: boolean } | undefined
   page.on('websocket', socket => {
@@ -23,6 +25,14 @@ test('starts workbench replay and receives and restores volatility alerts', asyn
       if (frame.type === 'snapshot') {
         largestSnapshot = Math.max(largestSnapshot, Buffer.byteLength(payload))
         snapshotAssets = Math.max(snapshotAssets, frame.assets.length)
+        for (const row of frame.assets) {
+          const key = `${row.batch_id}/${row.wind_code}/${row.measure}`
+          const revision = BigInt(row.revision)
+          const previous = latest.get(key)
+          if (previous && (row.trade_date < previous.trade_date ||
+            (row.trade_date === previous.trade_date && revision < previous.revision))) regressions++
+          latest.set(key, { trade_date: row.trade_date, revision })
+        }
       }
       if (frame.type !== 'alert.triggered') return
       firstAlert ??= frame.event
@@ -44,7 +54,8 @@ test('starts workbench replay and receives and restores volatility alerts', asyn
   await expect(page.getByText('行情已发送，预警随计算结果送达')).toBeVisible({ timeout: 90_000 })
   await expect.poll(() => snapshotAssets).toBe(process.env.REPLAY_MODE === 'demo' ? 4 : 39)
   await expect.poll(() => heartbeats, { timeout: 20_000 }).toBeGreaterThan(0)
-  expect(largestSnapshot).toBeLessThan(64 * 1024)
+  expect(largestSnapshot).toBeLessThan(30 * 1024)
+  console.log(`最大行情帧 ${largestSnapshot} 字节`)
   expect(sockets).toBe(1)
 
   await page.getByRole('link', { name: '数据目录', exact: true }).click()
@@ -58,5 +69,61 @@ test('starts workbench replay and receives and restores volatility alerts', asyn
     const values = nodes.map(node => node.getAttribute('data-event-id'))
     return values.length - new Set(values).size
   })).toBe(0)
+  expect(regressions).toBe(0)
   console.log(`浏览器通过 WebSocket 收到 ${received.size} 条唯一预警，首条为 ${firstAlert?.trade_date} ${firstAlert?.display_name}`)
+})
+
+test('retains newer quotes across slow HTTP snapshots and socket reconnects', async ({ page }) => {
+  const url = process.env.WORKBENCH_REPLAY_URL
+  test.skip(!url, 'Requires a workbench')
+  const quote = {
+    batch_id: 'a'.repeat(64), wind_code: 'TEST.SH', measure: 'close', trade_date: '2025-10-02',
+    revision: '9007199254740993', display_name: '测试指数', value: '302.4', change_unit: 'ratio',
+    return_1d: 0.0123, volatility_20: null, window_status: 'warmup', state_name: null,
+  }
+  const stale = { ...quote, revision: '9007199254740992', value: '201.3' }
+  const bond = { ...quote, wind_code: 'BOND', measure: 'yield', display_name: '测试债券', value: '2.1',
+    change_unit: 'bp', yield_change_1d_bp: 1.25, window_status: 'ok', state_name: '稳定' }
+  const username = process.env.GUOYUAN_AUTH_ADMIN_USERNAME || 'admin'
+  const response = await page.request.post(`${url}/api/auth/login`, { data: {
+    username, password: process.env.GUOYUAN_AUTH_ADMIN_PASSWORD,
+  } })
+  expect(response.ok()).toBe(true)
+  const { accessToken, expiresIn, roles } = await response.json()
+  await page.addInitScript(session => sessionStorage.setItem('guoyuan.auth.session', JSON.stringify(session)),
+    { username, accessToken, expiresAt: Date.now() + expiresIn * 1000, roles })
+  await page.route('**/api/replay/status', route => route.fulfill({ json: { mode: 'file', phase: 'SENT' } }))
+  await page.route('**/api/replay/alerts/recent', route => route.fulfill({ json: [] }))
+  const sockets: WebSocketRoute[] = []
+  await page.routeWebSocket('**/ws/replay', socket => { sockets.push(socket) })
+  let requests = 0
+  let releaseSlowResponse!: () => void
+  const slowResponse = new Promise<void>(resolve => { releaseSlowResponse = resolve })
+  await page.route('**/api/replay/latest', async route => {
+    const id = ++requests
+    if (id === 1) await route.fulfill({ json: { assets: [] } })
+    else if (id === 2) {
+      await slowResponse
+      await route.fulfill({ json: { assets: [stale] } })
+    } else await route.fulfill({ json: { assets: [stale, bond] } })
+  })
+  const indexRow = page.getByRole('row').filter({ hasText: '测试指数' })
+  await page.goto(`${url}/replay`)
+  await expect.poll(() => [sockets.length, requests]).toEqual([1, 1])
+  sockets[0].send(JSON.stringify({ type: 'ready' }))
+  await expect.poll(() => requests).toBe(2)
+  sockets[0].send(JSON.stringify({ type: 'snapshot', assets: [quote] }))
+  await expect(indexRow).toContainText('302.4')
+  await expect(indexRow).toContainText('1.23%')
+  await expect(indexRow).toContainText('窗口预热中')
+  const slowFinished = page.waitForResponse('**/api/replay/latest')
+  releaseSlowResponse()
+  await slowFinished
+  sockets[0].close()
+  await expect.poll(() => sockets.length).toBe(2)
+  sockets[1].send(JSON.stringify({ type: 'ready' }))
+  const bondRow = page.getByRole('row').filter({ hasText: '测试债券' })
+  await expect(bondRow).toContainText('1.25 bp')
+  await expect(bondRow).toContainText('稳定')
+  await expect(indexRow).toContainText('302.4')
 })

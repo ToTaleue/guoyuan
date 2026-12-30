@@ -15,6 +15,10 @@ public class Observation {
     private static final Pattern CODE = Pattern.compile("[A-Za-z0-9._-]{1,48}");
     private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
 
+    private static final Pattern UNIT = Pattern.compile("[a-z][a-z0-9_]{0,47}");
+    private static final Pattern DECIMAL = Pattern.compile("-?[0-9]{1,12}(\\.[0-9]{1,12})?");
+    private static final Pattern TURNOVER = Pattern.compile("[0-9]{1,18}(\\.[0-9]{1,20})?");
+
     public String kind, wind_code, display_name, measure, unit, trade_date, value, available_at;
     public String indicator_code, observation_date;
     public String batch_id, source_file_id, model_version, seal;
@@ -53,7 +57,7 @@ public class Observation {
             require(o.observation_date != null && "万亿元".equals(o.unit), "Invalid market indicator");
             require(SHA.matcher(o.batch_id).matches() && SHA.matcher(o.source_file_id).matches()
                     && o.source_row >= 2 && o.source_row < 1L << 32, "Bad indicator lineage");
-            require(o.value.matches("[0-9]{1,18}(\\.[0-9]{1,20})?"), "Invalid market indicator value");
+            require(TURNOVER.matcher(o.value).matches(), "Invalid market indicator value");
             o.timestamp();
             if (o.available_at != null) Instant.parse(o.available_at);
             return o;
@@ -62,18 +66,18 @@ public class Observation {
         require(CODE.matcher(o.wind_code).matches() && !o.display_name.isBlank()
                 && o.display_name.length() <= 96, "Bad asset");
         require(("yield".equals(o.measure) && "percent".equals(o.unit)) ||
-                ("close".equals(o.measure) && o.unit.matches("[a-z][a-z0-9_]{0,47}")
+                ("close".equals(o.measure) && UNIT.matcher(o.unit).matches()
                         && !"percent".equals(o.unit)), "Bad measure or unit");
         require(SHA.matcher(o.source_file_id).matches() && SHA.matcher(o.batch_id).matches()
                 && o.source_line >= 2 && o.source_line < 1L << 32 && o.revision >= 0, "Bad lineage");
         require(o.model_version == null || (!o.simulated && SHA.matcher(o.model_version).matches()),
                 "Bad model version");
-        require(o.value.matches("-?[0-9]{1,12}(\\.[0-9]{1,12})?"), "Not Decimal(24,12)");
+        require(DECIMAL.matcher(o.value).matches(), "Not Decimal(24,12)");
         o.timestamp();
         if (o.turnover != null) {
             Turnover t = o.turnover;
             require(!o.simulated && SHA.matcher(t.batch_id).matches() && SHA.matcher(t.source_file_id).matches()
-                    && t.trillion.matches("[0-9]{1,18}(\\.[0-9]{1,20})?") && t.source_row > 0
+                    && TURNOVER.matcher(t.trillion).matches() && t.source_row > 0
                     && t.source_row < 1L << 32 && !t.source_column.isBlank() && !t.source_sheet.isBlank(),
                     "Invalid market turnover");
         }

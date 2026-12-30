@@ -3,6 +3,8 @@ package org.guoyuan.stream;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
@@ -22,7 +24,11 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
     private transient ValueState<Indicators> technical;
     private transient ValueState<PatternState> patterns;
     private transient PatternState.Rules rules;
-    private transient boolean profile;
+    private static final List<String> QUOTE_FIELDS = List.of(
+            "batch_id", "wind_code", "measure", "trade_date", "revision", "display_name", "value", "change_unit",
+            "return_1d", "yield_change_1d_bp", "volatility_20", "drawdown_20", "momentum_20", "trend_20",
+            "rsi_14", "macd_hist_2x", "window_status", "state_name");
+    private transient boolean profile, firstFeatureLogged, liveQuotes;
 
     @Override
     public void open(OpenContext context) throws Exception {
@@ -33,6 +39,16 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
         patterns = getRuntimeContext().getState(new ValueStateDescriptor<>("patterns-v1", PatternState.class));
         rules = PatternState.Rules.from(System.getenv());
         profile = Boolean.parseBoolean(System.getenv("PROFILE_FEATURES"));
+        liveQuotes = Boolean.parseBoolean(System.getenv("REPLAY_LIVE_QUOTES_ENABLED"));
+    }
+
+    static Map<String, Object> quote(Map<String, Object> row) {
+        var quote = new LinkedHashMap<String, Object>();
+        for (String field : QUOTE_FIELDS) quote.put(field, row.get(field));
+        // Preserve UInt64 revision precision across JavaScript and ClickHouse JSON.
+        quote.put("revision", row.get("revision").toString());
+        if (row.containsKey("producer_ms")) quote.put("producer_ms", row.get("producer_ms"));
+        return quote;
     }
 
     @Override
@@ -97,6 +113,11 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
         if (value.simulated || (trainingEnd != null && value.trade_date.compareTo(trainingEnd) > 0)) {
             ctx.output(DailyJob.SIGNALS, RegimeCep.Signal.from(row, rules));
         }
+        if (profile && !firstFeatureLogged) {
+            System.out.printf("replay-first-feature featureMs=%d producerMs=%d%n", System.currentTimeMillis(), value.producerMillis);
+            firstFeatureLogged = true;
+        }
+        if (liveQuotes) ctx.output(DailyJob.QUOTES, Observation.JSON.writeValueAsString(quote(row)));
         out.collect(Observation.JSON.writeValueAsString(row));
         if (window.size() == 21) window.remove(0);
         history.update(window);

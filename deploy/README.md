@@ -51,6 +51,46 @@ WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file \
   test -c stream-frontend/playwright.config.ts workbench-replay.spec.ts
 ```
 
+### 工作台回放性能复测
+
+真实回放服务在就绪前校验完整行情和指标文件的 SHA-256、日期顺序和数据血缘，并保存所选日期范围内的已校验记录。首行计时从浏览器点击开始。更新输入文件或日期范围后重新创建回放服务。Kafka 尾部仍按原快照指纹校验，恢复时重发未封口的业务日。
+
+工作台默认将 Flink 网络缓冲刷新间隔设为 10 ms，每 30 ms 尝试写入日线短批，满批阈值为 4,096 行。ClickHouse 确认写入后才允许检查点通过。新建日线卷按年分区，既有月分区卷可继续使用。
+
+`deploy/workbench-replay.yml` 默认启用 `REPLAY_LIVE_QUOTES_ENABLED`。Flink 将最新行情、特征和状态写入 `guoyuan.replay.quotes.v1`，工作台用 `/ws/replay` 和 `/api/replay/latest` 同步内存中的最新业务版本。`/ws/market`、`/api/stream/latest`、`/api/stream/history` 和官方 Redis 快照读取已写入 ClickHouse 的数据。启用时，官方推送和查询无人使用的分片检查放慢到两秒。设为 `REPLAY_LIVE_QUOTES_ENABLED=false` 并重新创建回放工程的 JobManager、TaskManager 和 Dashboard，即可让工作台沿用 ClickHouse 投影。工作台、网关、回放服务一次使用同一版本。将开关设为 `false` 与 `true`，分别以空卷做对照。
+
+用 `uv run --no-project --python 3.13 python test/recover_stream.py --enable-live-quotes-on-restore` 验证从关闭热路径时的 Savepoint 恢复后，可启用 Kafka 工作台路径并继续写入和回放。
+
+先启动工作台并生成真实回放输入。用新项目名启动待开始的回放，每次测试只连接一个回放工程。以下示例以 250 ms 间隔回放 1,219 条日行情。
+
+```sh
+REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay \
+  RULE_DIR=./cleaned-data/feature-package/rule FROM_DAY=2025-10-01 UNTIL_DAY=2025-11-14 \
+  PROFILE_FEATURES=true \
+  docker compose -p guoyuan-replay-perf -f docker-compose.stream.yml \
+    -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+
+WORKBENCH_PERF_URL=http://127.0.0.1:18000 WORKBENCH_PERF_PROJECT=guoyuan-replay-perf \
+  WORKBENCH_PERF_ROWS=1219 \
+  node --env-file=.env stream-frontend/node_modules/@playwright/test/cli.js \
+  test -c stream-frontend/playwright.config.ts workbench-performance.spec.ts --workers=1 --retries=0
+```
+
+全量突发测试使用新项目名，省略 `FROM_DAY` 和 `UNTIL_DAY`，设置 `DAY_PAUSE_MS=0 REPLAY_DAILY_FLUSH_MS=0 REPLAY_BUFFER_TIMEOUT_MS=100 GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS=250`，并将 `WORKBENCH_PERF_ROWS` 改为 `314269`。
+
+脚本用 Chromium 测量主页、行情和回放页的内容可见时间，每页使用五个新浏览器上下文。回放测试从网页发起，核对最终日线行数及所有标的的末条日线，记录 Kafka 到写入和到浏览器快照的耗时、快照相对写入的时间差，以及点击到首行可见的分段耗时。快照先到时，相对写入的时间差为负。快照只含各标的最新日线，报告以业务键和修订号匹配实际收到的日线，并给出样本覆盖率。所有 Docker 查询均异步运行，报告保留宿主与容器的时差估计和误差。
+
+下表为上一轮 ClickHouse 路径的历史对照。本轮 Kafka 热路径与关闭开关的同机结果见 [Kafka 热路径复测](../docs/15-工作台回放性能实验记录.md#kafka-热路径复测)。日线吞吐从首条发送算到最后一批写入，包含实际发送节奏、排队和最终落库。生产者速率按日线记录的首末发送时间计算。跨主机和容器的快照延迟估计误差约为 40–90 ms。
+
+| 回放负载 | 版本 | 日线吞吐（条/秒） | 点击到首行可见 | Kafka 到写入 p95 | 写入到浏览器 p95 | 快照样本 |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1,219 条，按日间隔 250 ms | `54e987f` | 107 | 4.44 s | 332 ms | 346 ms | 1,052 |
+| 同上 | 本轮 | 108 | 1.38 s | 247 ms | 168 ms | 1,190 |
+| 314,269 条，无发送间隔 | `54e987f` | 7,261 | 3.43 s | 18.81 s | 4.06 s | 1,255 |
+| 同上 | 本轮 | 8,832 | 6.06 s | 22.34 s | 1.93 s | 1,136 |
+
+演示回放的 Kafka 到浏览器快照 p95 从 634 ms 降到 295 ms，特征计算 p95 为 139 µs。全量生产者从 28,295 提升到 66,037 条/秒，ClickHouse 日线从 676 个月分区降到 57 个年分区。本轮全量写入前的尾延迟和首行耗时均上升。生产者发送更集中，可能加重下游排队，具体原因待单项复测。全量首次沿用 10 ms 网络缓冲时遇到一次 27 秒的检查点，最终写齐 314,269 条，复测改用 100 ms。交接记录中的历史峰值约为 16,600 条/秒，本机本轮对照低于该结果，当前仍有明显运行波动。100 ms 端到端与推送目标、100,000 条/秒目标仍有差距。剖析、已试改动和待比较的方案见 [工作台回放性能实验记录](../docs/15-工作台回放性能实验记录.md)。
+
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
 - [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。
 

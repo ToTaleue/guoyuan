@@ -76,8 +76,14 @@ CREATE TABLE IF NOT EXISTS guoyuan.daily
     written_at DateTime64(3, 'UTC') DEFAULT now64(3)
 )
 ENGINE = ReplacingMergeTree(revision)
-PARTITION BY toYYYYMM(trade_date)
+PARTITION BY toYear(trade_date)
 ORDER BY (batch_id, wind_code, measure, trade_date);
+
+-- Expose only the active parts of the two tables used by the replay snapshot.
+CREATE VIEW IF NOT EXISTS guoyuan.replay_snapshot_parts SQL SECURITY DEFINER AS
+SELECT arraySort(groupArray((table, name))) AS parts
+FROM system.parts
+WHERE database = 'guoyuan' AND table IN ('daily', 'late') AND active;
 
 -- A native Flink CEP match is evidence for an existing event, never a second alert.
 CREATE TABLE IF NOT EXISTS guoyuan.cep_match

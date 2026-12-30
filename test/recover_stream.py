@@ -25,8 +25,9 @@ def check(condition, description):
 
 
 class Drill:
-    def __init__(self, port, compose_override=None):
+    def __init__(self, port, compose_override=None, enable_live_quotes_on_restore=False):
         self.compose_override = compose_override
+        self.enable_live_quotes_on_restore = enable_live_quotes_on_restore
         self.name = "guoyuan-drill-" + uuid.uuid4().hex[:12]
         self.env = dict(
             os.environ,
@@ -46,6 +47,8 @@ class Drill:
             DAY_PAUSE_MS="0",
             CHECK_LATE="true",
         )
+        if enable_live_quotes_on_restore:
+            self.env["REPLAY_LIVE_QUOTES_ENABLED"] = "false"
         self.port = port
         self.evidence = {"project": self.name}
         self.http = build_opener(ProxyHandler({}))
@@ -294,6 +297,8 @@ class Drill:
         )
         path = re.search(r"s3://guoyuan-state/savepoints/savepoint-[a-z0-9-]+", log)
         check(path, "No completed savepoint returned")
+        if self.enable_live_quotes_on_restore:
+            self.env["REPLAY_LIVE_QUOTES_ENABLED"] = "true"
         self.compose(
             "up",
             "-d",
@@ -310,6 +315,12 @@ class Drill:
         self.recovered(path.group())
         self.publish("2026-03-09", "2026-04-24")
         check(self.accept(320, 240) == 402, "Unexpected final offset")
+        if self.enable_live_quotes_on_restore:
+            quotes = self.compose("exec", "-T", "kafka", "/opt/kafka/bin/kafka-get-offsets.sh",
+                                  "--bootstrap-server", "kafka:9092", "--topic", "guoyuan.replay.quotes.v1", silent=True)
+            count = re.fullmatch(r"guoyuan\.replay\.quotes\.v1:0:(\d+)", quotes.strip())
+            check(count and int(count[1]) == 140, f"Expected 140 post-savepoint quotes, got {quotes.strip()!r}")
+            self.evidence["live_quotes_after_savepoint"] = int(count[1])
         again = self.publish("2026-01-05", "2026-04-24")
         check("observations=0 " in again and self.accept(320, 240) == 402, "Repeat not idempotent")
 
@@ -369,11 +380,13 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", default=18766, type=int)
     parser.add_argument("--compose-override", type=Path, help="Optional local network overlay")
+    parser.add_argument("--enable-live-quotes-on-restore", action="store_true",
+                        help="Create a savepoint with the Kafka workbench path disabled and enable it on restore")
     parser.add_argument("--output", type=Path, help="Write verified counts and timing summaries to a new JSON file")
     args = parser.parse_args()
     if args.output and args.output.exists():
         parser.error("--output must be a new file")
-    test = Drill(args.port, args.compose_override)
+    test = Drill(args.port, args.compose_override, args.enable_live_quotes_on_restore)
     try:
         test.exercise()
         if args.output:

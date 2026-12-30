@@ -13,6 +13,7 @@ GRANT INSERT ON guoyuan.daily TO stream_writer;
 GRANT INSERT ON guoyuan.late TO stream_writer;
 GRANT INSERT ON guoyuan.market_group TO stream_writer;
 GRANT SELECT ON guoyuan.daily TO stream_reader;
+GRANT SELECT ON guoyuan.replay_snapshot_parts TO stream_reader;
 GRANT SELECT ON guoyuan.late TO stream_reader;
 GRANT SELECT ON guoyuan.market_group TO stream_reader;
 SQL

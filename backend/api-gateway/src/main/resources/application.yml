@@ -52,7 +52,15 @@ spring:
             - id: replay-feed
               uri: http://workbench-replay-feed:8080
               predicates:
-                - Path=/api/replay/latest,/api/replay/alerts/recent
+                - Path=/api/replay/latest
+                - Method=GET
+              filters:
+                - RemoveRequestHeader=Cookie
+                - RemoveRequestHeader=Authorization
+            - id: replay-alerts
+              uri: http://workbench-replay-feed:8080
+              predicates:
+                - Path=/api/replay/alerts/recent
                 - Method=GET
               filters:
                 - RewritePath=/api/replay/(?<endpoint>.*), /api/stream/$\{endpoint}

@@ -24,6 +24,7 @@ class Warehouse {
     private final String password;
     private final URI endpoint;
     private final boolean integrated;
+    private Boolean hasSnapshotParts;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
     @Autowired
@@ -41,6 +42,16 @@ class Warehouse {
         this.json = json;
         this.password = password;
         this.endpoint = endpoint;
+    }
+
+    JsonNode replaySnapshotParts() {
+        if (integrated) return null;
+        if (hasSnapshotParts == null) {
+            hasSnapshotParts = query("EXISTS TABLE guoyuan.replay_snapshot_parts", Map.of())
+                    .getFirst().required("result").asInt() == 1;
+        }
+        if (!hasSnapshotParts) return null;
+        return query("SELECT parts FROM guoyuan.replay_snapshot_parts", Map.of()).getFirst().required("parts");
     }
 
     // Read key columns for every day, then materialize the wide feature vectors only at the last date.
@@ -193,6 +204,7 @@ class Warehouse {
         // Keep timed-out reads from accumulating behind the scheduled snapshot refresh.
         var url = new StringBuilder("?readonly=1&wait_end_of_query=1&output_format_json_quote_decimals=1"
                 + "&max_threads=2&max_execution_time=5&timeout_before_checking_execution_speed=0"
+                + "&do_not_merge_across_partitions_select_final=1"
                 + "&cancel_http_readonly_queries_on_client_close=1");
         parameters.forEach((k, v) -> url.append("&param_").append(k).append("=")
                 .append(URLEncoder.encode(v, StandardCharsets.UTF_8)));

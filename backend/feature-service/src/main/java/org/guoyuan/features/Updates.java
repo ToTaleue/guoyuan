@@ -17,13 +17,16 @@ import org.springframework.web.socket.handler.ConcurrentWebSocketSessionDecorato
 import org.springframework.web.socket.handler.TextWebSocketHandler;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 @Configuration
 @EnableWebSocket
 class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     private static final String REPLAY_PATH = "/ws/replay";
     private static final List<String> QUOTE_FIELDS = List.of(
-            "wind_code", "trade_date", "display_name", "value", "measure", "volatility_20", "change_unit");
+            "batch_id", "wind_code", "measure", "trade_date", "revision", "display_name", "value", "change_unit",
+            "return_1d", "yield_change_1d_bp", "volatility_20", "drawdown_20", "momentum_20", "trend_20",
+            "rsi_14", "macd_hist_2x", "window_status", "state_name");
     private final Set<WebSocketSession> marketListeners = ConcurrentHashMap.newKeySet();
     private final Set<WebSocketSession> replayListeners = ConcurrentHashMap.newKeySet();
     private final ObjectMapper json;
@@ -61,15 +64,32 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     }
 
     void publish(String latest, List<JsonNode> rows) {
-        broadcast(marketListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + latest + "}"));
+        publishMarket(latest);
         if (replayListeners.isEmpty()) return;
-        // Send only the quote columns used by the workbench. The full snapshot can exceed the gateway frame limit.
-        var quotes = json.createArrayNode();
-        for (var row : rows) {
-            var quote = quotes.addObject();
-            for (var field : QUOTE_FIELDS) quote.set(field, row.path(field));
+        publishReplay(rows.stream().map(this::quote).toList());
+    }
+
+    boolean hasMarketListeners() { return !marketListeners.isEmpty(); }
+
+    void publishMarket(String latest) {
+        if (hasMarketListeners()) {
+            broadcast(marketListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + latest + "}"));
         }
-        broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":" + quotes + "}"));
+    }
+
+    void publishReplay(List<? extends JsonNode> quotes) {
+        if (replayListeners.isEmpty()) return;
+        broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":"
+                + json.writeValueAsString(quotes) + "}"));
+    }
+
+    ObjectNode quote(JsonNode row) {
+        var quote = json.createObjectNode();
+        for (var field : QUOTE_FIELDS) quote.set(field, row.path(field));
+        if (!quote.path("revision").isNull() && !quote.path("revision").isMissingNode()) {
+            quote.put("revision", quote.required("revision").asString());
+        }
+        return quote;
     }
 
     void alert(String payload) {
