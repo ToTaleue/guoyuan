@@ -2,7 +2,7 @@ import {
   Activity, ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, ChartNoAxesCombined,
   Check, ChevronLeft, ChevronRight, ChevronsUpDown, Compass, Database, Download,
   GitFork, Globe, House, Inbox, Layers, LayoutGrid, List, LogOut, Moon, PanelLeft,
-  RotateCcw, Search, Sparkles, Star, Table2, X,
+  RotateCcw, Search, Sparkles, Star, Table2, UserPlus, X,
 } from 'lucide-react'
 
 const icons = {
@@ -11,7 +11,7 @@ const icons = {
   right: ChevronRight, left: ChevronLeft, both: ChevronsUpDown,
   panel: PanelLeft, grid: LayoutGrid, list: List, calendar: CalendarDays, layers: Layers,
   check: Check, heart: Activity, search: Search, arrow: ArrowUpRight, star: Star,
-  close: X, spark: Sparkles, rise: ArrowUp, fall: ArrowDown, reset: RotateCcw, download: Download,
+  addUser: UserPlus, close: X, spark: Sparkles, rise: ArrowUp, fall: ArrowDown, reset: RotateCcw, download: Download,
 } as const
 
 export type IconName = keyof typeof icons

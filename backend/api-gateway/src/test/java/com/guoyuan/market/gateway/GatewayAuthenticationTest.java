@@ -84,6 +84,14 @@ class GatewayAuthenticationTest {
     }
 
     @Test
+    void replayHealthRequiresAuthenticationAndRewritesTheUpstreamPath() {
+        gateway.get().uri("/api/replay/health").exchange().expectStatus().isUnauthorized();
+        gateway.get().uri("/api/replay/health").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
+                .cookie("fixture", "cookie").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.kafka.reachable").isEqualTo(true);
+    }
+
+    @Test
     void replayStartRequiresAdministrator() {
         gateway.post().uri("/api/replay/start").exchange().expectStatus().isUnauthorized();
         gateway.post().uri("/api/replay/start").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
@@ -120,6 +128,13 @@ class GatewayAuthenticationTest {
             server.createContext("/api/stream/news/recent", request -> {
                 assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
                 respond(request, "[{\"event_id\":\"fixture\"}]");
+            });
+            server.createContext("/api/stream/health", request -> {
+                assertThat(request.getRequestURI().getPath()).isEqualTo("/api/stream/health");
+                assertThat(request.getRequestMethod()).isEqualTo("GET");
+                assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
+                assertThat(request.getRequestHeaders().getFirst("Cookie")).isNull();
+                respond(request, "{\"kafka\":{\"reachable\":true}}");
             });
             server.start();
             return new Upstream(server);

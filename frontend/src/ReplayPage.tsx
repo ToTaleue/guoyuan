@@ -1,9 +1,14 @@
-import { Alert, Button, Empty, Table, Tag } from 'antd'
+import { Alert, Button, Descriptions, Drawer, Empty, Table, Tag } from 'antd'
 import { useEffect, useState } from 'react'
 import { ApiError, request, type Session } from './api'
 import './replay.css'
 
 type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'FAILED' }
+type ChainHealth = {
+  kafka: { reachable: boolean; end: number | null; committed: number | null }
+  flink: { state: string; checkpoints: number; failed: number; completedAt: number | null }
+  clickhouse: boolean; redis: boolean; refreshedAt: string | null
+}
 type Quote = {
   batch_id: string; revision: string | number; wind_code: string; trade_date: string; display_name: string; value: string | number
   measure: 'yield' | 'close'; change_unit: 'bp' | 'ratio'
@@ -71,9 +76,43 @@ function regime(row: Quote) {
   return '—'
 }
 
+function healthTime(value: number | string | null | undefined) {
+  return value == null ? '—' : new Date(value).toLocaleString('zh-CN', {
+    timeZone: 'Asia/Shanghai', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  })
+}
+
+function ChainDetails({ health, connected }: { health: ChainHealth | null; connected: boolean }) {
+  const count = (value: number | null | undefined) => value == null ? '—' : value.toLocaleString('zh-CN')
+  const lag = health?.kafka.end != null && health.kafka.committed != null ? health.kafka.end - health.kafka.committed : null
+  return <>
+    {!health && <Alert type="info" message="链路状态暂不可用" showIcon/>}
+    <Descriptions title="Kafka" column={1} size="small" className="replay-chain-details">
+      <Descriptions.Item label="连接状态">{health?.kafka.reachable ? '已连接' : '暂不可用'}</Descriptions.Item>
+      <Descriptions.Item label="消息末尾偏移">{count(health?.kafka.end)}</Descriptions.Item>
+      <Descriptions.Item label="Flink 已提交位置">{count(health?.kafka.committed)}</Descriptions.Item>
+      <Descriptions.Item label="未提交差值（含收盘封口标记）">{count(lag)}</Descriptions.Item>
+    </Descriptions>
+    <Descriptions title="Java Flink" column={1} size="small" className="replay-chain-details">
+      <Descriptions.Item label="作业状态">{health?.flink.state ?? '暂不可用'}</Descriptions.Item>
+      <Descriptions.Item label="检查点成功 / 失败">{count(health?.flink.checkpoints)} / {count(health?.flink.failed)}</Descriptions.Item>
+      <Descriptions.Item label="最近完成（北京时间）">{healthTime(health?.flink.completedAt)}</Descriptions.Item>
+    </Descriptions>
+    <Descriptions title="持久化与推送" column={1} size="small" className="replay-chain-details">
+      <Descriptions.Item label="ClickHouse">{health?.clickhouse ? '可查询' : '暂不可用'}</Descriptions.Item>
+      <Descriptions.Item label="Redis">{health?.redis ? '可用' : '暂不可用'}</Descriptions.Item>
+      <Descriptions.Item label="WebSocket">{connected ? '已连接' : '重连中'}</Descriptions.Item>
+      <Descriptions.Item label="快照最近刷新（北京时间）">{healthTime(health?.refreshedAt)}</Descriptions.Item>
+    </Descriptions>
+  </>
+}
+
 export default function ReplayPage({ session, onSessionExpired }: { session: Session; onSessionExpired: () => void }) {
   const [status, setStatus] = useState<ReplayStatus | null>()
   const [connected, setConnected] = useState(false)
+  const [health, setHealth] = useState<ChainHealth | null>(null)
+  const [chainOpen, setChainOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [warnings, setWarnings] = useState<Warning[]>([])
   const [news, setNews] = useState<News[]>([])
@@ -100,6 +139,30 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     const poll = window.setInterval(() => void checkStatus(), 2000)
     return () => { controller.abort(); window.clearInterval(poll) }
   }, [token, onSessionExpired])
+
+  useEffect(() => {
+    setHealth(null)
+    if (!mode) return
+    const controller = new AbortController()
+    let polling = false
+    async function checkHealth() {
+      if (polling) return
+      polling = true
+      try {
+        const data = await request<ChainHealth>('/api/replay/health', { signal: controller.signal, cache: 'no-store' }, token)
+        if (!controller.signal.aborted) setHealth(data?.kafka && data?.flink ? data : null)
+      } catch (error) {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else setHealth(null)
+      } finally {
+        polling = false
+      }
+    }
+    void checkHealth()
+    const poll = window.setInterval(() => void checkHealth(), 5000)
+    return () => { controller.abort(); window.clearInterval(poll) }
+  }, [mode, token, onSessionExpired])
 
   useEffect(() => {
     if (!mode) return
@@ -210,6 +273,13 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
 
   const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0 || news.length > 0)
   const displayedNews = alertsOnly ? news.filter(item => item.alert_level !== 'info') : news
+  const stages = health && [
+    { name: 'Kafka', ready: health.kafka.reachable },
+    { name: 'Flink', ready: health.flink.state === 'RUNNING' },
+    { name: 'ClickHouse', ready: health.clickhouse },
+    { name: 'Redis', ready: health.redis },
+    { name: 'WebSocket', ready: connected },
+  ]
   return <div className="market-page replay-page">
     <header className="market-page-heading"><h1>实时回放</h1>
       {status && <Tag color={status.mode === 'file' ? 'blue' : 'gold'}>{status.mode === 'file' ? '赛题历史行情' : '模拟日行情'}</Tag>}
@@ -220,10 +290,22 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       <section className="market-panel replay-controls">
         <p role="status"><Tag color={connected ? 'green' : undefined}>{connected ? '推送已连接' : '正在重连'}</Tag>
           {resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</p>
-        {(status.phase === 'READY' || status.phase === 'FAILED') && (session.roles?.includes('ADMIN') ?? true) &&
-          <Button type="primary" disabled={!connected} loading={starting} onClick={() => void start()}>
-            {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
-          </Button>}
+        <div className="replay-actions">
+          {(status.phase === 'READY' || status.phase === 'FAILED') && (session.roles?.includes('ADMIN') ?? true) &&
+            <Button type="primary" disabled={!connected} loading={starting} onClick={() => void start()}>
+              {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
+            </Button>}
+          <Button size="small" className="replay-chain-button" onClick={() => setChainOpen(true)}
+            aria-label={stages ? `链路状态，${stages.filter(stage => stage.ready).length} / 5 正常` : '链路状态暂不可用'}>
+            链路状态 {stages ? <span className="replay-chain-lights" aria-hidden="true">
+              {stages.map(stage => <span key={stage.name} className={stage.ready ? 'is-ready' : ''}
+                title={`${stage.name} · ${stage.ready ? '正常' : '待检查'}`}/>)}
+            </span> : <small>暂不可用</small>}
+          </Button>
+        </div>
+        <Drawer title="实时计算链路状态" width="min(480px, 100vw)" open={chainOpen} onClose={() => setChainOpen(false)}>
+          <ChainDetails health={health} connected={connected}/>
+        </Drawer>
         {startError && <p role="alert">{startError}</p>}
       </section>
       <section className="market-panel replay-alerts">

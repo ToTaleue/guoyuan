@@ -238,3 +238,6 @@
 .source-sheet-list summary { cursor: pointer; color: var(--accent); }
 .source-sheet-list > div { margin-top: 8px; }
 .source-file-pages { margin: 14px 16px; }
+
+.quality-source-table .quality-advice { white-space: normal; min-width: 240px; max-width: 340px; overflow-wrap: anywhere }
+.quality-advice ul { margin: 0; padding-left: 1em; display: grid; gap: 5px; line-height: 1.6 }

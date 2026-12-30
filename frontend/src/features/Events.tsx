@@ -14,8 +14,23 @@ type Signal = {
   sourceLine: number; sourceFileId: string; macdDif: number | null; macdDea: number | null
 }
 type RiskHistory = {
-  status: { disabled: string | null; consuming: boolean; profile: string }
+  status: {
+    profile: string; ruleVersion?: string; disabled: string | null; example?: boolean; consuming: boolean; publishing?: boolean
+    totals?: { decisions?: number; events?: number; pending?: number }
+  }
   history: { events: { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string }[] }
+}
+
+const profiles: Record<string, string> = { balanced: '均衡档', precise: '严格档', sensitive: '敏感档', off: '已关闭' }
+
+function RiskStatus({ status }: { status: RiskHistory['status'] }) {
+  const { profile, example, consuming, publishing, totals, ruleVersion } = status
+  return <div className="fh-note">
+    <div>规则档位 {profiles[profile] ?? (profile || '未知')}{example && ' · 示例规则'}</div>
+    <div>消费 {consuming ? '运行中' : '已暂停'} · 发布 {publishing == null ? '未知' : publishing ? '运行中' : '已暂停'}</div>
+    {totals && <div>台账统计 · 判断 {fmt(totals.decisions, 0)} 条 · 触发 {fmt(totals.events, 0)} 条 · 待发 {fmt(totals.pending, 0)} 条</div>}
+    {ruleVersion && <details><summary>规则版本</summary><code style={{ overflowWrap: 'anywhere' }}>{ruleVersion}</code></details>}
+  </div>
 }
 
 export function SignalDetail({ item }: { item: Signal }) {
@@ -89,6 +104,7 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
     <div className="fh-line">
       <strong>{selected.displayName} · 高波动预警</strong><small>独立规则 · 最近 5 次</small>
     </div>
+    {risks.data && <RiskStatus status={risks.data.status}/>}
     {risks.error ? <p className="fh-note">预警服务不可用 <button onClick={risks.reload}>重试</button></p> :
       !risks.data ? <p className="fh-note">正在获取预警…</p> :
       risks.data.status.disabled ? <p className="fh-note">预警规则未启用</p> :
