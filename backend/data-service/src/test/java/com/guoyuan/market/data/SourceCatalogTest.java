@@ -2,9 +2,11 @@ package com.guoyuan.market.data;
 
 import java.io.ByteArrayInputStream;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
@@ -21,7 +23,7 @@ import static org.mockito.Mockito.*;
 
 class SourceCatalogTest {
     @Test
-    void historicalCacheUsesReadyBatchWhileContentIsReadEveryTime() throws Exception {
+    void historicalCacheUsesReadyBatchAndContentUsesShortRefreshCache() throws Exception {
         var database = new EmbeddedDatabaseBuilder().generateUniqueName(true)
                 .setType(EmbeddedDatabaseType.H2).build();
         try {
@@ -33,7 +35,9 @@ class SourceCatalogTest {
                 mysql.sql("INSERT INTO ingest_batch VALUES (:id, :id)").param("id", id).update();
             }
             var catalog = mock(AssetCatalog.class);
-            when(catalog.readyBatch("dwd_asset_daily")).thenReturn(Optional.of("prices"), Optional.of("prices"), Optional.of("replacement"));
+            when(catalog.readyBatch("dwd_asset_daily"))
+                    .thenReturn(Optional.of("prices"), Optional.of("prices"), Optional.of("prices"),
+                            Optional.of("prices"), Optional.of("prices"), Optional.of("replacement"));
             when(catalog.readyBatch("dwd_indicator_value")).thenReturn(Optional.of("indicators"));
             when(catalog.readyBatch("dwd_calendar_release")).thenReturn(Optional.of("calendar"));
             var warehouse = mock(WarehouseQuery.class);
@@ -46,13 +50,32 @@ class SourceCatalogTest {
                 return new ResponseInputStream<>(GetObjectResponse.builder().build(),
                         new ByteArrayInputStream(payload.getBytes(StandardCharsets.UTF_8)));
             });
-            var controller = new SourceCatalogController(mysql, catalog, warehouse, archive, new ObjectMapper());
+            var nowNanos = new AtomicLong(0);
+            var controller = new SourceCatalogController(mysql, catalog, warehouse, archive, new ObjectMapper(),
+                    Duration.ofSeconds(30), Duration.ofSeconds(120), nowNanos::get, Runnable::run);
+
+            assertEquals(3, controller.files().size());
             assertEquals("prices", controller.files().getFirst().sourceId());
+
+            // Within the 30s refresh window, content catalog stays cached.
             mysql.sql("INSERT INTO source_file VALUES ('news', 'daily news')").update();
             mysql.sql("INSERT INTO dwd_content_item VALUES ('news', 1, 'news', DATE '2026-12-01')").update();
+            nowNanos.addAndGet(Duration.ofSeconds(10).toNanos());
+            assertEquals(3, controller.files().size());
+
+            // Past 30s refreshAfterWrite, the call triggers refresh and the refreshed value becomes visible.
+            nowNanos.addAndGet(Duration.ofSeconds(21).toNanos());
+            controller.files();
             assertEquals(4, controller.files().size());
             verify(warehouse, times(3)).query(anyString(), anyMap(), eq(SourceCatalogController.SheetRows.class));
-            assertEquals("replacement", controller.files().getFirst().sourceId());
+
+            // Past 120s expireAfterWrite, reload happens synchronously and historical batch switch takes effect.
+            mysql.sql("INSERT INTO source_file VALUES ('report', 'macro report')").update();
+            mysql.sql("INSERT INTO dwd_content_item VALUES ('report', 2, 'research_report', DATE '2026-12-02')").update();
+            nowNanos.addAndGet(Duration.ofSeconds(121).toNanos());
+            var latest = controller.files();
+            assertEquals(5, latest.size());
+            assertEquals("replacement", latest.getFirst().sourceId());
             verify(warehouse, times(4)).query(anyString(), anyMap(), eq(SourceCatalogController.SheetRows.class));
         } finally {
             database.shutdown();

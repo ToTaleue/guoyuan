@@ -2,6 +2,8 @@ package com.guoyuan.market.data;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.LoadingCache;
+import com.github.benmanes.caffeine.cache.Ticker;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.sql.ResultSet;
@@ -11,10 +13,14 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ForkJoinPool;
 import java.util.stream.Collectors;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
@@ -36,6 +42,7 @@ class SourceCatalogController {
     private static final String PRICES = "dwd_asset_daily";
     private static final String INDICATORS = "dwd_indicator_value";
     private static final String CALENDAR = "dwd_calendar_release";
+    private static final String CONTENT_KEY = "content";
     private final JdbcClient mysql;
     private final AssetCatalog catalog;
     private final WarehouseQuery warehouse;
@@ -43,16 +50,41 @@ class SourceCatalogController {
     private final ObjectMapper json;
     private final Cache<HistoryKey, List<SourceFile>> history = Caffeine.newBuilder()
             .maximumSize(12).expireAfterWrite(Duration.ofMinutes(10)).build();
+    private final LoadingCache<String, List<SourceFile>> content;
 
     private record HistoryKey(String dataset, String batch) {}
 
+    @Autowired
     SourceCatalogController(JdbcClient mysql, AssetCatalog catalog, WarehouseQuery warehouse, S3Client archive,
-                            ObjectMapper json) {
+                            ObjectMapper json,
+                            @Value("${guoyuan.sources.content-cache-refresh:30s}") Duration contentRefresh,
+                            @Value("${guoyuan.sources.content-cache-expire:120s}") Duration contentExpire) {
+        this(mysql, catalog, warehouse, archive, json, contentRefresh, contentExpire,
+                Ticker.systemTicker(), ForkJoinPool.commonPool());
+    }
+
+    SourceCatalogController(JdbcClient mysql, AssetCatalog catalog, WarehouseQuery warehouse, S3Client archive,
+                            ObjectMapper json, Duration contentRefresh, Duration contentExpire,
+                            Ticker ticker, Executor executor) {
         this.mysql = mysql;
         this.catalog = catalog;
         this.warehouse = warehouse;
         this.archive = archive;
         this.json = json;
+        if (contentExpire.isZero() || contentExpire.isNegative()) {
+            this.content = null;
+        } else {
+            var builder = Caffeine.newBuilder()
+                    .maximumSize(1)
+                    .expireAfterWrite(contentExpire)
+                    .ticker(ticker)
+                    .executor(executor);
+            if (!contentRefresh.isZero() && !contentRefresh.isNegative()
+                    && contentRefresh.compareTo(contentExpire) < 0) {
+                builder.refreshAfterWrite(contentRefresh);
+            }
+            this.content = builder.build(ignored -> List.copyOf(loadContentFiles()));
+        }
     }
 
     @GetMapping("/api/data/sources")
@@ -106,7 +138,7 @@ class SourceCatalogController {
 
     private List<SourceFile> historyFiles(String dataset, String batch, String category, String sql) throws IOException {
         // The caller always checks the currently ready batch. Historical imports publish
-        // immutable manifests and facts; live content still uses its original query.
+        // immutable manifests and facts; live content uses a short refreshAfterWrite cache.
         try {
             return history.get(new HistoryKey(dataset, batch), key -> {
                 try {
@@ -148,6 +180,10 @@ class SourceCatalogController {
     }
 
     private List<SourceFile> contentFiles() {
+        return content == null ? loadContentFiles() : content.get(CONTENT_KEY);
+    }
+
+    private List<SourceFile> loadContentFiles() {
         return mysql.sql("""
                 SELECT s.source_file_id, s.source_name, i.source_type, c.row_count, i.content_date, c.sample_id
                 FROM (SELECT source_file_id, COUNT(*) AS row_count, MIN(content_id) AS sample_id
