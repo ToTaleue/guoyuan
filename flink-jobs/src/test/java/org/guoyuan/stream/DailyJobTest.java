@@ -278,6 +278,36 @@ class DailyJobTest {
     }
 
     @Test
+    void optionalNewsIsChecksummedAndSelectedByDay(@TempDir Path folder) throws Exception {
+        var first = prices().get(0);
+        var second = prices().get(1);
+        first.simulated = false;
+        second.simulated = false;
+        var csv = folder.resolve("observations.ndjson");
+        var feed = Observation.JSON.writeValueAsString(first) + "\n" + Observation.JSON.writeValueAsString(second) + "\n";
+        Files.writeString(csv, feed);
+        var monday = ReplayNews.demo("2026-01-05").get(0);
+        assertEquals(monday.id(), ReplayNews.demo("2026-01-05").get(0).id());
+        var template = Observation.JSON.readTree(monday.value());
+        var event = ((com.fasterxml.jackson.databind.node.ObjectNode) template).put("trade_date", second.day());
+        var news = Observation.JSON.writeValueAsString(event) + "\n";
+        var newsPath = folder.resolve("news.ndjson");
+        Files.writeString(newsPath, news);
+        Files.writeString(folder.resolve("input.json"), "{\"sha256\":\"" + Replay.hash(feed) +
+                "\",\"news_sha256\":\"" + Replay.hash(news) + "\"}");
+        try (var prepared = ReplayFile.prepare(csv, first.day(), second.day())) {
+            assertEquals(Replay.hash(Replay.hash(feed) + ":" + Replay.hash(news)), prepared.snapshot);
+            assertTrue(prepared.news(first.day()).isEmpty());
+            assertEquals(monday.id(), prepared.news(second.day()).get(0).id());
+            var days = new java.util.ArrayList<String>();
+            prepared.publish(second.day(), (day, key, bytes) -> days.add(day));
+            assertEquals(List.of(second.day()), days);
+        }
+        Files.writeString(newsPath, news + "\n");
+        assertThrows(Exception.class, () -> ReplayFile.prepare(csv, first.day(), second.day()));
+    }
+
+    @Test
     void barrierWaitsForFullBatchesAndNeverOvertakesAFailedWrite() throws Exception {
         var seen = new CopyOnWriteArrayList<String>();
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

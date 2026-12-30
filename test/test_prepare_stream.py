@@ -67,6 +67,44 @@ class PrepareTest(unittest.TestCase):
         self.assertIsNone(rows[0]["model_version"])
         self.assertFalse({"momentum_20", "state", "imported_at"}.intersection(rows[0]))
 
+    def test_optional_news_is_bounded_deterministic_and_preserves_market_hashes(self):
+        pq.write_table(pa.Table.from_pylist([observation(), observation(trade_date=date(2026, 1, 5))]), self.input)
+        baseline = self.root / "baseline"
+        baseline.mkdir()
+        original = replay.prepare(self.args, baseline)
+        self.assertFalse((baseline / "news.ndjson").exists())
+        self.assertNotIn("news_sha256", original)
+        self.args.content = self.root / "content.jsonl"
+        self.args.content_ids = self.root / "ids.csv"
+        self.args.content_ids.write_text("source_type,source_record_key,content_id\nnews,alert,42\n")
+        entries = [dict(source_type="news", source_record_key=str(n), content_date="2026-01-02",
+                        title="一般资讯", body="普通内容") for n in range(12)]
+        entries.extend([
+            dict(source_type="news", source_record_key="alert", content_date="2026-01-02",
+                 title="SAMPLE.1 暴跌", body="央行加息"),
+            dict(source_type="x_post", source_record_key="weekend", content_date="2026-01-04", title="降息"),
+            dict(source_type="news", source_record_key="outside", content_date="2026-01-06", title="闪崩"),
+        ])
+        summaries = []
+        for index, ordered in enumerate((entries, list(reversed(entries)))):
+            self.args.content.write_text("\n".join(map(json.dumps, ordered)), encoding="utf8")
+            folder = self.root / f"feed{index}"
+            folder.mkdir()
+            summaries.append(replay.prepare(self.args, folder))
+            data = folder / "news.ndjson"
+            self.assertEqual(summaries[-1]["news_sha256"], replay.sha(data))
+        self.assertEqual(*summaries)
+        for key, value in original.items():
+            self.assertEqual(summaries[0][key], value)
+        events = [json.loads(line) for line in data.read_text().splitlines()]
+        self.assertEqual(len(events), 9)
+        self.assertEqual(summaries[0]["news_alert_count"], 2)
+        alert = next(event for event in events if event["source_record_key"] == "alert")
+        self.assertEqual((alert["alert_level"], alert["sentiment"], alert["wind_codes"], alert["content_id"]),
+                         ("high", "strong_negative", ["SAMPLE.1"], "42"))
+        self.assertEqual(events[-1]["trade_date"], "2026-01-05")
+        self.assertTrue(all(event["replay"] and len(event["event_id"]) == 64 for event in events))
+
     def test_numeric_id_and_binary_hashes(self):
         key = 2**63 + 7
         self.args.daily_file, self.args.dwd_file = None, self.input

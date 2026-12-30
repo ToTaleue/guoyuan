@@ -24,6 +24,7 @@ public final class Replay implements AutoCloseable {
     private final KafkaProducer<String, byte[]> producer;
     private final AtomicReference<Exception> error = new AtomicReference<>();
     private final Options options;
+    private final ReplayFile prepared;
     private final byte[] snapshot;
     private final String resumeFrom;
     private boolean inRange;
@@ -75,13 +76,14 @@ public final class Replay implements AutoCloseable {
         }
     }
 
-    private Replay(Options options, String snapshot, long startMs) throws Exception {
+    private Replay(Options options, ReplayFile prepared, String snapshot, long startMs) throws Exception {
         var settings = new Properties();
         settings.put("bootstrap.servers", System.getenv().getOrDefault("KAFKA_BOOTSTRAP", "kafka:9092"));
         settings.put("acks", "all");
         settings.put("enable.idempotence", "true");
         settings.put("compression.type", "lz4");
         this.options = options;
+        this.prepared = prepared;
         this.snapshot = snapshot.getBytes(StandardCharsets.UTF_8);
         this.startMs = startMs;
         long timer = System.nanoTime();
@@ -112,6 +114,16 @@ public final class Replay implements AutoCloseable {
     }
 
     private void seal() throws Exception {
+        var news = prepared == null ? ReplayNews.demo(current) : prepared.news(current);
+        // A sealed market day is the durable resume cursor. Acknowledge its news first;
+        // a crash before the seal may repeat news, with the same event_id.
+        var pending = new java.util.ArrayList<java.util.concurrent.Future<org.apache.kafka.clients.producer.RecordMetadata>>();
+        for (var event : news) {
+            var record = new ProducerRecord<>(ReplayNews.TOPIC, 0, event.id(), event.value());
+            record.headers().add("snapshot", snapshot);
+            pending.add(producer.send(record));
+        }
+        for (var delivery : pending) delivery.get();
         send("seal", ("{\"seal\":\"" + current + "\"}").getBytes(StandardCharsets.UTF_8));
     }
 
@@ -193,7 +205,7 @@ public final class Replay implements AutoCloseable {
 
     static void run(Options options, ReplayFile prepared, long startMs) throws Exception {
         String id = prepared == null ? hash("guoyuan.synthetic.v1") : prepared.snapshot;
-        try (var input = new Replay(options, id, startMs)) {
+        try (var input = new Replay(options, prepared, id, startMs)) {
             if (prepared == null) {
                 input.demo();
                 Observation.require(input.inRange, "No data in requested range");

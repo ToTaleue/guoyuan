@@ -20,6 +20,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from collectors.replay_news import export_news
 from ingest.warehouse import Warehouse
 from modeling.regime.inputs import TURNOVER, artifact_path, turnover_observations
 
@@ -132,6 +133,7 @@ def prepare(args, target):
     check(len(table) > 0, "Empty snapshot")
     order = pc.sort_indices(table, sort_keys=[("trade_date", "ascending"), (key, "ascending")])
     last, versions, counts, identities = {}, {}, {}, {}
+    days = set()
     with (target / "observations.ndjson").open("w", encoding="utf8", newline="\n") as out:
         for batch in table.take(order).to_batches(max_chunksize=8192):
             for row in batch.to_pylist():
@@ -190,6 +192,8 @@ def prepare(args, target):
                 if timestamp is not None:
                     check(timestamp.utcoffset() is not None, "Timezone required")
                     timestamp = timestamp.astimezone(UTC).isoformat().replace("+00:00", "Z")
+                if getattr(args, "content", None):
+                    days.add(day)
                 last[code] = day
                 counts[code] = counts.get(code, 0) + 1
                 if args.models and code not in versions:
@@ -250,6 +254,11 @@ def prepare(args, target):
     if warehouse is not None:
         summary["package_id"] = warehouse.package_id
         summary["turnover_rows"] = len(turnover)
+    if getattr(args, "content", None):
+        news_path = target / "news.ndjson"
+        news_count, alert_count = export_news(args.content, news_path, days | set(turnover), catalog, counts,
+                                             getattr(args, "content_ids", None))
+        summary.update(news_sha256=sha(news_path), news_count=news_count, news_alert_count=alert_count)
     (target / "input.json").write_text(json.dumps(summary, indent=2), encoding="utf8")
     return summary
 
@@ -263,6 +272,8 @@ def main():
     source.add_argument("--dwd-file", type=Path)
     parser.add_argument("--dictionary", type=Path)
     parser.add_argument("--models", type=Path)
+    parser.add_argument("--content", type=Path, help="Optional cleaned content JSONL for historical news")
+    parser.add_argument("--content-ids", type=Path, help="Optional CSV of source_type, source_record_key, content_id")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     if (args.dwd_file and not args.dictionary) or ((args.batch_dir or args.warehouse) and args.dictionary):

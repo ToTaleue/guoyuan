@@ -30,3 +30,8 @@
   .replay-feed summary { padding: 7px 2px }
   .replay-quotes .ant-table-cell:first-child { position: static; max-width: 9em; white-space: normal }
 }
+
+.replay-news-filter { display: flex; align-items: center; flex-wrap: wrap; gap: 6px }
+.replay-news .replay-feed summary .ant-tag { margin-inline-end: 4px }
+.replay-news .replay-feed summary strong { margin-inline: 4px }
+.replay-news .replay-feed details code { overflow-wrap: anywhere }
