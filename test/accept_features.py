@@ -27,7 +27,71 @@ def validate_fields(value):
             validate_fields(item)
 
 
-def compare_history(feature, summary, by_code, field_names):
+def verify_shocks(feature, assets, batch, end, stale, history):
+    start = (date.fromisoformat(end) - timedelta(days=59)).isoformat()
+    span = {"batchId": batch, "from": start, "to": end}
+    feature("shocks", {**span, "batchId": stale}, status=409)
+    feature("shocks", {**span, "from": end, "to": start}, status=400)
+    feature("shocks", {**span, "from": (date.fromisoformat(start) - timedelta(days=1)).isoformat()}, status=400)
+    feature("shocks", {**span, "limit": 10}, status=400)
+    report = feature("shocks", span)
+    check(report["version"] == "cross-shock-v1" and report["batchId"] == batch
+          and report["notificationsEnabled"] is False, "Not a read-only shock review")
+    days = report["days"]
+    check(days and [d["tradeDate"] for d in days] == sorted({d["tradeDate"] for d in days}), "Invalid shock dates")
+    prior = []
+    hits = {}
+    for day in days:
+        check(start <= day["tradeDate"] <= end, "Shock outside date range")
+        seen = set()
+        check(len(day["groups"]) == len({g["assetClass"] for g in day["groups"]}), "Duplicate shock class")
+        active = concentrated = 0
+        for group in day["groups"]:
+            size = group["active"]
+            count = len(group["hits"])
+            check(size >= count and group["concentrated"] == (count >= 2 and 4 * count >= size), "Shock class")
+            active += size
+            concentrated += group["concentrated"]
+            for hit in group["hits"]:
+                asset = assets[hit["windCode"]]
+                check(hit["assetId"] not in seen and asset["assetId"] == hit["assetId"]
+                      and asset["measure"] == hit["measure"] and asset["assetClass"] == group["assetClass"]
+                      and abs(hit["change"]) >= hit["threshold"] > 0, "Incorrect shock detail")
+                seen.add(hit["assetId"])
+                hits[day["tradeDate"], hit["assetId"]] = hit
+        check(active == day["active"] and len(seen) == day["shocks"], "Shock totals")
+        if active < 20:
+            check(day["systemic"] is None and day["burst"] is None, "Sparse date classified")
+            continue
+        flag = 4 * len(seen) >= active and concentrated >= 3
+        check(day["systemic"] == flag, "Market shock classification")
+        if len(prior) >= 5:
+            check(day["burst"] == (flag and not any(prior[-5:])), "Incorrect first shock")
+        prior.append(flag)
+    # Check positive and negative examples independently against the existing daily sample.
+    matched = 0
+    for row in history:
+        if not start <= row["tradeDate"] <= end:
+            continue
+        hit = hits.get((row["tradeDate"], row["assetId"]))
+        change = row["yieldChange1dBp" if row["measure"] == "yield" else "return1d"]
+        threshold = row["volatility95"]
+        expected = (not row["simulated"] and row["qualityStatus"] == "ok" and row["modelVersion"] is not None
+                    and row["modelTrainEnd"] is not None and row["tradeDate"] > row["modelTrainEnd"]
+                    and threshold is not None and change is not None and abs(change) >= threshold > 0)
+        check((hit is not None) == expected, "Shock membership differs from daily history")
+        if hit is not None:
+            check(hit["change"] == change and hit["threshold"] == threshold
+                  and hit["modelVersion"] == row["modelVersion"], "Shock scale or frozen version differs")
+        matched += 1
+    check(matched > 0, "No daily history overlapped shock review")
+    anchor = next((r for r in days if r["systemic"]), days[-1])
+    exact = feature("shocks", {"batchId": batch, "from": anchor["tradeDate"], "to": anchor["tradeDate"]})
+    check(exact["days"] == [anchor], "Changing the date window altered the shock classification")
+    return len(days), matched
+
+
+def compare_history(feature, summary, by_code, field_names, history):
     checked = 0
     unknown = 0
     for entry in summary["assets"]:
@@ -36,6 +100,7 @@ def compare_history(feature, summary, by_code, field_names):
         params = {"batchId": summary["batchId"], "assetId": asset["assetId"], "measure": asset["measure"]}
         check(by_code[code]["assetId"] == asset["assetId"], "Wrong dim_asset mapping")
         rows = feature("history", {**params, "limit": len(points)})
+        history.extend(rows)
         for source, row in zip(reversed(points), rows, strict=True):
             check(all(row[k] == v for k, v in params.items()), "History identity mismatch")
             check(row["windCode"] == code and row["unit"] == asset["unit"], "History unit mismatch")
@@ -106,6 +171,7 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         return data
 
     feature("latest", status=401)
+    feature("shocks", status=401)
     token = query("/api/auth/login", payload={"username": username, "password": password})["accessToken"]
     datasets = {d["name"]: d["batchId"] for d in query("/api/data/datasets")}
     market = datasets["dwd_asset_daily"]
@@ -128,7 +194,8 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     check(field_names["macd_dif"] == "macdDif", "Catalog does not describe HTTP fields")
     summary = query("/api/data/assets/summary")
     check(summary["batchId"] == market and len(summary["assets"]) == len(stream), "Inconsistent summary")
-    checked, unknown = compare_history(feature, summary, by_code, field_names)
+    sample = []
+    checked, unknown = compare_history(feature, summary, by_code, field_names, sample)
     current = next(row for row in stream if row["windCode"] == "000300.SH")
     params = {"batchId": market, "windCode": current["windCode"], "measure": current["measure"]}
     for field in ("indicatorVersion", "featureVersion", "eventVersion"):
@@ -138,6 +205,17 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     both = {**params, "assetId": current["assetId"]}
     exact = feature("history", {**both, "tradeDate": daily[1]["tradeDate"]})
     check(exact == daily[1:2], "Dual identifier or tradeDate mismatch")
+    span = {"batchId": market, "from": daily[1]["tradeDate"], "to": current["tradeDate"]}
+    states = feature("states", span)
+    check(len({(r["tradeDate"], r["assetId"]) for r in states}) == len(states), "Duplicate heatmap point")
+    for r in states:
+        check(r["batchId"] == market and span["from"] <= r["tradeDate"] <= span["to"]
+              and assets[r["windCode"]]["assetId"] == r["assetId"]
+              and assets[r["windCode"]]["measure"] == r["measure"], "Wrong heatmap identity or date")
+    check([(r["tradeDate"], r["stateName"]) for r in states if r["assetId"] == current["assetId"]]
+          == [(r["tradeDate"], r["stateName"]) for r in reversed(daily[:2])], "Heatmap / history mismatch")
+    too_early = (date.fromisoformat(span["to"]) - timedelta(days=60)).isoformat()
+    feature("states", {**span, "from": too_early}, status=400)
     older = feature("history", {**both, "before": daily[0]["tradeDate"], "limit": 1})
     check(older == exact, "History cursor must exclude the boundary")
     other = next(r for r in stream if r["assetId"] != current["assetId"])
@@ -148,6 +226,8 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     feature("history", {**both, "before": daily[0]["tradeDate"], "tradeDate": daily[1]["tradeDate"]}, status=400)
     feature("events", {"batchId": market, "asset": current["windCode"]}, status=400)
     stale = ("0" if market[0] != "0" else "1") + market[1:]
+    feature("states", {**span, "batchId": stale}, status=409)
+    shock_days, shock_matches = verify_shocks(feature, assets, market, current["tradeDate"], stale, sample)
     for path in ("latest", "groups", "events", "history", "alerts", "importance"):
         feature(path, {**(both if path in ("history", "alerts") else {}), "batchId": stale}, status=409)
     days = [date.fromisoformat(r["tradeDate"]) for r in daily]
@@ -159,6 +239,9 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     check(len(first_quote) == 1 and first_quote[0]["sampleCount"] == 0, "Bad first observation")
     check(first_quote[0]["qualityStatus"] == "warmup" and first_quote[0]["state"] is None, "Missing warmup")
     check(first_quote[0]["macdDif"] is None, "Unexpected MACD on first observation")
+    initial = feature("states", {"batchId": market, "from": initial_date, "to": initial_date})
+    check(any(r["assetId"] == current["assetId"] and r["stateName"] is None for r in initial),
+          "Heatmap must preserve unclassified warmup observations")
     for row in daily:
         check(
             math.isclose(row["macdHist2x"], 2 * (row["macdDif"] - row["macdDea"]), abs_tol=1e-10),
@@ -246,6 +329,9 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         **({"validated_schemas": sorted(validated)} if check_schema else {}),
         "assets": len(assets),
         "history_points_matched": checked,
+        "heatmap_points_checked": len(states),
+        "shock_days_checked": shock_days,
+        "shock_history_points_matched": shock_matches,
         "availability_unknown_in_sample": unknown,
         "batch_id": market,
         "batch_conflict": 409,
@@ -268,6 +354,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=18000)
     parser.add_argument("--check-schema", action="store_true", help="Validate live responses with PyYAML and jsonschema")
+    parser.add_argument("--precomputed", action="store_true", help="Expect the snapshot workbench with alerts paused")
     args = parser.parse_args()
     print(
         json.dumps(
@@ -276,6 +363,7 @@ if __name__ == "__main__":
                 os.environ["GUOYUAN_AUTH_ADMIN_USERNAME"],
                 os.environ["GUOYUAN_AUTH_ADMIN_PASSWORD"],
                 check_schema=args.check_schema,
+                precomputed=args.precomputed,
             ),
             indent=2,
         )

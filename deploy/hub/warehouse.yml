@@ -6,7 +6,9 @@ services:
   adminer: !reset null
   frontend: !reset null
   prometheus:
-    networks: [warehouse]
+    networks: [warehouse, default]
+    volumes:
+      - ./deploy/monitoring/targets-features.yml:/etc/prometheus/targets-features.yml:ro
   grafana:
     networks: [warehouse]
   history-mysql:

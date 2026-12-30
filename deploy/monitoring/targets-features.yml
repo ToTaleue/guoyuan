@@ -1,0 +1,3 @@
+- targets: [dashboard:19090]
+  labels: {service: feature-service}
+- targets: [alert-service:19090]

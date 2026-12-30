@@ -121,6 +121,8 @@ services:
       init-feature-warehouse: {condition: service_completed_successfully}
       topics: {condition: service_completed_successfully}
     environment:
+      MANAGEMENT_SERVER_PORT: 19090
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: prometheus
       REPLAY_MODE: file
       ALERT_PROFILE: balanced
       ALERT_PUBLISH: "true"
@@ -147,6 +149,8 @@ services:
   dashboard:
     image: guoyuan-dashboard:${COMPOSE_PROJECT_NAME}
     environment:
+      MANAGEMENT_SERVER_PORT: 19090
+      MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: prometheus
       GUOYUAN_FEATURE_WAREHOUSE: "true"
     depends_on: !override
       init-feature-warehouse: {condition: service_completed_successfully}

@@ -29,10 +29,14 @@ class WarehouseTest {
                 valid &= sql.contains("{asset:String}") && !sql.contains("000300.SH") &&
                         query.contains("param_asset=000300.SH") && query.contains("param_size=20") &&
                         query.contains("param_before=2026-05-01");
-            } else {
+            } else if (call == 2) {
                 valid &= sql.contains("trade_date BETWEEN {from:Date32} AND {to:Date32}")
                         && sql.contains("NOT simulated") && query.contains("param_from=2026-03-02")
                         && query.contains("param_to=2026-04-30");
+            } else {
+                valid &= sql.contains("NOT simulated") && sql.contains("trade_date > model_train_end")
+                        && sql.contains("trade_date <= {to:Date32}") && sql.contains("dense_rank()")
+                        && query.contains("param_lookback=5") && query.contains("param_minimum=20");
             }
             byte[] bytes = "{\"value\":\"1.200000000000\"}\n".getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(valid ? 200 : 400, bytes.length);
@@ -47,7 +51,9 @@ class WarehouseTest {
             assertEquals(1, warehouse.history("a".repeat(64), "000300.SH", "close", 20,
                     LocalDate.of(2026, 5, 1)).size());
             assertEquals(1, warehouse.states("a".repeat(64), LocalDate.of(2026, 3, 2), LocalDate.of(2026, 4, 30)).size());
-            assertEquals(3, calls.get());
+            assertEquals(1, warehouse.shockRows("a".repeat(64), LocalDate.of(2026, 3, 2),
+                    LocalDate.of(2026, 4, 30)).size());
+            assertEquals(4, calls.get());
         } finally {
             server.stop(0);
         }
@@ -71,5 +77,8 @@ class WarehouseTest {
         assertThrows(IllegalArgumentException.class, () -> db.events(batch, "", 101, before, ""));
         assertThrows(IllegalArgumentException.class, () -> db.states(batch, before, before.minusDays(1)));
         assertThrows(IllegalArgumentException.class, () -> db.states(batch, before.minusDays(60), before));
+        assertThrows(IllegalArgumentException.class, () -> db.shockRows(batch, before.minusDays(60), before));
+        assertThrows(IllegalArgumentException.class, () -> db.shockRows(batch, before, before.minusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> db.shockRows("wrong", before, before));
     }
 }

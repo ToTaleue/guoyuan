@@ -33,7 +33,7 @@ final class MarketDirectory {
                 .timeout(Duration.ofSeconds(6)).header("Accept", "application/json").GET().build();
     }
 
-    record Asset(String id, String code, String measure, String unit) {}
+    record Asset(String id, String code, String measure, String unit, String assetClass) {}
 
     record Snapshot(String batchId, Map<String, Asset> byId, Map<String, Asset> byCode) {
         Asset resolve(String assetId, String windCode, String measure) {
@@ -89,7 +89,8 @@ final class MarketDirectory {
         for (var item : assets) {
             JsonNode row = item.required("asset");
             var asset = new Asset(row.required("assetId").asString(), row.required("windCode").asString(),
-                    row.required("measure").asString(), row.required("unit").asString());
+                    row.required("measure").asString(), row.required("unit").asString(),
+                    row.path("assetClass").asString("").strip());
             if (!row.get("assetId").isString() || !validId(asset.id) || !CODE.matcher(asset.code).matches()
                     || !("close".equals(asset.measure) || "yield".equals(asset.measure)) || asset.unit.isBlank()
                     || ids.put(asset.id, asset) != null || codes.put(asset.code, asset) != null)

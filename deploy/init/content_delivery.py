@@ -198,10 +198,14 @@ def create(db, cursor, s3, package, workers, expected):
     verify_search(counts, samples)
     verify_details(cursor, s3, samples)
     package.mkdir()
+    # Elasticsearch runs as 1000:0. Only its new snapshot directory needs group write.
+    snapshot_dir = package / 'elasticsearch'
+    snapshot_dir.mkdir()
+    snapshot_dir.chmod(0o770)
+    path = repository(package.name, readonly=False)
     manifests = dump_tables(db, package)
     objects = dump_objects(db, s3, package, workers)
     started = monotonic()
-    path = repository(package.name, readonly=False)
     result = es('PUT', path + '?wait_for_completion=true', {'indices': INDEX, 'include_global_state': False})
     if result['snapshot']['state'] != 'SUCCESS' or result['snapshot']['indices'] != [INDEX]:
         raise RuntimeError('Content snapshot did not succeed')

@@ -24,14 +24,17 @@ import tools.jackson.databind.ObjectMapper;
 @RequestMapping("/api/features/v1")
 class FeatureApi {
     private static final LocalDate END = LocalDate.of(2300, 1, 1);
-    private static final Map<String, Set<String>> PARAMETERS = Map.of(
-            "health", Set.of(), "catalog", Set.of(), "latest", Set.of("batchId"), "research", Set.of("batchId"),
-            "importance", Set.of("batchId", "asOf"),
-            "history", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before"),
-            "states", Set.of("batchId", "from", "to"),
-            "groups", Set.of("batchId", "votes", "tradeDate", "limit", "before"),
-            "events", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before", "eventType"),
-            "alerts", Set.of("batchId", "assetId", "windCode", "measure", "limit", "before"));
+    private static final Map<String, Set<String>> PARAMETERS = Map.ofEntries(
+            Map.entry("health", Set.of()), Map.entry("catalog", Set.of()),
+            Map.entry("latest", Set.of("batchId")), Map.entry("research", Set.of("batchId")),
+            Map.entry("importance", Set.of("batchId", "asOf")),
+            Map.entry("history", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before")),
+            Map.entry("states", Set.of("batchId", "from", "to")),
+            Map.entry("shocks", Set.of("batchId", "from", "to")),
+            Map.entry("groups", Set.of("batchId", "votes", "tradeDate", "limit", "before")),
+            Map.entry("events", Set.of("batchId", "assetId", "windCode", "measure", "tradeDate", "limit", "before",
+                    "eventType")),
+            Map.entry("alerts", Set.of("batchId", "assetId", "windCode", "measure", "limit", "before")));
 
     private final int port;
     private final ObjectMapper json;
@@ -96,6 +99,11 @@ class FeatureApi {
     JsonNode states(@RequestParam String batchId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
         var market = directory.current(batchId);
         return rows(stream.states(batchId, from, to), market, null);
+    }
+
+    @GetMapping("/shocks")
+    ShockBreadth.Report shocks(@RequestParam String batchId, @RequestParam LocalDate from, @RequestParam LocalDate to) {
+        return stream.shocks(directory.current(batchId), from, to);
     }
 
     @GetMapping("/importance")

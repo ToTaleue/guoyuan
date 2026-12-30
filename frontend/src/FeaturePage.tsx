@@ -7,6 +7,7 @@ import { lineageUrl } from './LineagePage'
 import { Timeline } from './FeatureTimeline'
 import { FeatureHub } from './features/FeatureHub'
 import { StateHeatmap } from './features/StateHeatmap'
+import { ShockPanel } from './features/ShockPanel'
 import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, type Reader } from './features/data'
 
 export function FeaturePage({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
@@ -83,6 +84,7 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
         <PanelRevision.Provider value={tick}>
           <FeatureHub selected={row} rows={rows} read={read} rangeStart={from}
             heatmap={<StateHeatmap key={row.batchId} assets={choices} batchId={row.batchId} read={read}/>}
+            shocks={<ShockPanel key={row.batchId + date} assets={choices} batchId={row.batchId} read={read} initialDate={date}/>}
             timeline={
             <Timeline rows={rows} selected={row} read={read} key={`${row.batchId}/${row.assetId}/${from}/${end}`}
               onSource={day => setSource({ sourceId: day.sourceFileId, row: day.sourceLine, batchId: day.batchId,

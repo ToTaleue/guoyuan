@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 
 async function exercise(page: Page, target: string) {
   const panel = page.getByRole('region', { name: '特征分析' })
+  await panel.locator('.fh-tabs').getByRole('button', { name: '跨资产', exact: true }).click()
   await expect(panel.locator('.fh-matrix b')).toHaveCount(16)
   await panel.getByRole('button', { name: '协方差' }).click()
   await expect(panel).toContainText('样本协方差')
@@ -103,12 +104,11 @@ for (const width of [1440, 390]) {
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))
     await page.setViewportSize({ width, height: width > 500 ? 1000 : 844 })
-    await page.goto(workbench!)
+    await page.goto(workbench! + '/features')
     await page.getByLabel('用户名').fill(process.env.GUOYUAN_AUTH_ADMIN_USERNAME!)
     await page.getByLabel('密码').fill(process.env.GUOYUAN_AUTH_ADMIN_PASSWORD!)
-    await page.locator('button[type="submit"]').click()
     const history = page.waitForResponse(r => r.url().includes('/api/features/v1/history?') && r.ok())
-    await page.locator('a[href="/features"]').click()
+    await page.locator('button[type="submit"]').click()
     const response = await history
     const query = new URL(response.url()).searchParams
     expect(query.get('assetId')).toMatch(/^[1-9][0-9]*$/)
@@ -116,9 +116,12 @@ for (const width of [1440, 390]) {
     expect(quote.assetId).toBe(query.get('assetId'))
     expect(quote.batchId).toBe(query.get('batchId'))
     expect(quote.windCode).toBe(query.get('windCode'))
-    await expect(page.locator('.fh-summary')).toContainText('资产 ID ' + quote.assetId)
-    await expect(page.locator('.fh-summary')).toContainText('有效变动 ' + quote.sampleCount + ' / 20')
-    if (quote.availableAt == null) await expect(page.locator('.fh-summary')).toContainText('可用时间 未提供')
+    const snapshot = page.getByRole('region', { name: '交易日快照' })
+    await expect(snapshot).toContainText('资产 ID ' + quote.assetId)
+    await expect(snapshot).toContainText('有效变动 ' + quote.sampleCount + ' / 20')
+    await expect(snapshot).toContainText('可用时间 ' + (quote.availableAt ?? '未提供'))
+    await expect(snapshot).toContainText(quote.featureVersion)
+    if (quote.modelVersion) await expect(snapshot).toContainText('模型 ' + quote.modelVersion.slice(0, 10))
     await exercise(page, 'workbench-' + width)
     await page.getByRole('button', { name: '账户菜单' }).click()
     await page.getByText('外观', { exact: false }).first().click()
