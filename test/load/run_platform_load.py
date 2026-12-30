@@ -2,6 +2,7 @@
 
 import argparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 import csv
 from datetime import date, timedelta
 import json
@@ -10,6 +11,7 @@ import os
 from pathlib import Path
 import subprocess
 import tempfile
+import threading
 import time
 from urllib.error import HTTPError
 from urllib.parse import urlencode, urlsplit
@@ -27,7 +29,12 @@ def request(base, path, token=None, payload=None):
         with urlopen(req, timeout=30) as response:
             return response.status, json.load(response)
     except HTTPError as error:
-        return error.code, json.load(error)
+        # Some gateway security responses need only a status and have no JSON body.
+        body = error.read()
+        try:
+            return error.code, json.loads(body)
+        except (ValueError, UnicodeDecodeError):
+            return error.code, None
 
 
 def get(base, path, token=None, payload=None):
@@ -37,19 +44,37 @@ def get(base, path, token=None, payload=None):
     return body
 
 
+def credentials():
+    return {"username": os.environ.get("GUOYUAN_AUTH_ADMIN_USERNAME", "admin"),
+            "password": os.environ["GUOYUAN_AUTH_ADMIN_PASSWORD"]}
+
+
 def login(base):
-    result = get(base, "/api/auth/login", payload={
-        "username": os.environ.get("GUOYUAN_AUTH_ADMIN_USERNAME", "admin"),
-        "password": os.environ["GUOYUAN_AUTH_ADMIN_PASSWORD"],
-    })
-    return result["accessToken"]
+    return get(base, "/api/auth/login", payload=credentials())["accessToken"]
+
+
+def burst(base, path, clients, payload=None):
+    barrier = threading.Barrier(clients)
+
+    def call():
+        barrier.wait(timeout=15)
+        status, body = request(base, path, payload=payload)
+        return status, status == 429 and body != {"message": "Too many requests"}
+
+    with ThreadPoolExecutor(max_workers=clients) as executor:
+        futures = [executor.submit(call) for _ in range(clients)]
+        replies = [future.result() for future in futures]
+    time.sleep(2)
+    return {"clients": clients, "status": dict(Counter(status for status, _ in replies)),
+            "unexpected_429_body": sum(bad for _, bad in replies),
+            "recovery": request(base, path, payload=payload)[0]}
 
 
 def params(path, **values):
     return path + "?" + urlencode(values)
 
 
-def discover(base, token):
+def discover(base, token, sources_every=1):
     datasets = {d["name"]: d["batchId"] for d in get(base, "/api/data/datasets", token)}
     batch = datasets["dwd_asset_daily"]
     assets = get(base, "/api/data/assets", token)
@@ -85,6 +110,8 @@ def discover(base, token):
             "alerts": params("/api/features/v1/alerts", **identity, limit=10),
             "importance": params("/api/features/v1/importance", batchId=batch),
         }
+        if index % sources_every:
+            paths.pop("sources")
         if content:
             day = date.fromisoformat(content[index % len(content)]["contentDate"])
             paths["content"] = params("/api/data/content", **{"from": day, "to": day + timedelta(days=1)}, limit=20)
@@ -93,7 +120,8 @@ def discover(base, token):
                    "variables": {"id": asset["assetId"], "from": str(start), "to": str(end), "batch": batch}}
         rows.append(("graphql", "POST", "/api/data/graphql", json.dumps(payload, separators=(",", ":"))))
     return rows, {"batchId": batch, "assets": len(assets), "asset_classes": dict(Counter(a["assetClass"] for a in assets)),
-                  "indicators": len(indicators), "content": bool(content), "requests": len(rows)}
+                  "indicators": len(indicators), "content": bool(content), "requests": len(rows),
+                  "sources_every": sources_every}
 
 
 def percentile(sorted_values, p):
@@ -130,11 +158,13 @@ QUERIES = {
     "http_qps": f"sum by (service) (rate({HTTP}_count[30s]))",
     "http_mean_ms": f"1000 * sum by (service) (rate({HTTP}_sum[30s])) / sum by (service) (rate({HTTP}_count[30s]))",
     "http_p95_ms": f"1000 * histogram_quantile(0.95, sum by (service,le) (rate({HTTP}_bucket[30s])))",
-    "http_5xx_qps": f' sum by (service) (rate({HTTP}_count{{status=~"5.."}}[30s]))',
+    "http_5xx_qps": f'sum by (service) (rate({HTTP}_count{{status=~"5.."}}[30s])) or on(service) (0 * sum by (service) (rate({HTTP}_count[30s])))',
+    "http_error_pct": f'100 * (sum by (service) (rate({HTTP}_count{{status=~"[45].."}}[30s])) or on(service) (0 * sum by (service) (rate({HTTP}_count[30s])))) / sum by (service) (rate({HTTP}_count[30s]))',
     "gateway_qps": f"sum by (routeId) (rate({GATEWAY}_count[30s]))",
     "gateway_mean_ms": f"1000 * sum by (routeId) (rate({GATEWAY}_sum[30s])) / sum by (routeId) (rate({GATEWAY}_count[30s]))",
     "gateway_p95_ms": f"1000 * histogram_quantile(0.95, sum by (routeId,le) (rate({GATEWAY}_bucket[30s])))",
-    "gateway_5xx_qps": f' sum by (routeId) (rate({GATEWAY}_count{{status=~"5.."}}[30s]))',
+    "gateway_5xx_qps": f'sum by (routeId) (rate({GATEWAY}_count{{httpStatusCode=~"5.."}}[30s])) or on(routeId) (0 * sum by (routeId) (rate({GATEWAY}_count[30s])))',
+    "gateway_error_pct": f'100 * (sum by (routeId) (rate({GATEWAY}_count{{httpStatusCode=~"[45].."}}[30s])) or on(routeId) (0 * sum by (routeId) (rate({GATEWAY}_count[30s])))) / sum by (routeId) (rate({GATEWAY}_count[30s]))',
     "cpu_pct": "100 * process_cpu_usage",
     "heap_mib": 'sum by (service) (jvm_memory_used_bytes{area="heap"}) / 1048576',
     "hikari_pct": "100 * hikaricp_connections_active / hikaricp_connections_max",
@@ -150,7 +180,10 @@ def monitor(args, begin, end):
     for name, query in QUERIES.items():
         path = params("/api/v1/query_range", query=query, start=begin, end=end, step=10)
         values[name] = get(args.prometheus, path)["data"]["result"]
-    return {"start": begin, "end": end, "series": values, "grafana": get(args.grafana, "/api/health")}
+    dashboard = get(args.grafana, "/api/dashboards/uid/guoyuan")["dashboard"]
+    return {"start": begin, "end": end, "series": values,
+            "grafana": {"health": get(args.grafana, "/api/health"), "dashboard": {
+                "uid": dashboard["uid"], "title": dashboard["title"], "panels": len(dashboard["panels"])}}}
 
 
 def run(args, name, rows, token, threads, duration, ramp, think, loops=-1):
@@ -197,21 +230,25 @@ def main():
     parser.add_argument("--duration", type=int, default=90)
     parser.add_argument("--ramp", type=int, default=10)
     parser.add_argument("--think", type=int, default=1500)
+    parser.add_argument("--sources-every", type=int, default=1,
+                        help="Include the source catalog once per N rotating asset cycles (default: equal mix)")
     args = parser.parse_args()
-    if args.threads < 1 or args.ramp < 0 or args.duration <= args.ramp or args.think < 0:
+    if args.threads < 1 or args.ramp < 0 or args.duration <= args.ramp or args.think < 0 or args.sources_every < 1:
         parser.error("Use positive threads, duration > ramp and nonnegative think time")
     args.output.mkdir(parents=True, exist_ok=True)
     token = login(args.target)
     if args.scenario == "sentinel":
         path = "/api/data/assets"
         security = {"missing": request(args.target, path)[0], "invalid": request(args.target, path, "invalid")[0]}
-        result = run(args, "sentinel", [("assets", "GET", path, "")], token, args.threads, args.duration, args.ramp, 0)
+        run(args, "sentinel", [("assets", "GET", path, "")], token, args.threads, args.duration, args.ramp, 0)
         time.sleep(2)
         security["recovery"] = request(args.target, path, token)[0]
+        security["login_burst"] = burst(args.target, "/api/auth/login", 30, credentials())
+        security["auth_burst"] = burst(args.target, "/api/auth/jwks", 80)
         (args.output / "security.json").write_text(json.dumps(security, indent=2))
         print(security, flush=True)
         return
-    rows, discovery = discover(args.target, token)
+    rows, discovery = discover(args.target, token, args.sources_every)
     (args.output / "discovery.json").write_text(json.dumps(discovery, indent=2))
     if args.scenario == "cold":
         first_cycle = len({row[0] for row in rows})
