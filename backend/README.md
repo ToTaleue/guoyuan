@@ -11,7 +11,7 @@ Spring Boot 多模块项目。网关对接前端，各服务负责认证、查�
 
 ## 启动认证、注册发现和行情查询
 
-在仓库根目录准备历史数据包后，把 `GUOYUAN_AUTH_ADMIN_USERNAME` 和 `GUOYUAN_AUTH_ADMIN_PASSWORD` 加入本地 `.env`，或在当前 shell 导出这两个变量。首次启动用这组凭据在 MySQL 中初始化管理员。管理员登录后可通过 `POST /api/auth/accounts` 为其他人开通普通账号。
+在仓库根目录准备历史数据包后，执行 `python deploy/hub/create_env.py` 生成本地 `.env`，已有配置按 [凭据升级说明](../deploy/README.md#本地凭据) 补齐。首次启动用这组凭据在 MySQL 中初始化管理员。管理员登录后可通过 `POST /api/auth/accounts` 为其他人开通普通账号。
 
 ```sh
 rtk proxy docker compose -f docker-compose.warehouse.yml up --build -d --wait

@@ -163,7 +163,7 @@ class DataQualityController {
         try (var input = Files.newInputStream(Path.of(contentManifest))) {
             return json.readTree(input);
         } catch (IOException error) {
-            LOG.warn("Content quality baseline is unavailable", error);
+            LOG.warn("Content quality baseline is unavailable: {}", error.getClass().getSimpleName());
             return null;
         }
     }
@@ -173,7 +173,7 @@ class DataQualityController {
         try (var input = archive.getObject(request)) {
             return json.readTree(input);
         } catch (IOException error) {
-            LOG.warn("History quality baseline is unavailable", error);
+            LOG.warn("History quality baseline is unavailable: {}", error.getClass().getSimpleName());
             return null;
         }
     }
@@ -186,7 +186,7 @@ class DataQualityController {
         try {
             return query.get();
         } catch (DataAccessException | RestClientException | SdkException | tools.jackson.core.JacksonException error) {
-            LOG.warn("Quality check unavailable for {}", source, error);
+            LOG.warn("Quality check unavailable for {}: {}", source, error.getClass().getSimpleName());
             return null;
         }
     }

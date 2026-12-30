@@ -1,0 +1,9 @@
+.env
+.env.*
+.git
+data/
+cleaned-data/
+categorized-data/
+**/target/
+**/node_modules/
+**/__pycache__/
