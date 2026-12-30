@@ -4,6 +4,8 @@
 
 ## 一键启动
 
+本机需安装 Docker Engine（或 OrbStack / Docker Desktop）、Docker Compose v2 和 Python 3。完整工作台验收使用 10 vCPU、约 8 GiB Docker 内存及三个交付包，首次构建需要访问镜像与依赖仓库。
+
 将三个交付包放到以下目录。
 
 | 目录 | 内容 |
@@ -12,13 +14,15 @@
 | `cleaned-data/feature-package/` | 对应历史批次的预计算特征、市场状态和事件 |
 | `cleaned-data/content-delivery/release/` | 资讯记录、正文和全文搜索快照 |
 
-首次启动执行 `python deploy/hub/create_env.py`，在根目录 `.env` 生成随机的管理员、数据库、对象存储和 Sentinel 凭据。已有 `.env` 请按 [凭据升级说明](deploy/README.md#本地凭据) 补齐配置。管理员密码需为 15 至 256 个字符。在仓库根目录执行以下命令。
+首次启动执行 `python deploy/hub/create_env.py`，在根目录 `.env` 生成随机的管理员、数据库、对象存储和 Sentinel 凭据。已有 `.env` 请按 [凭据升级说明](deploy/README.md#本地凭据) 补齐配置。管理员密码需为 15 至 256 个字符。仅本机 HTTP 演示可在 `.env` 设置 `GUOYUAN_SECURE_COOKIE=false`，HTTPS 保持默认值。在仓库根目录执行以下命令。
 
 ```sh
 docker compose up --build -d --wait --wait-timeout 1800
 ```
 
 打开 [市场状态监控平台](http://127.0.0.1:18000/)，登录后可在同一个工作台查看清洗后的行情、指标和日历，查询历史特征、状态与事件，并搜索资讯。首次启动会导入三个交付包，检查完成后再启动前端。可用 `docker compose logs import-history import-content publish-features` 查看导入进度。
+
+网关 API 文档入口为 [Swagger UI](http://127.0.0.1:18080/swagger-ui.html)，特征查询契约见 [OpenAPI](docs/13-任务二特征查询接口.yaml)。
 
 Prometheus 和 Grafana 随工作台启动。登录后从「运行监控」查看请求量、延迟、错误率和 JVM 指标。
 
