@@ -29,6 +29,11 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
             "return_1d", "yield_change_1d_bp", "volatility_20", "drawdown_20", "momentum_20", "trend_20",
             "rsi_14", "macd_hist_2x", "window_status", "state_name");
     private transient boolean profile, firstFeatureLogged, liveQuotes;
+    private final boolean compactDaily;
+
+    Rolling(boolean compactDaily) {
+        this.compactDaily = compactDaily;
+    }
 
     @Override
     public void open(OpenContext context) throws Exception {
@@ -118,7 +123,7 @@ final class Rolling extends KeyedProcessFunction<String, Observation, String> {
             firstFeatureLogged = true;
         }
         if (liveQuotes) ctx.output(DailyJob.QUOTES, Observation.JSON.writeValueAsString(quote(row)));
-        out.collect(Observation.JSON.writeValueAsString(row));
+        out.collect(compactDaily ? DailyInsert.encode(row) : Observation.JSON.writeValueAsString(row));
         if (window.size() == 21) window.remove(0);
         history.update(window);
     }

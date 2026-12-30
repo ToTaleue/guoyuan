@@ -90,9 +90,10 @@ public final class DailyJob {
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)
                 .reduce(Observation::resolve).name("market indicator 1d").uid("indicator-close-v1").setParallelism(1);
-        var features = closed.keyBy(Observation::key).process(new Rolling())
+        boolean compactDaily = Boolean.parseBoolean(System.getenv().getOrDefault("REPLAY_DAILY_COMPACT", "true"));
+        var features = closed.keyBy(Observation::key).process(new Rolling(compactDaily))
                 .name("20 changes + frozen model").uid("features-v1").setParallelism(computeParallelism);
-        var daily = features.sinkTo(new ClickHouseSink("daily")).name("DWS daily").uid("write-daily-v1")
+        var daily = features.sinkTo(new ClickHouseSink("daily", compactDaily)).name("DWS daily").uid("write-daily-v1")
                 .setParallelism(computeParallelism);
         if (Boolean.parseBoolean(System.getenv("REPLAY_DAILY_DISABLE_CHAINING"))) daily.disableChaining();
         var rules = PatternState.Rules.from(System.getenv());
