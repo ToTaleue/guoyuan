@@ -66,6 +66,15 @@ spring:
                 - RewritePath=/api/replay/(?<endpoint>.*), /api/stream/$\{endpoint}
                 - RemoveRequestHeader=Cookie
                 - RemoveRequestHeader=Authorization
+            - id: replay-news
+              uri: ${guoyuan.replay.feed-url:http://workbench-replay-feed:8080}
+              predicates:
+                - Path=/api/replay/news/recent
+                - Method=GET
+              filters:
+                - RewritePath=/api/replay/(?<endpoint>.*), /api/stream/$\{endpoint}
+                - RemoveRequestHeader=Cookie
+                - RemoveRequestHeader=Authorization
             - id: replay-control
               uri: http://workbench-replay-control:8080
               predicates:

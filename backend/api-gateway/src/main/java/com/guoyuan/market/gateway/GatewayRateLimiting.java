@@ -21,6 +21,7 @@ class GatewayRateLimiting {
                 new GatewayFlowRule("auth-service").setCount(authQps),
                 new GatewayFlowRule("data-service").setCount(dataQps),
                 new GatewayFlowRule("replay-feed").setCount(dataQps),
+                new GatewayFlowRule("replay-news").setCount(dataQps),
                 new GatewayFlowRule("replay-control").setCount(authQps)));
     }
 }

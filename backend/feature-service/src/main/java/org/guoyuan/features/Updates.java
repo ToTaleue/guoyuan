@@ -98,6 +98,10 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
         broadcast(replayListeners, message);
     }
 
+    void news(String payload) {
+        broadcast(replayListeners, new TextMessage("{\"type\":\"news.received\",\"event\":" + payload + "}"));
+    }
+
     @Scheduled(fixedDelay = 15000)
     void heartbeat() {
         // Keep the workbench proxy connection open when the replay pauses or is finished.

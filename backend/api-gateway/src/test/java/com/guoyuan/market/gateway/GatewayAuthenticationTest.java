@@ -77,6 +77,13 @@ class GatewayAuthenticationTest {
     }
 
     @Test
+    void replayNewsRequiresAuthenticationAndRewritesTheUpstreamPath() {
+        gateway.get().uri("/api/replay/news/recent").exchange().expectStatus().isUnauthorized();
+        gateway.get().uri("/api/replay/news/recent").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
+                .exchange().expectStatus().isOk().expectBody().jsonPath("$[0].event_id").isEqualTo("fixture");
+    }
+
+    @Test
     void loginReturnsTooManyRequestsWhenSentinelBlocksTheRoute() {
         Set<GatewayFlowRule> originalRules = GatewayRuleManager.getRules();
         try {
@@ -103,6 +110,10 @@ class GatewayAuthenticationTest {
             server.createContext("/api/auth/login", request ->
                     respond(request, "{\"accessToken\":\"" + ACCESS_TOKEN + "\"}"));
             server.createContext("/api/data/assets", request -> respond(request, "[{\"assetId\":\"1\"}]"));
+            server.createContext("/api/stream/news/recent", request -> {
+                assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
+                respond(request, "[{\"event_id\":\"fixture\"}]");
+            });
             server.start();
             return new Upstream(server);
         }
@@ -111,6 +122,7 @@ class GatewayAuthenticationTest {
         DynamicPropertyRegistrar serviceDiscovery(Upstream upstream) {
             return registry -> {
                 registry.add("spring.cloud.discovery.client.simple.instances.auth-service[0].uri", upstream::url);
+                registry.add("guoyuan.replay.feed-url", upstream::url);
                 registry.add("spring.cloud.discovery.client.simple.instances.data-service[0].uri", upstream::url);
             };
         }
