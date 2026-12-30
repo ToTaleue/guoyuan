@@ -2,9 +2,11 @@ package org.guoyuan.features;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.time.LocalDate;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import org.apache.kafka.clients.consumer.KafkaConsumer;
 import org.apache.kafka.common.TopicPartition;
 import org.apache.kafka.common.serialization.StringDeserializer;
@@ -41,9 +43,27 @@ class NewsBridge {
 
     synchronized boolean remember(String key, String payload) {
         var event = json.readTree(payload);
-        if (key == null || !key.matches("[a-f0-9]{64}") || !key.equals(event.path("event_id").asString())
+        if (!event.isObject() || key == null || !key.matches("[a-f0-9]{64}")
+                || !event.path("event_id").isString() || !key.equals(event.path("event_id").asString())
                 || !event.path("replay").isBoolean() || !event.path("replay").asBoolean()) {
             throw new IllegalArgumentException("Invalid replay news event");
+        }
+        for (String field : List.of("trade_date", "published_at", "source", "source_record_key", "title", "summary")) {
+            if (!event.path(field).isString() || event.path(field).asString().isBlank()) {
+                throw new IllegalArgumentException("Invalid news " + field);
+            }
+        }
+        LocalDate.parse(event.path("trade_date").asString());
+        if (!Set.of("high", "medium", "info").contains(event.path("alert_level").asString())
+                || !Set.of("strong_negative", "negative", "neutral", "positive").contains(event.path("sentiment").asString())) {
+            throw new IllegalArgumentException("Invalid news classification");
+        }
+        for (String field : List.of("matched_keywords", "asset_ids", "wind_codes")) {
+            var values = event.path(field);
+            if (!values.isArray()) throw new IllegalArgumentException("Invalid news " + field);
+            for (var value : values) {
+                if (!value.isString()) throw new IllegalArgumentException("Invalid news " + field);
+            }
         }
         if (recent.containsKey(key)) return false;
         recent.put(key, event);
