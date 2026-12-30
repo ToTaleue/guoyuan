@@ -1,5 +1,7 @@
 package org.guoyuan.features;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -24,21 +26,30 @@ class Warehouse {
     private final String password;
     private final URI endpoint;
     private final boolean integrated;
+    private final boolean precomputed;
+    private final Cache<PublishedQuery, String> publishedReads = Caffeine.newBuilder()
+            .maximumWeight(8 * 1024 * 1024)
+            .weigher((PublishedQuery key, String value) -> Math.max(1, value.length() * 2))
+            .expireAfterWrite(Duration.ofMinutes(10)).build();
+
+    private record PublishedQuery(String publication, String sql, Map<String, String> parameters) {}
     private Boolean hasSnapshotParts;
     private final HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
 
     @Autowired
     Warehouse(ObjectMapper json) throws IOException {
         this(json, URI.create("http://clickhouse:8123/"), Files.readString(Path.of("/run/guoyuan/ch_reader")).strip(),
-                Boolean.parseBoolean(System.getenv("GUOYUAN_FEATURE_WAREHOUSE")));
+                Boolean.parseBoolean(System.getenv("GUOYUAN_FEATURE_WAREHOUSE")),
+                Boolean.parseBoolean(System.getenv("GUOYUAN_PRECOMPUTED_FEATURES")));
     }
 
     Warehouse(ObjectMapper json, URI endpoint, String password) {
-        this(json, endpoint, password, false);
+        this(json, endpoint, password, false, false);
     }
 
-    private Warehouse(ObjectMapper json, URI endpoint, String password, boolean integrated) {
+    Warehouse(ObjectMapper json, URI endpoint, String password, boolean integrated, boolean precomputed) {
         this.integrated = integrated;
+        this.precomputed = integrated && precomputed;
         this.json = json;
         this.password = password;
         this.endpoint = endpoint;
@@ -228,6 +239,36 @@ class Warehouse {
     }
 
     private List<JsonNode> query(String sql, Map<String, String> parameters) {
+        String response = null;
+        // Only published historical results are immutable. Re-read the publication for every
+        // lookup so a new result for the same historical batch cannot reuse the old answer.
+        if (precomputed && parameters.containsKey("batch")) {
+            String batch = parameters.get("batch");
+            String publication = publication(batch);
+            if (publication != null) {
+                var key = new PublishedQuery(publication, sql, Map.copyOf(parameters));
+                response = publishedReads.get(key, ignored -> {
+                    String loaded = queryBody(sql, parameters);
+                    // A concurrent publication may have changed the view during the read.
+                    return publication.equals(publication(batch)) ? loaded : null;
+                });
+            }
+        }
+        if (response == null) response = queryBody(sql, parameters);
+        // Parse anew because group votes and callers can mutate JSON nodes.
+        return response.lines().filter(s -> !s.isBlank()).map(s -> json.readTree(s)).toList();
+    }
+
+    private String publication(String batch) {
+        String result = queryBody("""
+                SELECT result_batch_id, published_at FROM guoyuan_data.feature_result_publication
+                WHERE batch_id = {batch:FixedString(64)}
+                ORDER BY published_at DESC, result_batch_id DESC LIMIT 1
+                """, Map.of("batch", batch));
+        return result.isBlank() ? null : result;
+    }
+
+    private String queryBody(String sql, Map<String, String> parameters) {
         // Keep timed-out reads from accumulating behind the scheduled snapshot refresh.
         var url = new StringBuilder("?readonly=1&wait_end_of_query=1&output_format_json_quote_decimals=1"
                 + "&max_threads=2&max_execution_time=5&timeout_before_checking_execution_speed=0"
@@ -247,7 +288,7 @@ class Warehouse {
         try {
             var response = client.send(request, HttpResponse.BodyHandlers.ofString());
             if (response.statusCode() != 200) throw new IllegalStateException("Warehouse HTTP " + response.statusCode());
-            return response.body().lines().filter(s -> !s.isBlank()).map(s -> json.readTree(s)).toList();
+            return response.body();
         } catch (IOException e) {
             throw new IllegalStateException("ClickHouse connection unavailable", e);
         } catch (InterruptedException e) {
