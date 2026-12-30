@@ -35,3 +35,15 @@
 .replay-news .replay-feed summary .ant-tag { margin-inline-end: 4px }
 .replay-news .replay-feed summary strong { margin-inline: 4px }
 .replay-news .replay-feed details code { overflow-wrap: anywhere }
+
+.replay-actions { display: flex; align-items: center; justify-content: flex-end; gap: 6px; margin-left: auto; max-width: 100% }
+.replay-chain-button { white-space: nowrap; gap: 5px; padding-inline: 5px }
+.replay-chain-lights { display: inline-flex; align-items: center; gap: 3px }
+.replay-chain-lights > span { width: 6px; height: 6px; border-radius: 50%; background: #b08a43 }
+.replay-chain-lights > span.is-ready { background: #389e59 }
+.replay-chain-details { margin-top: 16px }
+@media (max-width: 600px) {
+  .replay-actions > button { font-size: 12px; height: 26px; padding-inline: 5px }
+  .replay-actions .replay-chain-button small { font-size: 10px }
+  .replay-chain-lights { gap: 2px }
+}

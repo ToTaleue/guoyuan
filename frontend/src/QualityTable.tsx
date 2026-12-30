@@ -1,10 +1,5 @@
-type Dimension = 'COMPLETENESS' | 'CONSISTENCY' | 'TIMELINESS'
-type Status = 'PASS' | 'REVIEW' | 'UNVERIFIED' | 'OBSERVED'
-type Check = { name: string; dimension: Dimension; observed: number | null; expected: number | null; status: Status }
-type SourceQuality = {
-  source: string; batchId: string | null; readyAt: string | null; firstDate: string | null; lastDate: string | null
-  available: boolean; checks: Check[]
-}
+import { qualityAdvice, type SourceQuality, type Dimension, type Status } from './quality-advice'
+
 export type QualityReport = { checkedAt: string; sources: SourceQuality[] }
 
 const sourceNames: Record<string, string> = {
@@ -34,7 +29,7 @@ function CheckList({ source, dimension }: { source: SourceQuality; dimension: Di
 
 export function QualityTable({ report }: { report: QualityReport }) {
   return <div className="catalog-scroll"><table className="catalog-table quality-source-table">
-    <thead><tr><th>来源</th><th>完整性（实测 / 基准）</th><th>一致性（实测 / 基准）</th><th>时效性</th></tr></thead>
+    <thead><tr><th>来源</th><th>完整性（实测 / 基准）</th><th>一致性（实测 / 基准）</th><th>时效性</th><th>核查与修复建议</th></tr></thead>
     <tbody>{report.sources.map(source => <tr key={source.source}>
       <td><strong>{sourceNames[source.source] ?? source.source}</strong>
         {source.batchId && <details><summary>批次标识</summary><code className="batch-code">{source.batchId}</code></details>}
@@ -47,6 +42,7 @@ export function QualityTable({ report }: { report: QualityReport }) {
           <CheckList source={source} dimension="TIMELINESS"/>
         </td>
       </> : <td colSpan={3}>数据暂不可用</td>}
+      <td className="quality-advice"><ul>{qualityAdvice(source).map(advice => <li key={advice}>{advice}</li>)}</ul></td>
     </tr>)}</tbody>
   </table></div>
 }

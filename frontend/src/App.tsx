@@ -7,6 +7,7 @@ import { calendarQualityPath, clearPageData, datasetPath, loadPageData, publishe
 import { loadFirstContent } from './content/content-data'
 import { Icon, type IconName } from './WorkspaceIcon'
 import { LoadingSpinner, LoadingText } from './Loading'
+import AccountModal from './AccountModal'
 import './history/market.css'
 import './workspace.css'
 
@@ -90,6 +91,7 @@ export function App() {
   const [dark, setDark] = useState(() => localStorage.getItem('guoyuan.appearance') === 'dark')
   const [collapsed, setCollapsed] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
+  const [createAccountOpen, setCreateAccountOpen] = useState(false)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
     localStorage.setItem('guoyuan.appearance', dark ? 'dark' : 'light')
@@ -102,6 +104,7 @@ export function App() {
     clearPageData()
     setSession(null)
     setAccountOpen(false)
+    setCreateAccountOpen(false)
   }, [])
   const onLogin = (next: Session) => {
     sessionStorage.setItem(sessionKey, JSON.stringify(next))
@@ -166,6 +169,7 @@ export function App() {
               <div className="workspace-profile"><span className="workspace-avatar">{session.username.slice(0, 1).toUpperCase()}</span><div><strong>{session.username}</strong><small>当前账户</small></div></div>
               <Link to="/history"><Icon name="star"/> 我的关注</Link>
               <button onClick={() => setDark(value => !value)}><Icon name="moon"/> 外观 <span>{dark ? '深色' : '浅色'}</span></button>
+              {session.roles?.includes('ADMIN') && <button onClick={() => { setAccountOpen(false); setCreateAccountOpen(true) }}><Icon name="addUser"/> 创建账号</button>}
               <button className="workspace-logout" onClick={logout}><Icon name="exit"/> 退出登录</button>
             </div>
           </>}
@@ -188,6 +192,8 @@ export function App() {
           </Suspense>
         </div>
       </main>
+      {createAccountOpen && session.roles?.includes('ADMIN') && <AccountModal token={session.accessToken}
+        onClose={() => setCreateAccountOpen(false)} onSessionExpired={logout}/>}
     </div>}
   </ConfigProvider>
 }
