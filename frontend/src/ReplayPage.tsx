@@ -1,15 +1,17 @@
-import { Alert, Button, Descriptions, Drawer, Empty, Table, Tag } from 'antd'
-import { useEffect, useState } from 'react'
+import { Alert, Button, Descriptions, Drawer, Empty, Popconfirm, Select, Table, Tag } from 'antd'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { ApiError, request, type Session } from './api'
+import { ReplayChart, type ReplayPoint } from './ReplayChart'
 import './replay.css'
 
-type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'FAILED' }
+type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'RESETTING' | 'FAILED'; round?: number }
 type ChainHealth = {
   kafka: { reachable: boolean; end: number | null; committed: number | null }
   flink: { state: string; checkpoints: number; failed: number; completedAt: number | null }
   clickhouse: boolean; redis: boolean; refreshedAt: string | null
 }
 type Quote = {
+  replay_round?: number
   batch_id: string; revision: string | number; wind_code: string; trade_date: string; display_name: string; value: string | number
   measure: 'yield' | 'close'; change_unit: 'bp' | 'ratio'
   return_1d: number | null; yield_change_1d_bp: number | null; volatility_20: number | null
@@ -18,11 +20,13 @@ type Quote = {
   window_status: 'ok' | 'warmup' | 'nonpositive_price'; state_name: string | null
 }
 type Warning = {
+  replay_round?: number
   event_id: string; display_name: string; wind_code: string; trade_date: string; rule_version: string
   change_unit: 'bp' | 'ratio'; volatility_20: number; volatility_95: number; crossing: boolean
   new_shock: boolean; score: number; score_threshold: number; shock: number; shock_gate: number
 }
 type News = {
+  replay_round?: number
   event_id: string; trade_date: string; published_at: string; source: string; source_record_key: string
   source_type?: string; content_id: string | null; title: string; summary: string; simulated?: boolean
   sentiment: 'strong_negative' | 'negative' | 'neutral' | 'positive'; alert_level: 'high' | 'medium' | 'info'
@@ -30,11 +34,13 @@ type News = {
 }
 const sentimentLabels = { strong_negative: '强烈利空', negative: '利空', neutral: '中性', positive: '利好' }
 const sentimentColors = { strong_negative: 'red', negative: 'orange', neutral: undefined, positive: 'green' }
-type Frame = { type: 'ready' | 'heartbeat' } | { type: 'snapshot'; assets: Quote[] } | { type: 'alert.triggered'; event: Warning } | { type: 'news.received'; event: News }
+type Frame = { type: 'ready' | 'heartbeat' | 'reset'; round?: number } | { type: 'snapshot'; assets: Quote[]; round?: number } | { type: 'alert.triggered'; event: Warning } | { type: 'news.received'; event: News }
 
 const phaseLabel = {
-  READY: '等待开始', RUNNING: '正在回放', SENT: '行情已发送，预警随计算结果送达', FAILED: '回放中断，可继续',
+  READY: '等待开始', RUNNING: '正在回放', SENT: '行情已发送，预警随计算结果送达', FAILED: '回放中断，可继续', RESETTING: '正在重置回放',
 }
+
+const MAX_CHART_POINTS = 2000
 
 function quoteKey(row: Quote) {
   return `${row.batch_id}/${row.wind_code}/${row.measure}`
@@ -114,12 +120,17 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const [health, setHealth] = useState<ChainHealth | null>(null)
   const [chainOpen, setChainOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>([])
+  const [seriesMap, setSeriesMap] = useState<Map<string, ReplayPoint[]>>(() => new Map())
+  const [selectedKey, setSelectedKey] = useState('')
   const [warnings, setWarnings] = useState<Warning[]>([])
   const [news, setNews] = useState<News[]>([])
   const [newsError, setNewsError] = useState(false)
   const [alertsOnly, setAlertsOnly] = useState(false)
   const [historyError, setHistoryError] = useState(false)
   const [starting, setStarting] = useState(false)
+  const [resetting, setResetting] = useState(false)
+  const roundRef = useRef(0)
+  const clearRef = useRef<(round: number) => void>(round => { roundRef.current = Math.max(roundRef.current, round) })
   const [startError, setStartError] = useState('')
   const mode = status?.mode
   const token = session.accessToken
@@ -128,7 +139,10 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     const controller = new AbortController()
     async function checkStatus() {
       try {
-        setStatus(await request<ReplayStatus>('/api/replay/status', { signal: controller.signal, cache: 'no-store' }, token))
+        const next = await request<ReplayStatus>('/api/replay/status', { signal: controller.signal, cache: 'no-store' }, token)
+        if ((next.round ?? 0) < roundRef.current) return
+        clearRef.current(next.round ?? 0)
+        setStatus(next)
       } catch (error) {
         if (controller.signal.aborted) return
         if (error instanceof ApiError && error.status === 401) onSessionExpired()
@@ -167,6 +181,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   useEffect(() => {
     if (!mode) return
     setQuotes([])
+    setSeriesMap(new Map())
     setWarnings([])
     setNews([])
     setNewsError(false)
@@ -177,31 +192,81 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     let snapshotVersion = 0
     let refreshVersion = 0
     const latest = new Map<string, Quote>()
+    const history = new Map<string, Map<string, ReplayPoint>>()
     let ready = false
     const options = { signal: controller.signal, cache: 'no-store' as const }
+    function changeRound(round: number) {
+      if (round <= roundRef.current) return
+      roundRef.current = round
+      snapshotVersion++
+      refreshVersion++
+      latest.clear()
+      history.clear()
+      setQuotes([])
+      setSeriesMap(new Map())
+      setWarnings([])
+      setNews([])
+      setSelectedKey('')
+      setNewsError(false)
+      setHistoryError(false)
+    }
+    clearRef.current = changeRound
     function mergeQuotes(assets: Quote[]) {
       let changed = false
+      let historyChanged = false
+      const updatedKeys = new Set<string>()
       for (const row of assets) {
+        if ((row.replay_round ?? 0) !== roundRef.current) continue
         const key = quoteKey(row)
         const previous = latest.get(key)
         if (!previous || newerQuote(row, previous)) {
           latest.set(key, row)
           changed = true
         }
+        const numeric = Number(row.value)
+        if (!Number.isFinite(numeric)) continue
+        let bucket = history.get(key)
+        if (!bucket) {
+          bucket = new Map()
+          history.set(key, bucket)
+        }
+        const revision = String(row.revision)
+        const existing = bucket.get(row.trade_date)
+        if (!existing || BigInt(revision) > BigInt(existing.revision)) {
+          bucket.set(row.trade_date, { time: row.trade_date, value: numeric, revision })
+          updatedKeys.add(key)
+          historyChanged = true
+        }
       }
       if (changed) setQuotes(Array.from(latest.values()))
+      if (historyChanged) {
+        setSeriesMap(current => {
+          const next = new Map(current)
+          for (const key of updatedKeys) {
+            const bucket = history.get(key)!
+            const sorted = Array.from(bucket.values())
+              .sort((a, b) => a.time.localeCompare(b.time))
+              .slice(-MAX_CHART_POINTS)
+            next.set(key, sorted)
+          }
+          return next
+        })
+      }
     }
     function refresh() {
       const version = snapshotVersion
       const requestVersion = ++refreshVersion
-      request<{ assets: Quote[] }>('/api/replay/latest', options, token).then(data => {
-        if (!controller.signal.aborted && version === snapshotVersion && requestVersion === refreshVersion) mergeQuotes(data.assets)
+      request<{ assets: Quote[]; round?: number }>('/api/replay/latest', options, token).then(data => {
+        if (controller.signal.aborted || version !== snapshotVersion || requestVersion !== refreshVersion) return
+        if ((data.round ?? 0) < roundRef.current) return
+        changeRound(data.round ?? 0)
+        mergeQuotes(data.assets)
       }).catch(error => {
         if (!controller.signal.aborted && error instanceof ApiError && error.status === 401) onSessionExpired()
       })
       request<News[]>('/api/replay/news/recent', options, token).then(data => {
         if (controller.signal.aborted) return
-        setNews(current => mergeNews(current, data))
+        setNews(current => mergeNews(current, data.filter(item => (item.replay_round ?? 0) === roundRef.current)))
         setNewsError(false)
       }).catch(error => {
         if (controller.signal.aborted) return
@@ -210,7 +275,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       })
       request<Warning[]>('/api/replay/alerts/recent', options, token).then(data => {
         if (controller.signal.aborted) return
-        setWarnings(current => mergeWarnings(current, data))
+        setWarnings(current => mergeWarnings(current, data.filter(item => (item.replay_round ?? 0) === roundRef.current)))
         setHistoryError(false)
       }).catch(error => {
         if (controller.signal.aborted) return
@@ -225,7 +290,13 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       connection.onmessage = message => {
         if (controller.signal.aborted || socket !== connection) return
         const data = JSON.parse(message.data) as Frame
-        if (data.type === 'ready') {
+        if ('round' in data && data.round != null) {
+          if (data.round < roundRef.current) return
+          changeRound(data.round)
+        }
+        if (data.type === 'reset') {
+          refresh()
+        } else if (data.type === 'ready') {
           ready = true
           setConnected(true)
           refresh()
@@ -233,9 +304,9 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
           snapshotVersion++
           mergeQuotes(data.assets)
         } else if (data.type === 'alert.triggered') {
-          setWarnings(current => mergeWarnings(current, [data.event]))
+          if ((data.event.replay_round ?? 0) === roundRef.current) setWarnings(current => mergeWarnings(current, [data.event]))
         } else if (data.type === 'news.received') {
-          setNews(current => mergeNews(current, [data.event]))
+          if ((data.event.replay_round ?? 0) === roundRef.current) setNews(current => mergeNews(current, [data.event]))
         }
       }
       connection.onclose = () => {
@@ -255,6 +326,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       window.clearTimeout(retry)
       setConnected(false)
       socket.close()
+      clearRef.current = round => { roundRef.current = Math.max(roundRef.current, round) }
     }
   }, [mode, token, onSessionExpired])
 
@@ -262,7 +334,9 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     setStartError('')
     setStarting(true)
     try {
-      setStatus(await request<ReplayStatus>('/api/replay/start', { method: 'POST' }, token))
+      const next = await request<ReplayStatus>('/api/replay/start', { method: 'POST' }, token)
+      clearRef.current(next.round ?? 0)
+      setStatus(next)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
       else setStartError(error instanceof ApiError && error.status === 403 ? '仅管理员可以启动回放。' : '启动回放失败，请重试。')
@@ -271,8 +345,45 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     }
   }
 
+  async function reset() {
+    setStartError('')
+    setResetting(true)
+    try {
+      const next = await request<ReplayStatus>('/api/replay/reset', { method: 'POST' }, token)
+      clearRef.current(next.round ?? 0)
+      setStatus(next)
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) onSessionExpired()
+      else setStartError('重置回放失败，请重试。')
+    } finally {
+      setResetting(false)
+    }
+  }
+
+  const admin = session.roles?.includes('ADMIN') === true
   const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0 || news.length > 0)
   const displayedNews = alertsOnly ? news.filter(item => item.alert_level !== 'info') : news
+  const activeKey = useMemo(() => {
+    if (selectedKey && quotes.some(row => quoteKey(row) === selectedKey)) return selectedKey
+    const benchmark = quotes.find(row => row.wind_code === 'B00.IPE')
+      ?? quotes.find(row => row.wind_code === '000300.SH')
+    return benchmark ? quoteKey(benchmark) : (quotes[0] ? quoteKey(quotes[0]) : '')
+  }, [selectedKey, quotes])
+  const activeQuote = useMemo(() => quotes.find(row => quoteKey(row) === activeKey), [quotes, activeKey])
+  const activePoints = useMemo(() => activeKey ? (seriesMap.get(activeKey) ?? []) : [], [seriesMap, activeKey])
+  const activeCode = activeQuote?.wind_code
+  const activeAlertMarkers = useMemo(() => {
+    if (!activeCode) return []
+    const byDate = new Map<string, string>()
+    for (const item of warnings) {
+      if (item.wind_code !== activeCode) continue
+      const label = item.crossing && item.new_shock ? '波动/冲击' : item.crossing ? '波动预警' : '冲击预警'
+      byDate.set(item.trade_date, label)
+    }
+    return Array.from(byDate.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([time, label]) => ({ time, label }))
+  }, [activeCode, warnings])
   const stages = health && [
     { name: 'Kafka', ready: health.kafka.reachable },
     { name: 'Flink', ready: health.flink.state === 'RUNNING' },
@@ -291,10 +402,14 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         <p role="status"><Tag color={connected ? 'green' : undefined}>{connected ? '推送已连接' : '正在重连'}</Tag>
           {resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</p>
         <div className="replay-actions">
-          {(status.phase === 'READY' || status.phase === 'FAILED') && (session.roles?.includes('ADMIN') ?? true) &&
-            <Button type="primary" disabled={!connected} loading={starting} onClick={() => void start()}>
+          {(status.phase === 'READY' || status.phase === 'FAILED') && admin &&
+            <Button type="primary" disabled={!connected || resetting} loading={starting} onClick={() => void start()}>
               {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
             </Button>}
+          {admin && status.round != null && status.phase !== 'RESETTING' &&
+            <Popconfirm title="清空当前回放记录？" description="重置后可从头开始回放。" okText="重置" cancelText="取消" onConfirm={reset}>
+              <Button danger loading={resetting} disabled={starting}>重置回放</Button>
+            </Popconfirm>}
           <Button size="small" className="replay-chain-button" onClick={() => setChainOpen(true)}
             aria-label={stages ? `链路状态，${stages.filter(stage => stage.ready).length} / 5 正常` : '链路状态暂不可用'}>
             链路状态 {stages ? <span className="replay-chain-lights" aria-hidden="true">
@@ -307,6 +422,32 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
           <ChainDetails health={health} connected={connected}/>
         </Drawer>
         {startError && <p role="alert">{startError}</p>}
+      </section>
+      <section className="market-panel replay-chart-panel">
+        <header>
+          <div className="replay-chart-heading">
+            <h2>实时价格走势</h2>
+            {activeQuote && <>
+              <strong>{Number(activeQuote.value).toLocaleString('zh-CN', { maximumFractionDigits: activeQuote.measure === 'yield' ? 4 : 2 })}{activeQuote.measure === 'yield' ? '%' : ''}</strong>
+              <span>{formatChange(activeQuote.measure === 'yield' ? activeQuote.yield_change_1d_bp : activeQuote.return_1d, activeQuote.change_unit)}</span>
+              {regime(activeQuote)}
+              <small>{activeQuote.trade_date} · 已收 {activePoints.length} 个交易日</small>
+            </>}
+          </div>
+          {quotes.length > 0 && <Select
+            className="replay-asset-select"
+            size="small"
+            showSearch
+            optionFilterProp="label"
+            aria-label="选择回放资产"
+            value={activeKey}
+            onChange={setSelectedKey}
+            options={quotes.map(row => ({ value: quoteKey(row), label: `${row.display_name}（${row.wind_code}）` }))}
+          />}
+        </header>
+        {activeQuote && activePoints.length > 0
+          ? <ReplayChart assetKey={activeKey} name={activeQuote.display_name} measure={activeQuote.measure} points={activePoints} alertMarkers={activeAlertMarkers}/>
+          : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击「开始回放」后实时绘制价格曲线"/>}
       </section>
       <section className="market-panel replay-alerts">
         <header><h2>高波动预警</h2>{warnings.length > 0 && <small>最近 {warnings.length} 条 · 展开查看触发依据</small>}</header>

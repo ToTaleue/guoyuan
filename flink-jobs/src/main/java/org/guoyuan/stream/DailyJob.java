@@ -2,6 +2,8 @@ package org.guoyuan.stream;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.nio.charset.StandardCharsets;
+import org.apache.kafka.clients.producer.ProducerRecord;
 import org.apache.flink.api.common.eventtime.Watermark;
 import org.apache.flink.api.common.eventtime.WatermarkGenerator;
 import org.apache.flink.api.common.eventtime.WatermarkOutput;
@@ -35,8 +37,10 @@ public final class DailyJob {
         @Override
         public void deserialize(ConsumerRecord<byte[], byte[]> rec, Collector<Observation> out) throws IOException {
             try {
+                if (Replay.isReset(rec.headers())) return;
                 var value = Observation.parse(rec.value(), rec.partition(), rec.offset());
                 value.producerMillis = rec.timestamp();
+                value.replayRound = Replay.round(rec.headers());
                 out.collect(value);
             } catch (Exception e) {
                 throw new IOException("Invalid replay record at " + rec.partition() + "/" + rec.offset(), e);
@@ -62,7 +66,7 @@ public final class DailyJob {
 
     static WatermarkStrategy<Observation> watermarks() {
         return WatermarkStrategy.<Observation>forGenerator(ctx -> new Seals())
-                .withTimestampAssigner((o, ignored) -> o.timestamp());
+                .withTimestampAssigner((o, ignored) -> o.eventTimestamp());
     }
 
     static SingleOutputStreamOperator<Observation> observations(DataStream<Observation> replay) {
@@ -71,7 +75,7 @@ public final class DailyJob {
 
     static SingleOutputStreamOperator<Observation> closeAssets(DataStream<Observation> replay, int parallelism) {
         return replay.filter(Observation::isAsset).uid("asset-observations-v1").setParallelism(1)
-                .keyBy(Observation::key)
+                .keyBy(Observation::roundKey)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)
                 .reduce(Observation::resolve).name("1d event time").uid("daily-close-v1").setParallelism(parallelism);
@@ -79,8 +83,17 @@ public final class DailyJob {
 
     static SingleOutputStreamOperator<String> features(DataStream<Observation> closed, int parallelism,
                                                        boolean compactDaily) {
-        return closed.keyBy(Observation::key).process(new Rolling(compactDaily))
+        return closed.keyBy(Observation::roundKey).process(new Rolling(compactDaily))
                 .name("20 changes + frozen model").uid("features-v1").setParallelism(parallelism);
+    }
+
+    private static KafkaRecordSerializationSchema<String> outputRecords(String topic) {
+        if (Boolean.parseBoolean(System.getenv("REPLAY_ROUNDS_ENABLED"))) {
+            // Round-shifted timestamps only order Flink windows. Kafka uses publication time.
+            return (value, context, timestamp) -> new ProducerRecord<>(topic, value.getBytes(StandardCharsets.UTF_8));
+        }
+        return KafkaRecordSerializationSchema.builder().setTopic(topic)
+                .setValueSerializationSchema(new SimpleStringSchema()).build();
     }
 
     public static void main(String[] args) throws Exception {
@@ -105,7 +118,7 @@ public final class DailyJob {
                 .uid("market-replay-v1").setParallelism(1));
         var closed = closeAssets(replay, computeParallelism);
         var indicators = replay.filter(Observation::isMarketIndicator).uid("market-indicators-v1").setParallelism(1)
-                .keyBy(Observation::key)
+                .keyBy(Observation::roundKey)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)
                 .reduce(Observation::resolve).name("market indicator 1d").uid("indicator-close-v1").setParallelism(1);
@@ -118,7 +131,7 @@ public final class DailyJob {
         RegimeCep.matches(features.getSideOutput(SIGNALS), rules.horizon())
                 .sinkTo(new ClickHouseSink("cep_match")).name("CEP evidence").uid("write-cep-v1").setParallelism(1);
         closed.union(indicators).filter(MarketGroups::accepts).uid("market-group-input-v1").setParallelism(1)
-                .keyBy(o -> "market-groups")
+                .keyBy(o -> o.replayRound == 0 ? "market-groups" : Long.toString(o.replayRound))
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .process(new MarketGroups()).name("Cross-asset 1d").uid("market-groups-v1").setParallelism(1)
                 .sinkTo(new ClickHouseSink("market_group")).name("DWS groups").uid("write-groups-v1").setParallelism(1);
@@ -127,8 +140,7 @@ public final class DailyJob {
                 .sinkTo(new ClickHouseSink("late")).name("Late event audit").uid("write-late-v1").setParallelism(1);
         var riskSink = KafkaSink.<String>builder().setBootstrapServers(brokers)
                 .setDeliveryGuarantee(DeliveryGuarantee.AT_LEAST_ONCE)
-                .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(RiskFactors.TOPIC)
-                        .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
+                .setRecordSerializer(outputRecords(RiskFactors.TOPIC)).build();
         features.getSideOutput(RISK).sinkTo(riskSink).name("Risk inputs").uid("risk-kafka-v1").setParallelism(1);
         if (Boolean.parseBoolean(System.getenv("REPLAY_LIVE_QUOTES_ENABLED"))) {
             var quotesSink = KafkaSink.<String>builder().setBootstrapServers(brokers)
@@ -136,8 +148,7 @@ public final class DailyJob {
                     .setProperty("acks", "all").setProperty("enable.idempotence", "true")
                     .setProperty("linger.ms", "5").setProperty("batch.size", "131072")
                     .setProperty("compression.type", "lz4")
-                    .setRecordSerializer(KafkaRecordSerializationSchema.builder().setTopic(QUOTES_TOPIC)
-                            .setValueSerializationSchema(new SimpleStringSchema()).build()).build();
+                    .setRecordSerializer(outputRecords(QUOTES_TOPIC)).build();
             features.getSideOutput(QUOTES).sinkTo(quotesSink).name("Workbench quotes")
                     .uid("workbench-quotes-kafka-v1").setParallelism(1).disableChaining();
         }

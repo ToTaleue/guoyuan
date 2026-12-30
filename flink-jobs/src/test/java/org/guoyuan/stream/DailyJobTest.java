@@ -40,6 +40,20 @@ class DailyJobTest {
     }
 
     @Test
+    void resetRoundSeparatesWindowTimeAndStateWithoutChangingBusinessIdentity() throws Exception {
+        var old = Replay.example(0, 0, LocalDate.of(2299, 12, 31));
+        var first = Replay.example(0, 0, LocalDate.of(1900, 1, 1));
+        first.replayRound = 1;
+        assertTrue(first.eventTimestamp() > old.eventTimestamp() + Observation.DAY - 1);
+        assertEquals(old.key(), first.key());
+        assertNotEquals(old.roundKey(), first.roundKey());
+        var row = DailyFeatures.compute(List.of(first));
+        assertEquals("1900-01-01", row.get("trade_date"));
+        assertEquals("warmup", row.get("window_status"));
+        assertEquals(1L, Rolling.quote(row).get("replay_round"));
+    }
+
+    @Test
     void workbenchQuoteKeepsBusinessRevisionAndOnlyNarrowFields() {
         var row = new java.util.HashMap<String, Object>();
         row.put("batch_id", "batch");

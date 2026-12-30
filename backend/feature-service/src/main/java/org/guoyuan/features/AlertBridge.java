@@ -46,7 +46,8 @@ class AlertBridge {
 
     @GetMapping(value="/api/stream/alerts/recent", produces="application/json")
     ResponseEntity<?> recentPublished() {
-        return readAlertService("/alerts/recent", "alert service unavailable");
+        if (updates.roundsEnabled()) updates.monitorRound();
+        return readAlertService("/alerts/recent" + (updates.roundsEnabled() ? "?round=" + updates.round() : ""), "alert service unavailable");
     }
 
     private ResponseEntity<?> readAlertService(String path, String error) {
@@ -103,6 +104,7 @@ class AlertBridge {
                 !key.equals(event.required("event_id").asString()) || !event.path("replay").asBoolean(false)) {
             throw new IllegalArgumentException("Unexpected event");
         }
+        if (updates.roundsEnabled() && !updates.acceptRound(event.path("replay_round").asLong(0))) return;
         if (recent.contains(key)) return;
         updates.alert(payload);
         recent.add(key);

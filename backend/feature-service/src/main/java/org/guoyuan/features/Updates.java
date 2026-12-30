@@ -1,6 +1,12 @@
 package org.guoyuan.features;
 
+import jakarta.annotation.PreDestroy;
 import java.io.IOException;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
@@ -34,6 +40,41 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     private final Set<WebSocketSession> replayListeners = ConcurrentHashMap.newKeySet();
     private final Map<String, Instant> replayExpirations = new ConcurrentHashMap<>();
     private final ObjectMapper json;
+    private final boolean roundsEnabled = Boolean.parseBoolean(System.getenv("GUOYUAN_REPLAY_ROUNDS_ENABLED"));
+    private final HttpClient control = roundsEnabled ? HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500)).build() : null;
+    private volatile long round;
+
+    boolean roundsEnabled() { return roundsEnabled; }
+    long round() { return round; }
+
+    synchronized void advanceRound(long next) {
+        if (next <= round) return;
+        round = next;
+        broadcast(replayListeners, new TextMessage("{\"type\":\"reset\",\"round\":" + next + "}"));
+    }
+
+    synchronized boolean acceptRound(long incoming) {
+        if (incoming < round) return false;
+        advanceRound(incoming);
+        return true;
+    }
+
+    @Scheduled(fixedDelay = 250)
+    void monitorRound() {
+        if (!roundsEnabled) return;
+        try {
+            var request = HttpRequest.newBuilder(URI.create("http://replay:8080/status"))
+                    .timeout(Duration.ofMillis(750)).GET().build();
+            var response = control.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 200) advanceRound(json.readTree(response.body()).required("round").asLong());
+        } catch (Exception ignored) {
+            // Kafka data can advance the same round while the control service is temporarily unavailable.
+        }
+    }
+
+
+    @PreDestroy
+    void closeControl() { if (control != null) control.close(); }
 
     Updates(ObjectMapper json) {
         this.json = json;
@@ -51,7 +92,7 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     }
 
     @Override
-    public void afterConnectionEstablished(WebSocketSession session) throws IOException {
+    public synchronized void afterConnectionEstablished(WebSocketSession session) throws IOException {
         var safe = new ConcurrentWebSocketSessionDecorator(session, 3000, 256 * 1024);
         if (listeners(session) == replayListeners) {
             String header = session.getHandshakeHeaders().getFirst("X-Guoyuan-Session-Expires-At");
@@ -71,7 +112,7 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
             }
         }
         listeners(session).add(safe);
-        safe.sendMessage(new TextMessage("{\"type\":\"ready\"}"));
+        safe.sendMessage(new TextMessage("{\"type\":\"ready\"" + (roundsEnabled ? ",\"round\":" + round : "") + "}"));
     }
 
     @Override
@@ -100,8 +141,13 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
     }
 
     void publishReplay(List<? extends JsonNode> quotes) {
+        publishReplay(quotes, round);
+    }
+
+    synchronized void publishReplay(List<? extends JsonNode> quotes, long snapshotRound) {
+        if (snapshotRound != round) return;
         if (replayListeners.isEmpty()) return;
-        broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"assets\":"
+        broadcast(replayListeners, new TextMessage("{\"type\":\"snapshot\",\"round\":" + snapshotRound + ",\"assets\":"
                 + json.writeValueAsString(quotes) + "}"));
     }
 
@@ -111,16 +157,18 @@ class Updates extends TextWebSocketHandler implements WebSocketConfigurer {
         if (!quote.path("revision").isNull() && !quote.path("revision").isMissingNode()) {
             quote.put("revision", quote.required("revision").asString());
         }
+        if (row.has("replay_round")) quote.set("replay_round", row.get("replay_round"));
         return quote;
     }
 
-    void alert(String payload) {
+    synchronized void alert(String payload) {
         var message = new TextMessage("{\"type\":\"alert.triggered\",\"event\":" + payload + "}");
         broadcast(marketListeners, message);
-        broadcast(replayListeners, message);
+        if (acceptRound(json.readTree(payload).path("replay_round").asLong(0))) broadcast(replayListeners, message);
     }
 
-    void news(String payload) {
+    synchronized void news(String payload) {
+        if (!acceptRound(json.readTree(payload).path("replay_round").asLong(0))) return;
         broadcast(replayListeners, new TextMessage("{\"type\":\"news.received\",\"event\":" + payload + "}"));
     }
 

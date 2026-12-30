@@ -30,6 +30,7 @@ class NewsBridge {
     private final ObjectMapper json;
     private volatile boolean running;
     private Thread reader;
+    private long round;
 
     NewsBridge(Updates updates, ObjectMapper json) {
         this.updates = updates;
@@ -38,7 +39,16 @@ class NewsBridge {
 
     @GetMapping(value="/api/stream/news/recent", produces="application/json")
     synchronized List<JsonNode> recent() {
+        if (updates.roundsEnabled()) updates.monitorRound();
+        alignRound();
         return List.copyOf(recent.reversed().values());
+    }
+
+    private void alignRound() {
+        long current = updates.round();
+        if (round == current) return;
+        recent.clear();
+        round = current;
     }
 
     synchronized boolean remember(String key, String payload) {
@@ -65,6 +75,8 @@ class NewsBridge {
                 if (!value.isString()) throw new IllegalArgumentException("Invalid news " + field);
             }
         }
+        if (updates.roundsEnabled() && !updates.acceptRound(event.path("replay_round").asLong(0))) return false;
+        alignRound();
         if (recent.containsKey(key)) return false;
         recent.put(key, event);
         if (recent.size() > LIMIT) recent.pollFirstEntry();

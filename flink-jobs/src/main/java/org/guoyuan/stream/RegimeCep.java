@@ -16,6 +16,7 @@ final class RegimeCep {
     public static final class Signal {
         public String batch, code, measure, day, eventId, ruleId;
         public boolean valid, shock, transition;
+        public long replayRound;
         public double score;
 
         public Signal() {}
@@ -23,6 +24,7 @@ final class RegimeCep {
         static Signal from(Map<String, Object> row, PatternState.Rules rules) {
             Signal s = new Signal();
             s.batch = (String) row.get("batch_id");
+            s.replayRound = ((Number) row.getOrDefault("replay_round", 0L)).longValue();
             s.code = (String) row.get("wind_code");
             s.measure = (String) row.get("measure");
             s.day = (String) row.get("trade_date");
@@ -37,7 +39,7 @@ final class RegimeCep {
             return s;
         }
 
-        String key() { return batch + "/" + code + "/" + measure; }
+        String key() { return (replayRound == 0 ? "" : replayRound + "/") + batch + "/" + code + "/" + measure; }
     }
 
     // Strict adjacency counts actual observations. A holiday contributes no element, an invalid day breaks the run.
@@ -62,10 +64,12 @@ final class RegimeCep {
         var last = match.get("switch").get(0);
         Observation.require(first.key().equals(last.key()) && first.ruleId.equals(last.ruleId)
                 && first.day.compareTo(last.day) < 0 && last.eventId != null, "Invalid CEP identity");
-        return Observation.JSON.writeValueAsString(Map.of(
+        var row = new java.util.LinkedHashMap<String, Object>(Map.of(
                 "batch_id", last.batch, "wind_code", last.code, "measure", last.measure,
                 "trade_date", last.day, "event_id", last.eventId, "event_rule_id", last.ruleId,
                 "shock_date", first.day, "shock_z", first.score, "gap", 1 + match.getOrDefault("quiet", List.of()).size()));
+        if (last.replayRound != 0) row.put("replay_round", last.replayRound);
+        return Observation.JSON.writeValueAsString(row);
     }
 
     static SingleOutputStreamOperator<String> matches(DataStream<Signal> signals, int horizon) {

@@ -1,8 +1,10 @@
-# Workbench with historical data, content and verified feature results.
+# Workbench with historical data, content, verified features, Nacos discovery, lineage and replay.
 name: guoyuan-integrated
 include:
   - path: [docker-compose.warehouse.yml, deploy/hub/warehouse.yml, deploy/hub/snapshot-warehouse.yml]
   - path: [docker-compose.stream.yml, deploy/hub/stream.yml, deploy/hub/snapshot.yml]
+  - path: deploy/hub/workbench-replay.yml
+    project_directory: .
 
 services:
   verify-workbench:

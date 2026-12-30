@@ -98,6 +98,7 @@ final class ClickHouseSink implements Sink<String> {
             String target = batch == null ? "guoyuan." + table : "guoyuan_data.flink_input_" + table;
             String format = compact
                     ? " (" + (batch == null ? "" : "result_batch_id,") + String.join(",", DailyInsert.COLUMNS)
+                            + (batch == null && Boolean.parseBoolean(System.getenv("REPLAY_ROUNDS_ENABLED")) ? ",replay_round" : "")
                             + ") FORMAT JSONCompactEachRow\n"
                     : " FORMAT JSONEachRow\n";
             prefix = ("INSERT INTO " + target + format).getBytes(StandardCharsets.UTF_8);

@@ -54,10 +54,11 @@ class Projection {
     JsonNode replayLatest() {
         if (replay.enabled()) {
             var rows = replay.snapshot();
-            if (!rows.isEmpty()) return json.valueToTree(rows);
+            if (updates.roundsEnabled() || !rows.isEmpty()) return json.valueToTree(rows);
         }
         var quotes = json.createArrayNode();
-        for (var row : latest().assets()) quotes.add(updates.quote(row));
+        Iterable<JsonNode> assets = updates.roundsEnabled() ? db.latest(updates.round()) : latest().assets();
+        for (var row : assets) quotes.add(updates.quote(row));
         return quotes;
     }
 
@@ -73,7 +74,7 @@ class Projection {
 
     // Do not let a slow cache-miss read overwrite a more recent scheduled snapshot.
     synchronized String refresh() {
-        List<JsonNode> rows = db.latest();
+        List<JsonNode> rows = updates.roundsEnabled() ? db.latest(updates.round()) : db.latest();
         var payload = json.writeValueAsString(rows);
         warehouseUp = true;
         lastFullRefresh = lastRefresh = Instant.now();
@@ -86,7 +87,7 @@ class Projection {
         }
         if (!payload.equals(published)) {
             if (replay.enabled()) {
-                replay.hydrate(rows);
+                if (!updates.roundsEnabled()) replay.hydrate(rows);
                 updates.publishMarket(payload);
             } else {
                 updates.publish(payload, rows);

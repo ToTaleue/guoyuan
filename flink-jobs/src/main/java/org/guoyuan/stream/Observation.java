@@ -11,6 +11,8 @@ import java.util.Objects;
 public class Observation {
     static final ObjectMapper JSON = new ObjectMapper();
     static final long DAY = 86_400_000L;
+    // Separate the full supported 1900–2299 business-date range in event time, preserving trade_date.
+    private static final long ROUND_SPAN = 146400L * DAY;
 
     public String kind, wind_code, display_name, measure, unit, trade_date, value, available_at;
     public String indicator_code, observation_date;
@@ -25,6 +27,7 @@ public class Observation {
         public long source_row;
     }
     @JsonIgnore public long offset;
+    @JsonIgnore public long replayRound;
     @JsonIgnore public long producerMillis;
     @JsonIgnore public int partition;
 
@@ -139,6 +142,12 @@ public class Observation {
         require(day.getYear() >= 1900 && day.getYear() <= 2299, "Outside Date32 range");
         return day.toEpochDay() * DAY;
     }
+
+    long eventTimestamp() {
+        return Math.addExact(timestamp(), Math.multiplyExact(replayRound, ROUND_SPAN));
+    }
+
+    String roundKey() { return replayRound == 0 ? key() : replayRound + "/" + key(); }
 
     String key() {
         if ("market_indicator".equals(kind)) return batch_id + "/indicator/" + indicator_code;

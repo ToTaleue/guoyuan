@@ -16,6 +16,7 @@ final class DailyFeatures {
     static Map<String, Object> identity(Observation o) {
         Map<String, Object> row = new LinkedHashMap<>();
         row.put("batch_id", o.batch_id);
+        if (o.replayRound != 0) row.put("replay_round", o.replayRound);
         row.put("wind_code", o.wind_code);
         row.put("display_name", o.display_name);
         row.put("trade_date", o.trade_date);

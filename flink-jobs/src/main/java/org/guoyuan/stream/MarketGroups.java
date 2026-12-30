@@ -1,7 +1,6 @@
 package org.guoyuan.stream;
 
 import java.math.BigDecimal;
-import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,9 +35,11 @@ public final class MarketGroups extends ProcessWindowFunction<Observation, Strin
         var stored = ctx.globalState().getState(new ValueStateDescriptor<>("aligned-days-v1", History.class));
         History h = stored.value();
         if (h == null) h = new History();
-        String day = LocalDate.ofEpochDay(ctx.window().getStart() / Observation.DAY).toString();
+        var first = observations.iterator().next();
+        String day = first.day();
         if (h.lastDay != null && h.lastDay.compareTo(day) >= 0) return;
         var row = reduce(batch, day, observations, h);
+        if (first.replayRound != 0) row.put("replay_round", first.replayRound);
         stored.update(h);
         out.collect(Observation.JSON.writeValueAsString(row));
     }

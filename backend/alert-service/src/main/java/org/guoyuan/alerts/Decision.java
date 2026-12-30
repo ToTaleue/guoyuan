@@ -8,7 +8,7 @@ import static org.guoyuan.alerts.Policy.*;
 
 /** Pure rule evaluation. Identical features, version and profile always yield the same event ID. */
 record Decision(String batch, String code, String measure, LocalDate day, String model, String inputHash,
-                double volatility95, String trainEnd, String eventId, String payload) {
+                double volatility95, String trainEnd, String eventId, String payload, long replayRound) {
     private static final Set<String> MEASURES = Set.of("close", "yield");
     private static final String SHA = "[a-f0-9]{64}";
 
@@ -38,7 +38,11 @@ record Decision(String batch, String code, String measure, LocalDate day, String
         boolean surge = prior != null && !rule.shock(prior) && rule.shock(x);
         String event = base || surge ? id(batch, code, measure, day.toString(), "high_volatility",
                 feature, model, rule.version()) : null;
+        long round = input.path("replay_round").asLong(0);
+        require(round >= 0, "Invalid replay round");
+        if (event != null && round != 0) event = id(event, Long.toString(round));
         var row = json.createObjectNode();
+        if (round != 0) row.put("replay_round", round);
         for (String field : new String[]{"batch_id","wind_code","display_name","trade_date","measure","unit",
                 "feature_version","model_version","source_file_id","source_line","available_at","simulated",
                 "volatility_20","volatility_95","change_unit","state","state_name","kafka_partition",
@@ -54,6 +58,6 @@ record Decision(String batch, String code, String measure, LocalDate day, String
                     .put("previous_volatility_20", prior[0] * high);
         }
         return new Decision(batch, code, measure, day, model, id(line), high, trainEnd, event,
-                json.writeValueAsString(row));
+                json.writeValueAsString(row), round);
     }
 }

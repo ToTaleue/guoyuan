@@ -2,6 +2,11 @@ package org.guoyuan.alerts;
 
 import jakarta.annotation.PreDestroy;
 import java.time.Duration;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import org.springframework.scheduling.annotation.Scheduled;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -31,15 +36,18 @@ class StreamWorker {
     private final Ledger ledger;
     private final Policy rule;
     private final ObjectMapper json;
+    private final HttpClient control;
 
     StreamWorker(Ledger ledger, Policy rule, ObjectMapper json) {
         this.ledger = ledger;
         this.rule = rule;
         this.json = json;
+        this.control = ledger.roundsEnabled() ? HttpClient.newBuilder().connectTimeout(Duration.ofMillis(500)).build() : null;
     }
 
     @EventListener(ApplicationReadyEvent.class)
     void start() {
+        ledger.initializeRounds();
         if (rule.disabled() != null) {
             log.info("Volatility alerts paused: {}", rule.disabled());
             return;
@@ -49,6 +57,19 @@ class StreamWorker {
         running = true;
         input = Thread.ofPlatform().name("risk-features").start(this::consume);
         if (publish) output = Thread.ofPlatform().name("alert-outbox").start(this::dispatch);
+    }
+
+    @Scheduled(fixedDelay = 500)
+    void monitorRound() {
+        if (control == null) return;
+        try {
+            var request = HttpRequest.newBuilder(URI.create("http://replay:8080/status"))
+                    .timeout(Duration.ofMillis(750)).GET().build();
+            var response = control.send(request, HttpResponse.BodyHandlers.ofString());
+            if (response.statusCode() == 200) ledger.advanceRound(json.readTree(response.body()).required("round").asLong());
+        } catch (Exception ignored) {
+            // The input records also carry their replay round.
+        }
     }
 
     private void consume() {
@@ -112,6 +133,7 @@ class StreamWorker {
     @PreDestroy
     void stop() throws InterruptedException {
         running = false;
+        if (control != null) control.close();
         for (Thread t : new Thread[]{input, output}) {
             if (t != null) {
                 t.join(2000);
