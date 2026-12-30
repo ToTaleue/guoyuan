@@ -34,32 +34,44 @@ final class DailyFeatures {
     }
 
     static Map<String, Object> compute(List<Observation> window) {
-        return compute(window, new ArrayList<>(20));
+        return compute(window, new ArrayList<>(20), new double[window.size()]);
     }
 
-    static Map<String, Object> compute(List<Observation> window, List<Double> changes) {
+    static Map<String, Object> compute(List<Observation> window, List<Double> changes, double[] x) {
         Observation.require(changes.isEmpty(), "Expected an empty change buffer");
         int n = window.size();
         Observation.require(n > 0 && n <= 21, "Expected 1 to 21 observations");
         Observation current = window.get(n - 1);
         boolean bond = current.measure.equals("yield");
         var row = identity(current);
-        double[] x = new double[n];
+        BigDecimal previousYield = null, currentYield = null, firstYield = null, peak = null;
         Double last = null;
         boolean known = true, positive = true;
         Instant latest = Instant.MIN;
         for (int i = 0; i < n; i++) {
             Observation o = window.get(i);
-            x[i] = Double.parseDouble(o.value);
-            positive &= x[i] > 0;
+            if (bond) {
+                currentYield = new BigDecimal(o.value);
+                if (i == 0) firstYield = currentYield;
+                if (i >= n - 20) peak = peak == null ? currentYield : peak.max(currentYield);
+            } else {
+                x[i] = Double.parseDouble(o.value);
+                positive &= x[i] > 0;
+            }
             if (o.available_at == null) known = false;
-            else {
+            else if (known) {
                 Instant t = Instant.parse(o.available_at);
                 if (t.isAfter(latest)) latest = t;
             }
-            if (i == 0) continue;
+            if (i == 0) {
+                previousYield = currentYield;
+                continue;
+            }
             last = null;
-            if (bond) last = bp(o.value, window.get(i - 1).value);
+            if (bond) {
+                last = bp(currentYield, previousYield);
+                previousYield = currentYield;
+            }
             else if (x[i] > 0 && x[i - 1] > 0) last = x[i] / x[i - 1] - 1;
             if (last != null) changes.add(last);
         }
@@ -72,7 +84,7 @@ final class DailyFeatures {
         row.put("volatility_20", changes.size() == 20 ? std(changes) : null);
         double now = x[n - 1];
         if (n == 21) {
-            if (bond) row.put("momentum_20", bp(current.value, window.get(0).value));
+            if (bond) row.put("momentum_20", bp(currentYield, firstYield));
             else {
                 double high = max(x, 0, 20), low = min(x, 0, 20);
                 row.put("upper_20", high);
@@ -83,9 +95,7 @@ final class DailyFeatures {
         }
         if (n >= 20) {
             if (bond) {
-                BigDecimal peak = new BigDecimal(current.value);
-                for (int i = n - 20; i < n; i++) peak = peak.max(new BigDecimal(window.get(i).value));
-                row.put("drawdown_20", bp(current.value, peak.toPlainString()));
+                row.put("drawdown_20", bp(currentYield, peak));
             } else {
                 double mean = java.util.Arrays.stream(x, n - 20, n).sum() / 20;
                 row.put("ma_20", mean);
@@ -99,8 +109,8 @@ final class DailyFeatures {
         return row;
     }
 
-    private static double bp(String a, String b) {
-        return new BigDecimal(a).subtract(new BigDecimal(b)).movePointRight(2).doubleValue();
+    private static double bp(BigDecimal a, BigDecimal b) {
+        return a.subtract(b).movePointRight(2).doubleValue();
     }
 
     private static double min(double[] x, int start, int end) {

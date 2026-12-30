@@ -6,18 +6,11 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
-import java.util.regex.Pattern;
 
 /** The source business day is not a publication timestamp. A seal closes all dates up to it. */
 public class Observation {
     static final ObjectMapper JSON = new ObjectMapper();
     static final long DAY = 86_400_000L;
-    private static final Pattern CODE = Pattern.compile("[A-Za-z0-9._-]{1,48}");
-    private static final Pattern SHA = Pattern.compile("[0-9a-f]{64}");
-
-    private static final Pattern UNIT = Pattern.compile("[a-z][a-z0-9_]{0,47}");
-    private static final Pattern DECIMAL = Pattern.compile("-?[0-9]{1,12}(\\.[0-9]{1,12})?");
-    private static final Pattern TURNOVER = Pattern.compile("[0-9]{1,18}(\\.[0-9]{1,20})?");
 
     public String kind, wind_code, display_name, measure, unit, trade_date, value, available_at;
     public String indicator_code, observation_date;
@@ -55,35 +48,79 @@ public class Observation {
         if ("market_indicator".equals(o.kind)) {
             require("commodity_futures_turnover".equals(o.indicator_code), "Unknown market indicator");
             require(o.observation_date != null && "万亿元".equals(o.unit), "Invalid market indicator");
-            require(SHA.matcher(o.batch_id).matches() && SHA.matcher(o.source_file_id).matches()
+            require(isHash(o.batch_id) && isHash(o.source_file_id)
                     && o.source_row >= 2 && o.source_row < 1L << 32, "Bad indicator lineage");
-            require(TURNOVER.matcher(o.value).matches(), "Invalid market indicator value");
+            require(isDecimal(o.value, false, 18, 20), "Invalid market indicator value");
             o.timestamp();
             if (o.available_at != null) Instant.parse(o.available_at);
             return o;
         }
         require("asset".equals(o.kind) || o.kind == null, "Unknown replay record kind");
-        require(CODE.matcher(o.wind_code).matches() && !o.display_name.isBlank()
+        require(isCode(o.wind_code) && !o.display_name.isBlank()
                 && o.display_name.length() <= 96, "Bad asset");
         require(("yield".equals(o.measure) && "percent".equals(o.unit)) ||
-                ("close".equals(o.measure) && UNIT.matcher(o.unit).matches()
+                ("close".equals(o.measure) && isUnit(o.unit)
                         && !"percent".equals(o.unit)), "Bad measure or unit");
-        require(SHA.matcher(o.source_file_id).matches() && SHA.matcher(o.batch_id).matches()
+        require(isHash(o.source_file_id) && isHash(o.batch_id)
                 && o.source_line >= 2 && o.source_line < 1L << 32 && o.revision >= 0, "Bad lineage");
-        require(o.model_version == null || (!o.simulated && SHA.matcher(o.model_version).matches()),
+        require(o.model_version == null || (!o.simulated && isHash(o.model_version)),
                 "Bad model version");
-        require(DECIMAL.matcher(o.value).matches(), "Not Decimal(24,12)");
+        require(isDecimal(o.value, true, 12, 12), "Not Decimal(24,12)");
         o.timestamp();
         if (o.turnover != null) {
             Turnover t = o.turnover;
-            require(!o.simulated && SHA.matcher(t.batch_id).matches() && SHA.matcher(t.source_file_id).matches()
-                    && TURNOVER.matcher(t.trillion).matches() && t.source_row > 0
+            require(!o.simulated && isHash(t.batch_id) && isHash(t.source_file_id)
+                    && isDecimal(t.trillion, false, 18, 20) && t.source_row > 0
                     && t.source_row < 1L << 32 && !t.source_column.isBlank() && !t.source_sheet.isBlank(),
                     "Invalid market turnover");
         }
         if (o.available_at != null) Instant.parse(o.available_at);
         return o;
     }
+
+    private static boolean isCode(String value) {
+        if (value.isEmpty() || value.length() > 48) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (!lower(c) && !(c >= 'A' && c <= 'Z') && !digit(c) && c != '.' && c != '_' && c != '-') return false;
+        }
+        return true;
+    }
+
+    private static boolean isUnit(String value) {
+        if (value.isEmpty() || value.length() > 48 || !lower(value.charAt(0))) return false;
+        for (int i = 1; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (!lower(c) && !digit(c) && c != '_') return false;
+        }
+        return true;
+    }
+
+    private static boolean isHash(String value) {
+        if (value.length() != 64) return false;
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (!digit(c) && !(c >= 'a' && c <= 'f')) return false;
+        }
+        return true;
+    }
+
+    private static boolean isDecimal(String value, boolean signed, int maxWhole, int maxFraction) {
+        if (value.isEmpty()) return false;
+        int start = signed && value.charAt(0) == '-' ? 1 : 0;
+        int i = start;
+        while (i < value.length() && digit(value.charAt(i))) i++;
+        if (i == start || i - start > maxWhole) return false;
+        if (i == value.length()) return true;
+        int fraction = value.length() - i - 1;
+        if (value.charAt(i++) != '.' || fraction < 1 || fraction > maxFraction) return false;
+        while (i < value.length() && digit(value.charAt(i))) i++;
+        return i == value.length();
+    }
+
+    private static boolean digit(char c) { return c >= '0' && c <= '9'; }
+
+    private static boolean lower(char c) { return c >= 'a' && c <= 'z'; }
 
     boolean isMarketIndicator() {
         return seal == null && "market_indicator".equals(kind);

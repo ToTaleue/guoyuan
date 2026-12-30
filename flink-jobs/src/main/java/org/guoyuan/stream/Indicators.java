@@ -14,15 +14,14 @@ public final class Indicators {
     public double[] volatilities = new double[252];
     public int validVolatilityCount;
 
-    void update(List<Observation> window, List<Double> changes, Map<String, Object> row) {
-        var observation = window.get(window.size() - 1);
+    void update(boolean bond, int size, double[] prices, List<Double> changes, Map<String, Object> row) {
         row.put("indicator_version", VERSION);
-        if ("close".equals(observation.measure)) {
-            price(Double.parseDouble(observation.value), row);
-            if (window.size() >= 20) {
+        if (!bond) {
+            price(prices[size - 1], row);
+            if (size >= 20) {
                 double mid = (double) row.get("ma_20"), sum = 0;
-                for (int i = window.size() - 20; i < window.size(); i++) {
-                    double deviation = Double.parseDouble(window.get(i).value) - mid;
+                for (int i = size - 20; i < size; i++) {
+                    double deviation = prices[i] - mid;
                     sum += deviation * deviation;
                 }
                 double width = 2 * Math.sqrt(sum / 20);

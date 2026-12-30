@@ -56,8 +56,9 @@ class IndicatorsTest {
             rows.add(o);
             if (rows.size() > 21) rows.remove(0);
             var changes = new ArrayList<Double>();
-            var result = DailyFeatures.compute(rows, changes);
-            state.update(rows, changes, result);
+            double[] prices = new double[rows.size()];
+            var result = DailyFeatures.compute(rows, changes, prices);
+            state.update(false, rows.size(), prices, changes, result);
             if (i == 15) assertEquals(50.0, result.get("rsi_14"));
             if (i >= 20) {
                 assertEquals(10.5, result.get("bollinger_mid_20"));
