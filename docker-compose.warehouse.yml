@@ -196,6 +196,7 @@ services:
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
       GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
       GUOYUAN_SECURE_COOKIE: ${GUOYUAN_SECURE_COOKIE:-true}
+      GUOYUAN_DEMO_LOGIN_ENABLED: ${GUOYUAN_DEMO_LOGIN_ENABLED:-true}
     healthcheck: *backend-healthcheck
 
   data-service:

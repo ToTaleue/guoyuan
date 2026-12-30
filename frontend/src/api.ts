@@ -17,11 +17,32 @@ export async function request<T>(path: string, options: RequestInit = {}, token?
 
 export type Session = { accessToken: string; expiresAt: number; username: string; roles?: string[] }
 
+type LoginResponse = { accessToken: string; expiresIn: number; roles: string[] }
+type LoginOptions = { demoLoginEnabled: boolean }
+
+function createSession(result: LoginResponse, username: string): Session {
+  return { accessToken: result.accessToken, expiresAt: Date.now() + result.expiresIn * 1000, username, roles: result.roles }
+}
+
 export async function login(username: string, password: string): Promise<Session> {
-  const result = await request<{ accessToken: string; expiresIn: number; roles: string[] }>('/api/auth/login', {
+  const result = await request<LoginResponse>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ username, password }),
   })
-  return { accessToken: result.accessToken, expiresAt: Date.now() + result.expiresIn * 1000, username, roles: result.roles }
+  return createSession(result, username)
+}
+
+export async function fetchLoginOptions(signal?: AbortSignal): Promise<LoginOptions> {
+  try {
+    const options = await request<LoginOptions | null>('/api/auth/login-options', { signal, cache: 'no-store' })
+    return { demoLoginEnabled: options?.demoLoginEnabled === true }
+  } catch {
+    return { demoLoginEnabled: false }
+  }
+}
+
+export async function loginDemo(): Promise<Session> {
+  const result = await request<LoginResponse>('/api/auth/demo', { method: 'POST' })
+  return createSession(result, '只读体验')
 }

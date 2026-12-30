@@ -48,8 +48,8 @@ class GatewaySecurity {
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(auth -> auth
-                        .pathMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .pathMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health", "/actuator/prometheus").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/demo").permitAll()
+                        .pathMatchers(HttpMethod.GET, "/api/auth/login-options", "/api/auth/jwks", "/actuator/health", "/actuator/prometheus").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/data/graphiql").permitAll()
                         .pathMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
                                 "/v3/api-docs/swagger-config", "/v3/api-docs/auth", "/v3/api-docs/data").permitAll()

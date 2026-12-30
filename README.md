@@ -22,6 +22,8 @@ docker compose up --build -d --wait --wait-timeout 1800
 
 打开 [市场状态监控平台](http://127.0.0.1/)（默认通过统一 80 端口反代前端、`/api`、`/ws`、`/swagger-ui.html` 与 `/grafana/`；如需改用其他宿主机端口，可在 `.env` 设置 `GUOYUAN_FRONTEND_PORT`），登录后可在同一个工作台查看清洗后的行情、指标和日历，查询历史特征、状态与事件，浏览数据血缘并搜索资讯。首次启动会导入三个交付包，检查完成后再启动前端。可用 `docker compose logs import-history import-content publish-features` 查看导入进度。
 
+登录页提供免密的「只读体验登录」（`USER` 角色），可在 `.env` 设置 `GUOYUAN_DEMO_LOGIN_ENABLED=false` 关闭，启动回放和创建账号仍需以管理员身份登录。
+
 网关 API 文档入口为 [Swagger UI](http://127.0.0.1/swagger-ui.html)（本机直连端口 `http://127.0.0.1:18080/swagger-ui.html` 仍保留），特征查询契约见 [OpenAPI](docs/13-任务二特征查询接口.yaml)。
 
 Prometheus 和 Grafana 随工作台启动。登录后从「运行监控」查看请求量、延迟、错误率和 JVM 指标。
