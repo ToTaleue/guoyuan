@@ -11,7 +11,7 @@ const legend = [
   { name: '利率上行', color: '#aa71bf' }, { name: '区间震荡', color: '#7c86a1' }, { name: '利率下行', color: '#4e8ac5' },
   { name: '未推断', color: '#aeb9c1' }, { name: '无观测', color: 'transparent' },
 ]
-const colors = new Map(legend.map(({ name, color }) => [name, color]))
+export const marketStateColors = new Map(legend.map(({ name, color }) => [name, color]))
 const firstDate = '1900-01-01'
 
 function shiftDate(day: string, days: number) {
@@ -94,7 +94,7 @@ export function StateHeatmap({ assets, batchId, read }: { assets: Asset[]; batch
               const point = points.get(key)
               const state = point ? (point.stateName ?? '未推断') : '无观测'
               const label = `${asset.displayName} · ${day} · ${state}`
-              const style = { '--state-color': colors.get(state) ?? colors.get('未推断') } as CSSProperties
+              const style = { '--state-color': marketStateColors.get(state) ?? marketStateColors.get('未推断') } as CSSProperties
               return <td key={day}>{point
                 ? <button className="fh-heatmap-cell" style={style} title={label} aria-label={label}
                   aria-pressed={selected === key} onClick={() => setSelected(selected === key ? '' : key)}/>

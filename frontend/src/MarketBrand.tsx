@@ -1,28 +1,29 @@
 import { memo } from 'react'
 
 export const MarketBackdrop = memo(function MarketBackdrop() {
-  return <div className="market-backdrop" aria-hidden="true">
-    <svg viewBox="0 0 1440 180" preserveAspectRatio="none">
-      <defs>
-        <linearGradient id="silk">
-          <stop stopColor="var(--accent)" stopOpacity="0"/>
-          <stop offset=".43" stopColor="var(--accent)" stopOpacity=".34"/>
-          <stop offset="1" stopColor="var(--brand)" stopOpacity=".08"/>
-        </linearGradient>
-        <linearGradient id="gold">
-          <stop stopColor="var(--market-gold)" stopOpacity="0"/>
-          <stop offset=".49" stopColor="var(--market-gold)" stopOpacity=".65"/>
-          <stop offset="1" stopColor="var(--market-gold)" stopOpacity=".13"/>
-        </linearGradient>
-      </defs>
-      <g fill="none" strokeWidth=".7">
-        {Array.from({ length: 27 }, (_, i) => <path key={i} stroke="url(#silk)" d={
-          `M180 ${99+i*3} C475 ${207-i*4} 660 ${-80+i*5} 898 ${65+i*2} S1220 ${110-i*5} 1510 ${-22+i*3}`
-        }/>)}
-        {Array.from({ length: 12 }, (_, i) => <path key={i} stroke="url(#gold)" d={
-          `M390 ${119+i*3} C620 ${150-i*5} 728 ${12+i*2} 928 ${60+i*4} S1240 ${155-i*4} 1510 ${-26+i*3}`
-        }/>)}
-      </g>
-    </svg>
-  </div>
+  return <svg className="market-backdrop" aria-hidden="true" viewBox="0 0 800 450" preserveAspectRatio="none">
+    <defs>
+      <linearGradient id="ribbon" x2="1" y2="0.45">
+        <stop stopColor="#b1ecff" stopOpacity=".16"/>
+        <stop offset=".45" stopColor="#40b4ff" stopOpacity=".65"/>
+        <stop offset="1" stopColor="#d2f3ff" stopOpacity=".9"/>
+      </linearGradient>
+      <linearGradient id="thread">
+        <stop stopColor="#ffc44f" stopOpacity=".15"/>
+        <stop offset=".42" stopColor="#ffc44f"/>
+        <stop offset="1" stopColor="#fff2bd"/>
+      </linearGradient>
+    </defs>
+    <g fill="none">
+      {Array.from({ length: 54 }, (_, i) => <path key={i} stroke="url(#ribbon)" strokeWidth=".8"
+        d={`M-10 ${115 + i * 4.1} C155 ${40 + i * 8} 300 ${411 - i * 3.3} 468 ${237 - i * 1.4} S690 ${270 + 3.5 * i} 820 ${15 + i * 5}`}/>)}
+      {Array.from({ length: 34 }, (_, i) => <path key={i} stroke="#72c7ff" opacity=".31" strokeWidth=".8"
+        d={`M-10 ${350 - i * 3.9} C151 ${347 - i * 5} 163 ${190 - i * 5.8} 415 ${251 + i * 2} S700 ${115 + i * 8} 820 ${89 - i * 2}`}/>)}
+      <path d="M-5 313 Q116 313 238 199 T483 198 T805 45" stroke="url(#thread)" strokeWidth="2.2"/>
+    </g>
+    {[[238,199], [483,198]].map(([x, y]) => <g key={x}>
+      <circle cx={x} cy={y} r="14" fill="#ffca54" opacity=".16"/>
+      <circle cx={x} cy={y} r="5" fill="#ffca54" stroke="#fff8e1" strokeWidth="2"/>
+    </g>)}
+  </svg>
 })
