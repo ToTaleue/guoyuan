@@ -1,3 +1,6 @@
+-- Replay history and late observations are retained until the entire replay project is retired.
+-- Preserve the source package, model, rule and verified archive before manually reclaiming volumes.
+-- No date-based deletion TTL: recovery verifies whole-batch rows and late counts.
 CREATE DATABASE IF NOT EXISTS guoyuan;
 
 CREATE TABLE IF NOT EXISTS guoyuan.daily

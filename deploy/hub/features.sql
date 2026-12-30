@@ -1,3 +1,6 @@
+-- Published result batches, evidence and late observations are retained together.
+-- Archive via feature_package.py with row counts and checksums before retiring an inactive batch.
+-- No delete TTL: the late audit participates in package verification and feature_latest counts.
 -- The Flink inputs are transient. Materialized views route each acknowledged block
 -- to warehouse tables with the same stable asset IDs as the historical facts.
 CREATE TABLE IF NOT EXISTS feature_asset_lookup (

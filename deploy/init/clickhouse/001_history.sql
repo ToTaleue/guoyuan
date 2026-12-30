@@ -1,3 +1,6 @@
+-- Retain all historical facts for reproducible backtests and source reconciliation.
+-- Archive raw files, facts and batch manifests in guoyuan-ods before any manual retirement.
+-- No date-based deletion TTL: the historical package includes decades of observations.
 CREATE TABLE IF NOT EXISTS dwd_asset_daily (
     asset_id UInt64,
     trade_date Date32,

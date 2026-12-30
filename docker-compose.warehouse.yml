@@ -8,7 +8,7 @@ x-openmetadata-environment: &openmetadata-environment
   DB_PORT: 3306
   OM_DATABASE: openmetadata_db
   DB_USER: openmetadata_user
-  DB_USER_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:-guoyuan-metadata-local}
+  DB_USER_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:?Set GUOYUAN_OPENMETADATA_DB_PASSWORD in .env}
   ELASTICSEARCH_HOST: openmetadata-search
   ELASTICSEARCH_PORT: 9200
   SEARCH_TYPE: elasticsearch
@@ -36,8 +36,8 @@ services:
     environment:
       MYSQL_DATABASE: guoyuan_data
       MYSQL_USER: guoyuan
-      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
-      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD in .env}
     ports:
       - "127.0.0.1:${GUOYUAN_MYSQL_PORT:-13306}:3306"
     volumes:
@@ -53,7 +53,7 @@ services:
     environment:
       CLICKHOUSE_DB: guoyuan_data
       CLICKHOUSE_USER: guoyuan
-      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD in .env}
       CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
     ports:
       - "127.0.0.1:${GUOYUAN_CLICKHOUSE_HTTP_PORT:-18123}:8123"
@@ -72,7 +72,7 @@ services:
     command: ["mini", "-dir=/data", "-ip=seaweedfs", "-ip.bind=0.0.0.0", "-master.telemetry=false"]
     environment:
       AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
-      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:?Set GUOYUAN_S3_SECRET_KEY in .env}
     ports:
       - "127.0.0.1:${GUOYUAN_S3_PORT:-18333}:8333"
       - "127.0.0.1:${GUOYUAN_FILER_PORT:-18888}:8888"
@@ -96,10 +96,10 @@ services:
       seaweedfs:
         condition: service_healthy
     environment:
-      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
-      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD in .env}
       AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
-      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:?Set GUOYUAN_S3_SECRET_KEY in .env}
       AWS_DEFAULT_REGION: us-east-1
       AWS_RESPONSE_CHECKSUM_VALIDATION: when_required
       AWS_REQUEST_CHECKSUM_CALCULATION: when_required
@@ -122,9 +122,9 @@ services:
       openmetadata-search:
         condition: service_healthy
     environment:
-      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
       AWS_ACCESS_KEY_ID: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
-      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+      AWS_SECRET_ACCESS_KEY: ${GUOYUAN_S3_SECRET_KEY:?Set GUOYUAN_S3_SECRET_KEY in .env}
       CONTENT_PACKAGE_NAME: ${GUOYUAN_CONTENT_PACKAGE_NAME:-release}
     volumes:
       - type: bind
@@ -180,8 +180,8 @@ services:
     build: *history-build
     entrypoint: ["python", "-u", "/app/init_auth_database.py"]
     environment:
-      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
-      AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD in .env}
+      AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:?Set GUOYUAN_AUTH_MYSQL_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -207,7 +207,7 @@ services:
       GUOYUAN_AUTH_ADMIN_USERNAME: ${GUOYUAN_AUTH_ADMIN_USERNAME:-}
       GUOYUAN_AUTH_ADMIN_PASSWORD: ${GUOYUAN_AUTH_ADMIN_PASSWORD:-}
       GUOYUAN_AUTH_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_auth?connectTimeout=3000&socketTimeout=5000
-      GUOYUAN_AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:-guoyuan-auth-local}
+      GUOYUAN_AUTH_MYSQL_PASSWORD: ${GUOYUAN_AUTH_MYSQL_PASSWORD:?Set GUOYUAN_AUTH_MYSQL_PASSWORD in .env}
       GUOYUAN_JWT_TTL: ${GUOYUAN_JWT_TTL:-15m}
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
       GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
@@ -236,14 +236,14 @@ services:
       MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: ${GUOYUAN_LOAD_HISTOGRAMS:-false}
       SERVER_PORT: 18081
       GUOYUAN_MYSQL_URL: jdbc:mysql://mysql:3306/guoyuan_data?connectTimeout=3000&socketTimeout=5000
-      GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
+      GUOYUAN_MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
       GUOYUAN_CONTENT_SEARCH_URL: ${GUOYUAN_CONTENT_SEARCH_URL:-http://openmetadata-search:9200}
       GUOYUAN_CLICKHOUSE_URL: http://clickhouse:8123
-      GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      GUOYUAN_CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD in .env}
       GUOYUAN_OPENMETADATA_URL: ${GUOYUAN_OPENMETADATA_URL:-http://127.0.0.1:${GUOYUAN_OPENMETADATA_PORT:-8585}}
       GUOYUAN_S3_ENDPOINT: http://seaweedfs:8333
       GUOYUAN_S3_ACCESS_KEY: ${GUOYUAN_S3_ACCESS_KEY:-guoyuan}
-      GUOYUAN_S3_SECRET_KEY: ${GUOYUAN_S3_SECRET_KEY:-guoyuan-local-secret}
+      GUOYUAN_S3_SECRET_KEY: ${GUOYUAN_S3_SECRET_KEY:?Set GUOYUAN_S3_SECRET_KEY in .env}
     healthcheck: *backend-healthcheck
 
   push-service:
@@ -274,6 +274,9 @@ services:
   sentinel-dashboard:
     build:
       context: ./deploy/sentinel
+    environment:
+      AUTH_USERNAME: ${GUOYUAN_SENTINEL_USERNAME:-sentinel}
+      AUTH_PASSWORD: ${GUOYUAN_SENTINEL_PASSWORD:?Set GUOYUAN_SENTINEL_PASSWORD in .env}
     ports:
       - "127.0.0.1:${GUOYUAN_SENTINEL_PORT:-18885}:8080"
 
@@ -379,8 +382,8 @@ services:
     build: *history-build
     entrypoint: ["python", "-u", "/app/openmetadata/init_database.py"]
     environment:
-      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
-      OPENMETADATA_DB_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:-guoyuan-metadata-local}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD in .env}
+      OPENMETADATA_DB_PASSWORD: ${GUOYUAN_OPENMETADATA_DB_PASSWORD:?Set GUOYUAN_OPENMETADATA_DB_PASSWORD in .env}
     depends_on:
       mysql:
         condition: service_healthy
@@ -418,10 +421,10 @@ services:
     build: *history-build
     entrypoint: ["python", "-u", "/app/openmetadata/register_lineage.py"]
     environment:
-      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:-guoyuan-local}
-      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:-guoyuan-local}
+      MYSQL_PASSWORD: ${GUOYUAN_MYSQL_PASSWORD:?Set GUOYUAN_MYSQL_PASSWORD in .env}
+      CLICKHOUSE_PASSWORD: ${GUOYUAN_CLICKHOUSE_PASSWORD:?Set GUOYUAN_CLICKHOUSE_PASSWORD in .env}
       OPENMETADATA_ADMIN_EMAIL: ${GUOYUAN_OPENMETADATA_ADMIN_EMAIL:-admin@open-metadata.org}
-      OPENMETADATA_ADMIN_PASSWORD: ${GUOYUAN_OPENMETADATA_ADMIN_PASSWORD:-admin}
+      OPENMETADATA_ADMIN_PASSWORD: ${GUOYUAN_OPENMETADATA_ADMIN_PASSWORD:-}
       OPENMETADATA_TOKEN: ${GUOYUAN_OPENMETADATA_TOKEN:-}
     volumes: *history-package
     depends_on:

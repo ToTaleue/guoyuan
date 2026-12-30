@@ -8,7 +8,7 @@ spring:
   datasource:
     url: ${GUOYUAN_AUTH_MYSQL_URL:jdbc:mysql://127.0.0.1:${GUOYUAN_MYSQL_PORT:13306}/guoyuan_auth?connectTimeout=3000&socketTimeout=5000}
     username: guoyuan_auth
-    password: ${GUOYUAN_AUTH_MYSQL_PASSWORD:guoyuan-auth-local}
+    password: ${GUOYUAN_AUTH_MYSQL_PASSWORD}
   cloud:
     nacos:
       discovery:

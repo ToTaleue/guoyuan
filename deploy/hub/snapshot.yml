@@ -20,7 +20,7 @@ services:
       import-history: {condition: service_completed_successfully}
       keys: {condition: service_completed_successfully}
     environment:
-      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:-guoyuan-root-local}
+      MYSQL_ROOT_PASSWORD: ${GUOYUAN_MYSQL_ROOT_PASSWORD:?Set GUOYUAN_MYSQL_ROOT_PASSWORD in .env}
     volumes: !override
       - type: bind
         source: ${GUOYUAN_PACKAGE_DIR:-./cleaned-data/warehouse}

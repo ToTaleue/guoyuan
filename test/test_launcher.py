@@ -35,6 +35,8 @@ class LauncherTest(unittest.TestCase):
             path = Path(folder) / ".env"
             create(path)
             original = path.read_bytes()
+            if os.name != "nt":
+                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
             env = dict(line.split("=", 1) for line in path.read_text().splitlines())
             self.assertEqual(env["GUOYUAN_AUTH_ADMIN_USERNAME"], "admin")
             self.assertEqual(len({env[name] for name in NAMES}), len(NAMES))

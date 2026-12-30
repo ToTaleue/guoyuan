@@ -6,7 +6,7 @@ Spring Cloud Gateway 是看板的统一入口。`POST /api/auth/login`、`POST /
 
 ## Sentinel 限流
 
-Compose 启动 Sentinel Dashboard（默认 `http://127.0.0.1:18885`，初始账号和密码均为 `sentinel`）。网关自动上报路由指标。默认按网关实例、路由统计 QPS，超过额度返回 HTTP `429`。
+Compose 启动 Sentinel Dashboard（默认 `http://127.0.0.1:18885`，账号为 `GUOYUAN_SENTINEL_USERNAME`（默认 `sentinel`），密码来自 `.env` 的 `GUOYUAN_SENTINEL_PASSWORD`）。网关自动上报路由指标。默认按网关实例、路由统计 QPS，超过额度返回 HTTP `429`。
 
 | 路由 | QPS | 配置变量 |
 | --- | ---: | --- |

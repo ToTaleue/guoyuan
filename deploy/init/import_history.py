@@ -42,7 +42,7 @@ def clickhouse_request(query, data=None, *, gzip=False):
     try:
         return urlopen(request, timeout=180)
     except HTTPError as error:
-        raise RuntimeError(error.read().decode().strip()) from error
+        raise RuntimeError(f"ClickHouse request failed with HTTP {error.code}") from None
 
 
 def clickhouse(query, data=None):
