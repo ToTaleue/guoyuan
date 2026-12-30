@@ -1,8 +1,12 @@
 package com.guoyuan.market.data;
 
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -37,6 +41,10 @@ class SourceCatalogController {
     private final WarehouseQuery warehouse;
     private final S3Client archive;
     private final ObjectMapper json;
+    private final Cache<HistoryKey, List<SourceFile>> history = Caffeine.newBuilder()
+            .maximumSize(12).expireAfterWrite(Duration.ofMinutes(10)).build();
+
+    private record HistoryKey(String dataset, String batch) {}
 
     SourceCatalogController(JdbcClient mysql, AssetCatalog catalog, WarehouseQuery warehouse, S3Client archive,
                             ObjectMapper json) {
@@ -97,6 +105,22 @@ class SourceCatalogController {
     }
 
     private List<SourceFile> historyFiles(String dataset, String batch, String category, String sql) throws IOException {
+        // The caller always checks the currently ready batch. Historical imports publish
+        // immutable manifests and facts; live content still uses its original query.
+        try {
+            return history.get(new HistoryKey(dataset, batch), key -> {
+                try {
+                    return List.copyOf(loadHistoryFiles(key.dataset(), key.batch(), category, sql));
+                } catch (IOException error) {
+                    throw new UncheckedIOException(error);
+                }
+            });
+        } catch (UncheckedIOException error) {
+            throw error.getCause();
+        }
+    }
+
+    private List<SourceFile> loadHistoryFiles(String dataset, String batch, String category, String sql) throws IOException {
         var counts = warehouse.query(sql + " ORDER BY sheet SETTINGS output_format_json_quote_64bit_integers = 0 FORMAT JSON",
                 Map.of("batch", batch), SheetRows.class).data().stream().collect(Collectors.groupingBy(Sheet::sourceId));
         var manifestKey = mysql.sql("SELECT manifest_key FROM ingest_batch WHERE batch_id = :batch")
