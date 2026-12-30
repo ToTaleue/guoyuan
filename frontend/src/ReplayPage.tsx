@@ -17,7 +17,15 @@ type Warning = {
   change_unit: 'bp' | 'ratio'; volatility_20: number; volatility_95: number; crossing: boolean
   new_shock: boolean; score: number; score_threshold: number; shock: number; shock_gate: number
 }
-type Frame = { type: 'ready' | 'heartbeat' } | { type: 'snapshot'; assets: Quote[] } | { type: 'alert.triggered'; event: Warning }
+type News = {
+  event_id: string; trade_date: string; published_at: string; source: string; source_record_key: string
+  source_type?: string; content_id: string | null; title: string; summary: string; simulated?: boolean
+  sentiment: 'strong_negative' | 'negative' | 'neutral' | 'positive'; alert_level: 'high' | 'medium' | 'info'
+  matched_keywords: string[]; asset_ids: string[]; wind_codes: string[]
+}
+const sentimentLabels = { strong_negative: '强烈利空', negative: '利空', neutral: '中性', positive: '利好' }
+const sentimentColors = { strong_negative: 'red', negative: 'orange', neutral: undefined, positive: 'green' }
+type Frame = { type: 'ready' | 'heartbeat' } | { type: 'snapshot'; assets: Quote[] } | { type: 'alert.triggered'; event: Warning } | { type: 'news.received'; event: News }
 
 const phaseLabel = {
   READY: '等待开始', RUNNING: '正在回放', SENT: '行情已发送，预警随计算结果送达', FAILED: '回放中断，可继续',
@@ -38,6 +46,13 @@ function mergeWarnings(current: Warning[], incoming: Warning[]) {
     if (!byId.has(item.event_id)) byId.set(item.event_id, item)
   }
   return Array.from(byId.values()).sort((a, b) => b.trade_date.localeCompare(a.trade_date)).slice(0, 30)
+}
+
+function mergeNews(current: News[], incoming: News[]) {
+  const byId = new Map(current.map(item => [item.event_id, item]))
+  for (const item of incoming) byId.set(item.event_id, item)
+  return Array.from(byId.values()).sort((a, b) => b.trade_date.localeCompare(a.trade_date)
+    || b.published_at.localeCompare(a.published_at) || b.event_id.localeCompare(a.event_id)).slice(0, 50)
 }
 
 function formatChange(value: number | null, unit: Quote['change_unit']) {
@@ -61,6 +76,9 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const [connected, setConnected] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [warnings, setWarnings] = useState<Warning[]>([])
+  const [news, setNews] = useState<News[]>([])
+  const [newsError, setNewsError] = useState(false)
+  const [alertsOnly, setAlertsOnly] = useState(false)
   const [historyError, setHistoryError] = useState(false)
   const [starting, setStarting] = useState(false)
   const [startError, setStartError] = useState('')
@@ -87,6 +105,8 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     if (!mode) return
     setQuotes([])
     setWarnings([])
+    setNews([])
+    setNewsError(false)
     setHistoryError(false)
     const controller = new AbortController()
     let socket: WebSocket
@@ -116,6 +136,15 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       }).catch(error => {
         if (!controller.signal.aborted && error instanceof ApiError && error.status === 401) onSessionExpired()
       })
+      request<News[]>('/api/replay/news/recent', options, token).then(data => {
+        if (controller.signal.aborted) return
+        setNews(current => mergeNews(current, data))
+        setNewsError(false)
+      }).catch(error => {
+        if (controller.signal.aborted) return
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else setNewsError(true)
+      })
       request<Warning[]>('/api/replay/alerts/recent', options, token).then(data => {
         if (controller.signal.aborted) return
         setWarnings(current => mergeWarnings(current, data))
@@ -142,6 +171,8 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
           mergeQuotes(data.assets)
         } else if (data.type === 'alert.triggered') {
           setWarnings(current => mergeWarnings(current, [data.event]))
+        } else if (data.type === 'news.received') {
+          setNews(current => mergeNews(current, [data.event]))
         }
       }
       connection.onclose = () => {
@@ -177,7 +208,8 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     }
   }
 
-  const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0)
+  const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0 || news.length > 0)
+  const displayedNews = alertsOnly ? news.filter(item => item.alert_level !== 'info') : news
   return <div className="market-page replay-page">
     <header className="market-page-heading"><h1>实时回放</h1>
       {status && <Tag color={status.mode === 'file' ? 'blue' : 'gold'}>{status.mode === 'file' ? '赛题历史行情' : '模拟日行情'}</Tag>}
@@ -224,6 +256,31 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
             { title: 'MACD 柱', render: (_, row) => formatIndicator(row.macd_hist_2x, 4) },
             { title: '市场状态', render: (_, row) => regime(row) },
           ]}/>
+      </section>
+      <section className="market-panel replay-news">
+        <header><h2>实时资讯流</h2><div className="replay-news-filter">
+          <small>最近 {news.length} 条</small>
+          <Button size="small" type={alertsOnly ? 'default' : 'primary'} aria-pressed={!alertsOnly} onClick={() => setAlertsOnly(false)}>全部</Button>
+          <Button size="small" type={alertsOnly ? 'primary' : 'default'} aria-pressed={alertsOnly} onClick={() => setAlertsOnly(true)}>仅资讯预警</Button>
+        </div></header>
+        {newsError && <Alert type="warning" showIcon message="暂时无法读取最近的资讯"/>}
+        {!displayedNews.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={alertsOnly ? '暂无资讯预警' : '暂无回放资讯'}/>}
+        {displayedNews.length > 0 && <div className="replay-feed" role="region" aria-label="最近实时资讯" tabIndex={0}>
+          {displayedNews.map(item => <details key={item.event_id} data-news-id={item.event_id}>
+            <summary><time>{item.trade_date}</time> <Tag>{item.simulated ? '模拟' : '回放'}</Tag>
+              <Tag color={sentimentColors[item.sentiment]}>{sentimentLabels[item.sentiment]}</Tag>
+              {item.alert_level !== 'info' && <Tag color={item.alert_level === 'high' ? 'red' : 'orange'}>资讯预警</Tag>}
+              <small>{item.source}</small> <strong>{item.title}</strong>
+              {item.wind_codes.map(code => <Tag key={code}>{code}</Tag>)}
+            </summary>
+            <p>{item.summary}</p>
+            <p>发布时间 {item.published_at} · 来源 {item.source}</p>
+            {!!item.matched_keywords.length && <p>命中关键词 {item.matched_keywords.join('、')}</p>}
+            {!!item.wind_codes.length && <p>关联标的 {item.wind_codes.join('、')}</p>}
+            {!!item.content_id && <p>内容 ID <code>{item.content_id}</code></p>}
+            <p>来源记录 <code>{item.source_type ? `${item.source_type}/` : ''}{item.source_record_key}</code></p>
+          </details>)}
+        </div>}
       </section>
     </>}
   </div>
