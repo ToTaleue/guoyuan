@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('keeps quotes visible with a full page of recent replay alerts', async ({ page }) => {
   const url = process.env.WORKBENCH_URL
   test.skip(!url, 'Requires the authenticated workbench')
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url!)) throw Error('Local workbench only')
+  if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(url!)) throw Error('Local workbench only')
   const quote = {
     batch_id: 'a'.repeat(64), wind_code: 'TEST.SH', measure: 'close', display_name: '测试指数',
     trade_date: '2025-10-31', value: '302.4', change_unit: 'ratio', return_1d: 0.0123, revision: '1',

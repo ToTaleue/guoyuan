@@ -35,7 +35,7 @@ class IndicatorController {
         this.mysql = mysql;
         this.catalog = catalog;
         this.warehouse = warehouse;
-        this.lineageUrl = URI.create(metadataUrl).resolve("/table/guoyuan_clickhouse.default.guoyuan_data.dwd_indicator_value/lineage");
+        this.lineageUrl = OpenMetadataUrls.lineage(metadataUrl, "dwd_indicator_value");
     }
 
     @GetMapping("/api/data/indicators")

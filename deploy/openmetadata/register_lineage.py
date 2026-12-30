@@ -11,7 +11,8 @@ import pyarrow.parquet as parquet
 
 from import_history import BUCKET, DATABASE, DIMENSIONS, PACKAGE, clickhouse, product_key, read_manifest
 
-API = 'http://openmetadata-server:8585/api/v1'
+BASE_PATH = os.environ.get('BASE_PATH', '/openmetadata').rstrip('/')
+API = f'http://openmetadata-server:8585{BASE_PATH}/api/v1'
 STORAGE_SERVICE = 'guoyuan_seaweedfs'
 DISPLAY_NAMES = {
     'dwd_asset_daily': '日行情 ODS 原件',

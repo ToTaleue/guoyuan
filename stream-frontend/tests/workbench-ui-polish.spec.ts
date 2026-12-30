@@ -4,7 +4,7 @@ const url = process.env.WORKBENCH_URL
 
 test.beforeEach(async ({ page }) => {
   test.skip(!url, 'Requires a local workbench preview')
-  if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(url!)) throw Error('Local workbench only')
+  if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(url!)) throw Error('Local workbench only')
   await page.route('**/api/**', r => r.fulfill({ status: 503, json: {} }))
 })
 

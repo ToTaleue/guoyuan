@@ -1,6 +1,6 @@
 import { Icon } from './WorkspaceIcon'
 
-const baseUrl = import.meta.env.VITE_OPENMETADATA_URL || 'http://127.0.0.1:8585'
+const baseUrl = (import.meta.env.VITE_OPENMETADATA_URL || '/openmetadata').replace(/\/+$/, '')
 const featuresEnabled = import.meta.env.VITE_FEATURES_ENABLED === 'true'
 const features = [
   { title: '单资产日频特征', table: 'dws_asset_daily_feature', source: '行情 Parquet、资产目录' },
@@ -16,7 +16,7 @@ const datasets = [
 ]
 
 export function lineageUrl(table: string) {
-  return new URL(`/table/guoyuan_clickhouse.default.guoyuan_data.${table}/lineage`, baseUrl).href
+  return `${baseUrl}/table/guoyuan_clickhouse.default.guoyuan_data.${table}/lineage`
 }
 
 export function LineagePage() {

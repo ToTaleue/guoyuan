@@ -100,7 +100,7 @@ for (const width of [1440, 390]) {
   test('authenticated feature workbench ' + width, async ({ page }) => {
     const workbench = process.env.WORKBENCH_URL
     test.skip(!workbench, 'Set WORKBENCH_URL to test the logged-in main workbench')
-    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(workbench!)) throw Error('Local workbench only')
+    if (!/^http:\/\/127\.0\.0\.1(?::\d+)?$/.test(workbench!)) throw Error('Local workbench only')
     const errors: string[] = []
     page.on('pageerror', e => errors.push(e.message))
     await page.setViewportSize({ width, height: width > 500 ? 1000 : 844 })
