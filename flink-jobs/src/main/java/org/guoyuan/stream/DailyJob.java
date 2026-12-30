@@ -14,6 +14,8 @@ import org.apache.flink.connector.kafka.sink.KafkaSink;
 import org.apache.flink.connector.kafka.source.KafkaSource;
 import org.apache.flink.connector.kafka.source.enumerator.initializer.OffsetsInitializer;
 import org.apache.flink.connector.kafka.source.reader.deserializer.KafkaRecordDeserializationSchema;
+import org.apache.flink.streaming.api.datastream.DataStream;
+import org.apache.flink.streaming.api.datastream.SingleOutputStreamOperator;
 import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.windowing.assigners.TumblingEventTimeWindows;
 import org.apache.flink.util.Collector;
@@ -58,6 +60,29 @@ public final class DailyJob {
         public void onPeriodicEmit(WatermarkOutput out) {}
     }
 
+    static WatermarkStrategy<Observation> watermarks() {
+        return WatermarkStrategy.<Observation>forGenerator(ctx -> new Seals())
+                .withTimestampAssigner((o, ignored) -> o.timestamp());
+    }
+
+    static SingleOutputStreamOperator<Observation> observations(DataStream<Observation> replay) {
+        return replay.filter(o -> o.seal == null).uid("replay-observations-v1").setParallelism(1);
+    }
+
+    static SingleOutputStreamOperator<Observation> closeAssets(DataStream<Observation> replay, int parallelism) {
+        return replay.filter(Observation::isAsset).uid("asset-observations-v1").setParallelism(1)
+                .keyBy(Observation::key)
+                .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
+                .sideOutputLateData(LATE)
+                .reduce(Observation::resolve).name("1d event time").uid("daily-close-v1").setParallelism(parallelism);
+    }
+
+    static SingleOutputStreamOperator<String> features(DataStream<Observation> closed, int parallelism,
+                                                       boolean compactDaily) {
+        return closed.keyBy(Observation::key).process(new Rolling(compactDaily))
+                .name("20 changes + frozen model").uid("features-v1").setParallelism(parallelism);
+    }
+
     public static void main(String[] args) throws Exception {
         var env = StreamExecutionEnvironment.getExecutionEnvironment();
         env.setParallelism(1);
@@ -76,23 +101,16 @@ public final class DailyJob {
                 .setStartingOffsets(OffsetsInitializer.earliest())
                 .setDeserializer(new Decoder())
                 .build();
-        var watermarks = WatermarkStrategy.<Observation>forGenerator(ctx -> new Seals())
-                .withTimestampAssigner((o, ignored) -> o.timestamp());
-        var replay = env.fromSource(source, watermarks, "market-replay").uid("market-replay-v1").setParallelism(1)
-                .filter(o -> o.seal == null).uid("replay-observations-v1").setParallelism(1);
-        var closed = replay.filter(Observation::isAsset).uid("asset-observations-v1").setParallelism(1)
-                .keyBy(Observation::key)
-                .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
-                .sideOutputLateData(LATE)
-                .reduce(Observation::resolve).name("1d event time").uid("daily-close-v1").setParallelism(computeParallelism);
+        var replay = observations(env.fromSource(source, watermarks(), "market-replay")
+                .uid("market-replay-v1").setParallelism(1));
+        var closed = closeAssets(replay, computeParallelism);
         var indicators = replay.filter(Observation::isMarketIndicator).uid("market-indicators-v1").setParallelism(1)
                 .keyBy(Observation::key)
                 .window(TumblingEventTimeWindows.of(Duration.ofDays(1)))
                 .sideOutputLateData(LATE)
                 .reduce(Observation::resolve).name("market indicator 1d").uid("indicator-close-v1").setParallelism(1);
         boolean compactDaily = Boolean.parseBoolean(System.getenv().getOrDefault("REPLAY_DAILY_COMPACT", "true"));
-        var features = closed.keyBy(Observation::key).process(new Rolling(compactDaily))
-                .name("20 changes + frozen model").uid("features-v1").setParallelism(computeParallelism);
+        var features = features(closed, computeParallelism, compactDaily);
         var daily = features.sinkTo(new ClickHouseSink("daily", compactDaily)).name("DWS daily").uid("write-daily-v1")
                 .setParallelism(computeParallelism);
         if (Boolean.parseBoolean(System.getenv("REPLAY_DAILY_DISABLE_CHAINING"))) daily.disableChaining();
