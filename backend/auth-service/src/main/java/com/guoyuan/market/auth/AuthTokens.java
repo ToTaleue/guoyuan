@@ -50,15 +50,23 @@ class AuthTokens {
     }
 
     String issue(UserAccount account) {
+        return issue(account.id(), account.role(), account.role().permissions());
+    }
+
+    String issueDemoViewer() {
+        return issue("demo-viewer", UserAccount.Role.USER, List.of());
+    }
+
+    private String issue(String subject, UserAccount.Role role, List<String> permissions) {
         Instant now = Instant.now();
         JwtClaimsSet claims = JwtClaimsSet.builder()
                 .issuer(properties.issuer())
-                .subject(account.id())
+                .subject(subject)
                 .audience(List.of(properties.audience()))
                 .issuedAt(now)
                 .expiresAt(now.plus(properties.ttl()))
-                .claim("roles", List.of(account.role().name()))
-                .claim("permissions", account.role().permissions())
+                .claim("roles", List.of(role.name()))
+                .claim("permissions", permissions)
                 .id(UUID.randomUUID().toString())
                 .build();
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).keyId(signingKey.getKeyID()).build();

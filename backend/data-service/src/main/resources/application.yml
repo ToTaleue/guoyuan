@@ -40,8 +40,6 @@ guoyuan:
     database: ${GUOYUAN_CLICKHOUSE_DB:guoyuan_data}
     username: ${GUOYUAN_CLICKHOUSE_USER:guoyuan}
     password: ${GUOYUAN_CLICKHOUSE_PASSWORD}
-  openmetadata:
-    base-url: ${GUOYUAN_OPENMETADATA_URL:/openmetadata}
   archive:
     endpoint: ${GUOYUAN_S3_ENDPOINT:http://127.0.0.1:${GUOYUAN_S3_PORT:18333}}
     access-key: ${GUOYUAN_S3_ACCESS_KEY:guoyuan}

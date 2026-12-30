@@ -9,7 +9,6 @@ import java.util.List;
 
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
@@ -44,11 +43,10 @@ class HistoricalPricesController {
             .weigher((DailyKey key, DailySeries value) -> Math.max(1, value.points().size()))
             .expireAfterWrite(Duration.ofMinutes(10)).build();
 
-    HistoricalPricesController(AssetCatalog assets, DailyPrices prices,
-                               @Value("${guoyuan.openmetadata.base-url}") String openMetadataUrl) {
+    HistoricalPricesController(AssetCatalog assets, DailyPrices prices) {
         this.assets = assets;
         this.prices = prices;
-        this.lineageUrl = OpenMetadataUrls.lineage(openMetadataUrl, LINEAGE_TABLE);
+        this.lineageUrl = LineageUrls.lineage(LINEAGE_TABLE);
     }
 
     @GetMapping

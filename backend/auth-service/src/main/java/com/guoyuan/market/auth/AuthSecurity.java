@@ -29,8 +29,8 @@ class AuthSecurity {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/auth/login").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/auth/jwks", "/actuator/health", "/actuator/prometheus", "/v3/api-docs").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/demo").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/login-options", "/api/auth/jwks", "/actuator/health", "/actuator/prometheus", "/v3/api-docs").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/accounts").hasAuthority("account:manage")
                         .anyRequest().denyAll())
                 .oauth2ResourceServer(oauth -> oauth.jwt(jwt -> jwt.jwtAuthenticationConverter(authentication)))

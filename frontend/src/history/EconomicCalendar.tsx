@@ -1,10 +1,12 @@
 import { Icon } from '../WorkspaceIcon'
 import { LoadingText } from '../Loading'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError, request } from '../api'
 import { calendarPath, loadPageData, readPageData } from '../page-data'
 import { Table } from 'antd'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
+import { lineagePath } from '../lineage/types'
 
 type Detail = { lower: number | null; upper: number | null; votes: Record<string, number>; reference_value: number | null; reference_kind: string | null }
 type Release = {
@@ -94,6 +96,6 @@ export function EconomicCalendar({ date, setDate, token, onSessionExpired }: {
     ]}/>}
     {sourceError && <div role="alert" className="event-empty">{sourceError}</div>}
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
-    {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span><a href={data.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 <Icon name="arrow" size={13}/></a></div>}
+    {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span><Link to={lineagePath('dwd_calendar_release')}>查看数据血缘 <Icon name="right" size={13}/></Link></div>}
   </section>
 }

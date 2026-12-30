@@ -40,4 +40,4 @@ rtk proxy backend/mvnw -f backend/pom.xml verify
 - [数据服务覆盖率](data-service/target/site/jacoco/index.html)
 - [API 网关覆盖率](api-gateway/target/site/jacoco/index.html)
 
-仅启动历史数据仓库时运行 `docker compose -f docker-compose.warehouse.yml up --build -d --wait adminer`，联合演示 OpenMetadata 时启用 `lineage` profile。
+仅启动历史数据仓库时运行 `docker compose -f docker-compose.warehouse.yml up --build -d --wait adminer`。

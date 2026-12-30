@@ -13,8 +13,10 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -33,7 +35,29 @@ class AuthController {
     @PostMapping("/login")
     ResponseEntity<LoginResponse> login(@RequestBody Credentials request) {
         UserAccount account = accounts.authenticate(request.username(), request.password());
-        String token = tokens.issue(account);
+        return issueSessionResponse(tokens.issue(account), List.of(account.role().name()));
+    }
+
+    @GetMapping("/login-options")
+    ResponseEntity<LoginOptions> loginOptions() {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(new LoginOptions(properties.demoLoginEnabled()));
+    }
+
+    @PostMapping("/demo")
+    ResponseEntity<LoginResponse> demo(@RequestHeader(value = "Sec-Fetch-Site", required = false) String fetchSite) {
+        if (!properties.demoLoginEnabled()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Demo login is disabled");
+        }
+        // A cross-origin browser can submit a bodyless POST even without CORS access.
+        if (fetchSite != null && !"same-origin".equals(fetchSite) && !"none".equals(fetchSite)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Demo login requires a same-origin browser request");
+        }
+        return issueSessionResponse(tokens.issueDemoViewer(), List.of(UserAccount.Role.USER.name()));
+    }
+
+    private ResponseEntity<LoginResponse> issueSessionResponse(String token, List<String> roles) {
         ResponseCookie cookie = ResponseCookie.from("guoyuan_ws", token)
                 .httpOnly(true)
                 .secure(properties.secureCookie())
@@ -44,8 +68,7 @@ class AuthController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header(HttpHeaders.SET_COOKIE, cookie.toString())
-                .body(new LoginResponse(token, "Bearer", properties.ttl().toSeconds(),
-                        List.of(account.role().name())));
+                .body(new LoginResponse(token, "Bearer", properties.ttl().toSeconds(), roles));
     }
 
     @PostMapping("/accounts")
@@ -65,6 +88,9 @@ class AuthController {
     }
 
     record Credentials(String username, String password) {
+    }
+
+    record LoginOptions(boolean demoLoginEnabled) {
     }
 
     record LoginResponse(String accessToken, String tokenType, long expiresIn, List<String> roles) {
