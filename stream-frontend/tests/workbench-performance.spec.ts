@@ -54,9 +54,11 @@ async function measureClock() {
 }
 
 async function logFields(service: string, prefix: string, earliestField: string) {
-  const { stdout } = await docker('docker', ['logs', `${project}-${service}-1`],
-    { encoding: 'utf8', timeout: 5000, maxBuffer: 32 * 1024 * 1024 })
-  const matches = stdout.split('\n').filter(line => line.includes(prefix)).map(line =>
+  const { stdout: ids } = await docker('docker', ['ps', '--quiet', '--filter', `label=com.docker.compose.project=${project}`,
+    '--filter', `label=com.docker.compose.service=${service}`], { encoding: 'utf8', timeout: 5000 })
+  const logs = await Promise.all(ids.trim().split(/\s+/).filter(Boolean).map(id =>
+    docker('docker', ['logs', id], { encoding: 'utf8', timeout: 5000, maxBuffer: 32 * 1024 * 1024 })))
+  const matches = logs.flatMap(({ stdout }) => stdout.split('\n')).filter(line => line.includes(prefix)).map(line =>
     Object.fromEntries(Array.from(line.matchAll(/(\w+)=(\d+)/g), ([, field, value]) => [field, Number(value)])))
   return matches.filter(fields => fields[earliestField] > 0)
     .reduce<Record<string, number>>((earliest, fields) =>

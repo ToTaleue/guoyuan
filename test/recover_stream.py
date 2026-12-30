@@ -25,9 +25,11 @@ def check(condition, description):
 
 
 class Drill:
-    def __init__(self, port, compose_override=None, enable_live_quotes_on_restore=False):
+    def __init__(self, port, compose_override=None, enable_live_quotes_on_restore=False,
+                 resize_from_image=None, resize_image=None):
         self.compose_override = compose_override
         self.enable_live_quotes_on_restore = enable_live_quotes_on_restore
+        self.resize_image = resize_image
         self.name = "guoyuan-drill-" + uuid.uuid4().hex[:12]
         self.env = dict(
             os.environ,
@@ -49,6 +51,8 @@ class Drill:
         )
         if enable_live_quotes_on_restore:
             self.env["REPLAY_LIVE_QUOTES_ENABLED"] = "false"
+        if resize_from_image:
+            self.env.update(STREAM_IMAGE_TAG=resize_from_image, REPLAY_COMPUTE_PARALLELISM="1", REPLAY_TASK_SLOTS="4")
         self.port = port
         self.evidence = {"project": self.name}
         self.http = build_opener(ProxyHandler({}))
@@ -277,13 +281,7 @@ class Drill:
                 raise RuntimeError("Could not interrupt before the paced replay completed")
             replay.result()
 
-    def exercise(self):
-        print(f"Starting disposable test project {self.name} on 127.0.0.1:{self.port}", flush=True)
-        self.compose("up", "--build", "-d")
-        check(self.accept(100, 20) == 127, "Unexpected first offset")
-        self.interrupt_replay()
-        check(self.accept(180, 100) == 227, "Unexpected second offset")
-
+    def savepoint_and_restore(self, *, image=None, parallelism=None, enable_live_quotes=False):
         job_id = self.job()["jid"]
         log = self.compose(
             "exec",
@@ -297,7 +295,9 @@ class Drill:
         )
         path = re.search(r"s3://guoyuan-state/savepoints/savepoint-[a-z0-9-]+", log)
         check(path, "No completed savepoint returned")
-        if self.enable_live_quotes_on_restore:
+        if image:
+            self.env.update(STREAM_IMAGE_TAG=image, REPLAY_COMPUTE_PARALLELISM=str(parallelism))
+        if enable_live_quotes:
             self.env["REPLAY_LIVE_QUOTES_ENABLED"] = "true"
         self.compose(
             "up",
@@ -313,6 +313,28 @@ class Drill:
             restore=path.group(),
         )
         self.recovered(path.group())
+        if parallelism:
+            restored = self.flink(self.job()["jid"])
+            for name in ("1d event time", "20 changes + frozen model", "DWS daily"):
+                vertices = [v for v in restored["vertices"] if v["name"].startswith(name)]
+                if name == "DWS daily" and not vertices:
+                    vertices = [v for v in restored["vertices"] if name in v["name"]]
+                check(len(vertices) == 1 and vertices[0]["parallelism"] == parallelism
+                      and vertices[0]["maxParallelism"] == 128, f"Unexpected {name} parallelism after restore")
+            self.evidence.setdefault("savepoint_rescaling", []).append({
+                "path": path.group(), "parallelism": parallelism, "max_parallelism": 128,
+            })
+
+    def exercise(self):
+        print(f"Starting disposable test project {self.name} on 127.0.0.1:{self.port}", flush=True)
+        self.compose("up", "--no-build" if self.resize_image else "--build", "-d")
+        check(self.accept(100, 20) == 127, "Unexpected first offset")
+        if self.resize_image:
+            self.savepoint_and_restore(image=self.resize_image, parallelism=4)
+        self.interrupt_replay()
+        check(self.accept(180, 100) == 227, "Unexpected second offset")
+        self.savepoint_and_restore(image=self.resize_image, parallelism=1 if self.resize_image else None,
+                                   enable_live_quotes=self.enable_live_quotes_on_restore)
         self.publish("2026-03-09", "2026-04-24")
         check(self.accept(320, 240) == 402, "Unexpected final offset")
         if self.enable_live_quotes_on_restore:
@@ -382,11 +404,16 @@ if __name__ == "__main__":
     parser.add_argument("--compose-override", type=Path, help="Optional local network overlay")
     parser.add_argument("--enable-live-quotes-on-restore", action="store_true",
                         help="Create a savepoint with the Kafka workbench path disabled and enable it on restore")
+    parser.add_argument("--resize-from-image", metavar="TAG", help="Start from a prebuilt P=1 baseline image tag")
+    parser.add_argument("--resize-image", metavar="TAG", help="Restore to a prebuilt candidate at P=4 then P=1")
     parser.add_argument("--output", type=Path, help="Write verified counts and timing summaries to a new JSON file")
     args = parser.parse_args()
     if args.output and args.output.exists():
         parser.error("--output must be a new file")
-    test = Drill(args.port, args.compose_override, args.enable_live_quotes_on_restore)
+    if bool(args.resize_from_image) != bool(args.resize_image):
+        parser.error("Provide both --resize-from-image and --resize-image")
+    test = Drill(args.port, args.compose_override, args.enable_live_quotes_on_restore,
+                 args.resize_from_image, args.resize_image)
     try:
         test.exercise()
         if args.output:
