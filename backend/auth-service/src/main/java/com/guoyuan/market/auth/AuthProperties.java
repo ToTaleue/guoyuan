@@ -6,7 +6,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 
 @ConfigurationProperties("guoyuan.auth")
 record AuthProperties(String adminUsername, String adminPassword, Duration ttl, String issuer, String audience,
-                      boolean secureCookie) {
+                      boolean secureCookie, boolean demoLoginEnabled) {
 
     AuthProperties {
         if (ttl.toSeconds() < 1 || ttl.compareTo(Duration.ofHours(1)) > 0) {

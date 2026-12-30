@@ -1,6 +1,6 @@
 # 部署
 
-根目录 `docker-compose.yml` 在同一个项目恢复历史数据、资讯和预计算特征，并启动统一工作台。`lineage` profile 在同一个项目启用 OpenMetadata。默认包目录和启动命令见 [一键启动](../README.md#一键启动)。历史数据和特征包目录可分别用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定。
+根目录 `docker-compose.yml` 在同一个项目恢复历史数据、资讯和预计算特征，并启动统一工作台。默认包目录和启动命令见 [一键启动](../README.md#一键启动)。历史数据和特征包目录可分别用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定。
 
 [任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
 
@@ -125,7 +125,7 @@ rtk proxy docker run --rm --tmpfs /tmp:exec,size=600m \
 ```
 
 - [初始化](init/README.md) · 准备存储桶、Kafka topic 和数据库结构。
-- [OpenMetadata](openmetadata/README.md) · 登记数据资产和历史血缘。
+- [数仓血缘设计](../docs/09-数仓血缘设计.md) · 工作台内置数仓血缘 API 与视图。
 
 运行顺序和验收要求见[一键启动与验收](../docs/03-确定技术栈.md#一键启动与验收)。
 
@@ -150,7 +150,7 @@ docker compose -f docker-compose.warehouse.yml logs import-history
 
 ## 本地凭据
 
-首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。新增加的 `GUOYUAN_OPENMETADATA_DB_PASSWORD`、`GUOYUAN_SENTINEL_PASSWORD` 也必须设置，可用 `python -c 'import secrets; print(secrets.token_hex(24))'` 为每项分别生成值。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
+首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。`GUOYUAN_SENTINEL_PASSWORD` 也必须设置，可用 `python -c 'import secrets; print(secrets.token_hex(24))'` 生成。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 
@@ -161,7 +161,7 @@ docker compose -f docker-compose.warehouse.yml logs import-history
 先创建 `cleaned-data/content-delivery/` 或指定已有的 `GUOYUAN_CONTENT_PACKAGE_ROOT`，确认目标包名尚未使用。仅在打包的源工程叠加 `deploy/content-export.yml`，让打包容器和搜索服务能写入该目录。导入与工作台仍使用默认的只读挂载。以下命令假设源工程使用仓库文件的默认项目名。自定义工程应在执行前统一设置 `COMPOSE_PROJECT_NAME`。
 
 ```sh
-docker compose -f docker-compose.warehouse.yml -f deploy/content-export.yml --profile content up -d --wait openmetadata-search
+docker compose -f docker-compose.warehouse.yml -f deploy/content-export.yml --profile content up -d --wait content-search
 COMPOSE_FILE=docker-compose.warehouse.yml COMPOSE_PROFILES=content \
   uv run --no-project --python 3.11 --with boto3==1.42.80 --with 'PyMySQL[rsa]==1.1.2' --env-file .env -- \
   python -u data-pipelines/ingest/import_content.py cleaned-data/content/content.jsonl \
@@ -183,7 +183,7 @@ docker compose -f docker-compose.warehouse.yml logs import-content
 
 ## 从空卷重建
 
-从旧版 `guoyuan` 业务库升级时，当前 Compose 使用新的 MySQL、ClickHouse 和 OpenMetadata 搜索卷。重新启动服务即可用现有交付包装载 `guoyuan_data`，启用 `lineage` 后会重新登记血缘。旧卷保留，可用于回查旧数据。
+从旧版 `guoyuan` 业务库升级时，当前 Compose 使用新的 MySQL、ClickHouse 和 Elasticsearch 搜索卷。重新启动服务即可用现有交付包装载 `guoyuan_data`。旧卷保留，可用于回查旧数据。
 
 已有旧路径交付包时，先把 `cleaned-data/warehouse/` 移到其他位置，再运行上面的打包命令。新包使用 `raw/<相对目录>/<文件主名>--<SHA-256>.<扩展名>` 归档原件。
 

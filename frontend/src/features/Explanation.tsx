@@ -37,7 +37,8 @@ function GlobalImportance({ read, row, labels }: { read: Reader; row: FeatureRow
 export function Explanation({ row, read }: { row: FeatureRow; read: Reader }) {
   const catalog = useQuery<Entry[]>(read, 'catalog')
   const [global, setGlobal] = useState(false)
-  const labels = new Map(catalog.data?.filter(item => item.versionId === row.featureVersion)
+  const labels = new Map(catalog.data?.filter(item => item.versionId === row.featureVersion
+    || item.versionId === (row.indicatorVersion ?? 'guoyuan-indicators-v1') || item.versionId === 'guoyuan-equity-inputs-v1')
     .map(item => [item.definition.key, item.definition.label]))
   return <>
     <div className="fh-tools fh-explain-options">
@@ -60,11 +61,17 @@ function LocalExplanation({ row, labels }: { row: FeatureRow; labels: Map<string
   const strongest = Math.max(...values.map(Math.abs), 1e-15)
   const items = row.modelFeatures.map((field, i) => ({ field, value: values[i] }))
     .sort((a, b) => Math.abs(b.value) - Math.abs(a.value))
+  const total = values.reduce((sum, v) => sum + Math.abs(v), 0)
+  const lead = items[0]
+  const scaled = row.modelFeatures.includes('momentum_scaled_20')
   return <>
     <div className="fh-line">
       <strong>{row.displayName} · {row.stateName}</strong>
       <small>{row.tradeDate} · 次选 {row.runnerUpName} · 分离度 {pct(row.separation)}</small>
     </div>
+    {total > 0 && <p className="fh-note">本次判别中，{labels.get(lead.field) || lead.field}的绝对贡献占
+      {pct(Math.abs(lead.value) / total)}，支持{lead.value > 0 ? row.stateName : row.runnerUpName}。
+      {scaled && '动量、下行波动与相对价格的 DIF 均按 20 期波动率调整。聚类描述当期状态。'}</p>}
     <div className="fh-caption">
       <span>← 支持{row.runnerUpName}</span>
       <span>平方距离差 {fmt(row.distanceMarginSq, 4)}</span>

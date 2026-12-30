@@ -41,7 +41,7 @@ def emit(stage, started, **values):
 
 
 def es(method, route, data=None, allow_missing=False):
-    request = Request(os.environ.get('CONTENT_ES_URL', 'http://openmetadata-search:9200') + route,
+    request = Request(os.environ.get('CONTENT_ES_URL', 'http://content-search:9200') + route,
                       data=json_bytes(data) if data is not None else None, method=method,
                       headers={'Content-Type': 'application/json'})
     try:

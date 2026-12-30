@@ -20,17 +20,25 @@
 docker compose up --build -d --wait --wait-timeout 1800
 ```
 
-打开 [市场状态监控平台](http://127.0.0.1/)（默认通过统一 80 端口反代前端、`/api`、`/ws`、`/swagger-ui.html`、`/grafana/` 与 `/openmetadata/`；如需改用其他宿主机端口，可在 `.env` 设置 `GUOYUAN_FRONTEND_PORT`），登录后可在同一个工作台查看清洗后的行情、指标和日历，查询历史特征、状态与事件，并搜索资讯。首次启动会导入三个交付包，检查完成后再启动前端。可用 `docker compose logs import-history import-content publish-features` 查看导入进度。
+打开 [市场状态监控平台](http://127.0.0.1/)（默认通过统一 80 端口反代前端、`/api`、`/ws`、`/swagger-ui.html` 与 `/grafana/`；如需改用其他宿主机端口，可在 `.env` 设置 `GUOYUAN_FRONTEND_PORT`），登录后可在同一个工作台查看清洗后的行情、指标和日历，查询历史特征、状态与事件，浏览数据血缘并搜索资讯。首次启动会导入三个交付包，检查完成后再启动前端。可用 `docker compose logs import-history import-content publish-features` 查看导入进度。
+
+登录页提供免密的「只读体验登录」（`USER` 角色），可在 `.env` 设置 `GUOYUAN_DEMO_LOGIN_ENABLED=false` 关闭，启动回放和创建账号仍需以管理员身份登录。
 
 网关 API 文档入口为 [Swagger UI](http://127.0.0.1/swagger-ui.html)（本机直连端口 `http://127.0.0.1:18080/swagger-ui.html` 仍保留），特征查询契约见 [OpenAPI](docs/13-任务二特征查询接口.yaml)。
 
 Prometheus 和 Grafana 随工作台启动。登录后从「运行监控」查看请求量、延迟、错误率和 JVM 指标。
 
-在 `docker compose` 后添加 `--profile lineage` 可在同一个项目启用 OpenMetadata 血缘，首次启用需按 [血缘初始化说明](deploy/openmetadata/README.md) 配置管理员或令牌。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
+数据血缘已内置于工作台「数据血缘」页（参考 OpenMetadata 模型，由 `data-service` 直接读取数仓元数据，无需单独部署血缘服务）。核对整套特征查询可运行 `docker compose run --rm --no-deps --build verify-workbench`。数据包路径覆盖和单独操作仓库见 [部署说明](deploy/README.md)。
 
 工作台的「实时回放」支持启动赛题历史行情回放，查看日行情更新和高波动预警。启用方式见 [实时回放与预警](deploy/README.md#实时回放与预警)。
 
 完整历史回放使用 `docker-compose.hub-replay.yml`，模拟数据及恢复演示使用 `docker-compose.stream.yml`。回放与工作台同时运行时使用不同端口。 [结果打包和回放验收](docs/14-Flink特征入仓与血缘整合.md#启动与导出)
+
+任务二可在独立回放中启用四指数跨资产确认和持续风险提醒，详见[状态识别与高波动预警对照](docs/20-任务二状态识别与预警对照.md)。可选的[首发增强档](docs/21-任务二首次风险发现与召回.md)保留原提醒，单独评估提前发现、召回提升和误报成本。
+
+首发增强档支持[平静期风险识别与低分排序](docs/22-任务二平静期风险识别与低分排序.md)。在实时看板按风险分筛选低首发分样本，在工作台比较三套复核清单。复核不发通知。
+
+[跨市场冲击与风险段首发](docs/23-任务二跨市场冲击与风险段首发.md)提供离线联合观察、历史对照和新批次补验流程。正式预警规则保持不变。
 
 - [后端](backend/README.md) · API 网关、认证、查询、预警和实时推送。
 - [前端](frontend/README.md) · 历史行情、指标和数据血缘。

@@ -24,3 +24,4 @@ guoyuan:
     issuer: ${GUOYUAN_JWT_ISSUER:guoyuan-auth}
     audience: ${GUOYUAN_JWT_AUDIENCE:guoyuan-market}
     secure-cookie: ${GUOYUAN_SECURE_COOKIE:true}
+    demo-login-enabled: ${GUOYUAN_DEMO_LOGIN_ENABLED:false}

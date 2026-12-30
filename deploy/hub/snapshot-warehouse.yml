@@ -1,9 +1,9 @@
-# The workbench restores the content package, registers lineage and enables Nacos discovery.
+# The workbench restores the content package and enables Nacos discovery.
 services:
   nacos:
     ports: !override
       - "127.0.0.1:${GUOYUAN_NACOS_CONSOLE_PORT:-18880}:8080"
-  openmetadata-search:
+  content-search:
     profiles: !reset []
     volumes:
       - type: bind
@@ -11,14 +11,6 @@ services:
         target: /snapshots
         read_only: true
         bind: {create_host_path: false}
-  openmetadata-db-init:
-    profiles: !reset []
-  openmetadata-migrate:
-    profiles: !reset []
-  openmetadata-server:
-    profiles: !reset []
-  lineage-init:
-    profiles: !reset []
   import-content:
     profiles: !reset []
     networks: [warehouse]

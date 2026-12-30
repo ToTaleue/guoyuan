@@ -39,6 +39,21 @@ class AuthApiTest {
     private final JsonMapper json = JsonMapper.builder().build();
 
     @Test
+    void demoLoginIsDisabledByDefault() throws Exception {
+        var options = http.send(HttpRequest.newBuilder(uri("login-options")).GET().build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(options.statusCode()).isEqualTo(200);
+        assertThat(options.headers().firstValue("Cache-Control")).contains("no-store");
+        assertThat(json.readTree(options.body()).path("demoLoginEnabled").asBoolean(true)).isFalse();
+
+        var demo = http.send(HttpRequest.newBuilder(uri("demo")).POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(demo.statusCode()).isEqualTo(403);
+        assertThat(demo.headers().firstValue("Set-Cookie")).isEmpty();
+        assertThat(json.readTree(demo.body()).has("accessToken")).isFalse();
+    }
+
+    @Test
     void administratorCanCreateOnlyOrdinaryAccountsAndPasswordsAreHashed() throws Exception {
         var admin = login("fixture-admin", "fixture-admin-password");
         assertThat(admin.statusCode()).isEqualTo(200);
@@ -80,7 +95,7 @@ class AuthApiTest {
     @Test
     void tokenWithDifferentSigningKeyCannotBeUsed() throws Exception {
         var other = new AuthTokens(new AuthProperties("", "", Duration.ofMinutes(1),
-                "guoyuan-auth", "guoyuan-market", true));
+                "guoyuan-auth", "guoyuan-market", true, false));
         String forged = other.issue(new UserAccount("fixture", "fixture", "", UserAccount.Role.ADMIN, Instant.now()));
         assertThatThrownBy(() -> tokens.decoder().decode(forged)).isInstanceOf(JwtException.class);
         assertThat(post("accounts", "forged", "fixture-user-password", forged).statusCode()).isEqualTo(401);

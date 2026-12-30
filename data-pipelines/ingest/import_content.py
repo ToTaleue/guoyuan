@@ -275,7 +275,7 @@ def publish(connection, s3, article, job, version, result, assets, checked, prog
 
 def search_request(method, path, payload=None, bulk=False):
     # Local pilot reuses the existing Elasticsearch container on the Compose network.
-    command = ['docker', 'compose', 'exec', '-T', 'openmetadata-search', 'curl', '-sS', '-X', method,
+    command = ['docker', 'compose', 'exec', '-T', 'content-search', 'curl', '-sS', '-X', method,
                'http://127.0.0.1:9200' + path, '-w', '\n%{http_code}']
     if payload is not None:
         command += ['-H', 'Content-Type: application/x-ndjson' if bulk else 'Content-Type: application/json',

@@ -13,15 +13,23 @@ type Signal = {
   cepVerified: boolean | null; cepGap: number | null
   sourceLine: number; sourceFileId: string; macdDif: number | null; macdDea: number | null
 }
+type Onset = {
+  onsetAlert?: boolean; onsetScore?: number | null; onsetThreshold?: number
+  onsetQuiet?: number; onsetGap?: number; onsetRemaining?: number; onsetReady?: boolean
+}
 type RiskHistory = {
   status: {
     profile: string; ruleVersion?: string; disabled: string | null; example?: boolean; consuming: boolean; publishing?: boolean
     totals?: { decisions?: number; events?: number; pending?: number }
   }
-  history: { events: { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string }[] }
+  history: { latest?: (Onset & { tradeDate: string; score: number; previousScore?: number; watch: boolean
+    watchThreshold: number; watchEntry?: boolean; cooldownRemaining?: number })[]
+    events: (Onset & { tradeDate: string; score: number; crossing: boolean; newShock: boolean; eventId: string
+    persistentReminder?: boolean; reminderThreshold?: number; reminderGap?: number })[] }
 }
 
-const profiles: Record<string, string> = { balanced: '均衡档', precise: '严格档', sensitive: '敏感档', off: '已关闭' }
+const onsetPct = (n: number | null | undefined) => n == null ? '—' : fmt(100 * n, 3, '%')
+const profiles: Record<string, string> = { balanced: '均衡档', precise: '严格档', sensitive: '敏感档', persistent: '持续提醒', discovery: '首发增强', off: '已关闭' }
 
 function RiskStatus({ status }: { status: RiskHistory['status'] }) {
   const { profile, example, consuming, publishing, totals, ruleVersion } = status
@@ -76,6 +84,7 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
   const risks = useQuery<RiskHistory>(read, 'alerts?' + new URLSearchParams({ ...params,
     before: dateAfter(selected.tradeDate), limit: '5' }), selected.writtenAt)
   const list = signals.data ?? []
+  const current = risks.data?.history.latest?.find(item => item.tradeDate === selected.tradeDate)
   const days = new Set(signals.data?.map(item => item.tradeDate)).size
   return <>
     <div className="fh-line">
@@ -105,13 +114,26 @@ export function Events({ selected, read }: { selected: FeatureRow; read: Reader 
       <strong>{selected.displayName} · 高波动预警</strong><small>独立规则 · 最近 5 次</small>
     </div>
     {risks.data && <RiskStatus status={risks.data.status}/>}
+    {risks.data?.status.consuming && current && <p className="fh-note">
+      {current.tradeDate} · {current.watchEntry ? '新进关注' : current.watch ? '持续关注' : '低于关注线'} · 风险分
+      {current.previousScore != null && ` ${pct(current.previousScore)} →`} {pct(current.score)}，关注线 {pct(current.watchThreshold)}。
+      {current.watchEntry && '上穿关注线仅作提示。'}
+      {!!current.cooldownRemaining && `未来 ${current.cooldownRemaining} 期暂停补发，波动上穿与冲击照常通知。`}
+      {current.onsetThreshold != null && <>首发分 {onsetPct(current.onsetScore)}，触发线 {onsetPct(current.onsetThreshold)}。
+        {current.onsetAlert ? '本期已发首发提醒。' : current.onsetReady === false && '未满足连续静默条件。'}
+        {!!current.onsetRemaining && `接下来 ${current.onsetRemaining} 期暂停首发，不影响原有提醒。`}</>}
+    </p>}
     {risks.error ? <p className="fh-note">预警服务不可用 <button onClick={risks.reload}>重试</button></p> :
       !risks.data ? <p className="fh-note">正在获取预警…</p> :
       risks.data.status.disabled ? <p className="fh-note">预警规则未启用</p> :
       !risks.data.status.consuming ? <p className="fh-note">实时预警消费已暂停</p> :
       !risks.data.history.events.length ? <p className="fh-note">暂无高波动预警</p> :
       risks.data.history.events.map(item => <div key={item.eventId} className="fh-caption">
-        <span>{item.tradeDate} · {[item.crossing && '波动上穿', item.newShock && '冲击触发'].filter(Boolean).join(' / ')}</span>
+        <span>{item.tradeDate} · {item.onsetAlert
+          ? `首发提醒 · 首发分 ${onsetPct(item.onsetScore)}，触发线 ${onsetPct(item.onsetThreshold)}${item.onsetQuiet != null ? `，前 ${item.onsetQuiet} 期无原规则通知` : ''}`
+          : item.persistentReminder
+          ? `持续风险补发${item.reminderThreshold != null ? ` · 连续两期 ≥ ${pct(item.reminderThreshold)}` : ''}${item.reminderGap != null ? `，间隔至少 ${item.reminderGap} 期` : ''}`
+          : [item.crossing && '波动上穿', item.newShock && '冲击触发'].filter(Boolean).join(' / ') || '高波动触发'}</span>
         <span>风险分数 {pct(item.score)}</span>
       </div>)}
   </>

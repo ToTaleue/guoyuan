@@ -48,8 +48,8 @@ class HistoricalDataApiTest {
         var warehouse = new WarehouseQuery("http://127.0.0.1:" + clickhouse.getAddress().getPort(),
                 "market_test", "fixture", "fixture");
         api = MockMvcBuilders.standaloneSetup(
-                new HistoricalPricesController(catalog, new DailyPrices(warehouse), "http://metadata.test"),
-                new CalendarController(mysql, catalog, warehouse, "http://metadata.test")).build();
+                new HistoricalPricesController(catalog, new DailyPrices(warehouse)),
+                new CalendarController(mysql, catalog, warehouse)).build();
     }
 
     @AfterEach

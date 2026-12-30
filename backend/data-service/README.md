@@ -22,17 +22,17 @@ rtk proxy curl -fsS 'http://127.0.0.1:18081/api/data/datasets'
 rtk proxy curl -fsS 'http://127.0.0.1:18081/api/data/calendar/quality'
 ```
 
-数据库配置沿用 `GUOYUAN_MYSQL_PORT`、`GUOYUAN_MYSQL_PASSWORD`、`GUOYUAN_CLICKHOUSE_HTTP_PORT` 和 `GUOYUAN_CLICKHOUSE_PASSWORD`。远程开发环境可用 `GUOYUAN_MYSQL_URL` 和 `GUOYUAN_CLICKHOUSE_URL` 设置完整地址，用 `GUOYUAN_OPENMETADATA_URL` 设置血缘链接的公开地址。
+数据库配置沿用 `GUOYUAN_MYSQL_PORT`、`GUOYUAN_MYSQL_PASSWORD`、`GUOYUAN_CLICKHOUSE_HTTP_PORT` 和 `GUOYUAN_CLICKHOUSE_PASSWORD`。远程开发环境可用 `GUOYUAN_MYSQL_URL` 和 `GUOYUAN_CLICKHOUSE_URL` 设置完整地址。
 
 ## 资讯查询
 
-有已导入的资讯数据时，可以单独启用业务搜索，无需启动 OpenMetadata。
+有已导入的资讯数据时，可单独启用 Elasticsearch 搜索容器。
 
 ```sh
-rtk proxy docker compose -f docker-compose.warehouse.yml --profile content up -d --wait openmetadata-search
+rtk proxy docker compose -f docker-compose.warehouse.yml --profile content up -d --wait content-search
 ```
 
-本机 Data Service 默认访问 `127.0.0.1:19200`，Compose 访问 `openmetadata-search:9200`。可用 `GUOYUAN_CONTENT_SEARCH_URL` 配置搜索地址。MySQL 和 SeaweedFS 提供列表与详情，搜索服务暂不可用时仍可浏览。通过网关登录后打开前端 `/content`。接口见 [资讯查询与搜索](../../docs/backend/07-资讯查询与搜索.md#页面与接口)。
+本机 Data Service 默认访问 `127.0.0.1:19200`，Compose 访问 `content-search:9200`。可用 `GUOYUAN_CONTENT_SEARCH_URL` 配置搜索地址。MySQL 和 SeaweedFS 提供列表与详情，搜索服务暂不可用时仍可浏览。通过网关登录后打开前端 `/content`。接口见 [资讯查询与搜索](../../docs/backend/07-资讯查询与搜索.md#页面与接口)。
 
 早期入库的记录可运行 [摘录回填](../../data-pipelines/ingest/README.md#回填资讯列表摘录)，在列表显示源正文预览。
 

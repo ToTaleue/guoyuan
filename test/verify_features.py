@@ -235,6 +235,14 @@ def compare_votes(folder, port, batch, expected_count):
             ] != inference.get("model_label"):
                 raise AssertionError(f"Unexpected vote outcome at {day}")
             if inference:
+                if "context_version" in inference:
+                    for field in ("context_label", "context_reason", "context_version"):
+                        if seen.get(field) != inference[field]:
+                            raise AssertionError(f"Changed equity confirmation {day} {field}")
+                    for field in ("positive_momentum_count", "strong_rsi_count"):
+                        if seen.get(field) != target[field]:
+                            raise AssertionError(f"Changed breadth {day} {field}")
+                    counts["context_days"] += 1
                 if [v["state"] for v in members] != inference["states"] or [
                     v["model_version"] for v in members
                 ] != inference["model_versions"]:

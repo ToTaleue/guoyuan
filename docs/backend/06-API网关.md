@@ -2,9 +2,9 @@
 
 作为看板统一入口，校验 JWT、执行限流，并转发业务 API 请求和 WebSocket 连接。
 
-## OpenMetadata 联动
+## 数据血缘联动
 
-网关将看板的来源和血缘查询路由到对应的业务服务。OpenMetadata 通过 `lineage` profile 启用，默认启动仍提供业务查询。 [血缘技术方案](../03-确定技术栈.md#数据血缘) · [OpenMetadata 部署](../../deploy/openmetadata/README.md)
+网关将看板的来源和血缘查询统一路由到 `data-service`（`/api/data/lineage/**`），随默认启动直接可用，无需额外启用外部血缘服务。 [血缘技术方案](../03-确定技术栈.md#数据血缘) · [数仓血缘设计](../09-数仓血缘设计.md)
 
 ## API 限流
 

@@ -64,7 +64,7 @@ function Changes({ day, assets, batchId, read }: Pick<Props, 'assets' | 'batchId
               const display = (v: number) => h.measure === 'yield' ? fmt(v, 2, ' bp') : pct(v)
               return <button className="shock-row" key={h.assetId} aria-pressed={selected === h.assetId}
                 onClick={() => setSelected(selected === h.assetId ? '' : h.assetId)}>
-                <span>{names.get(h.assetId)}<small>{h.windCode}</small></span>
+                <span>{names.get(h.assetId) ?? h.windCode}{names.has(h.assetId) && <small>{h.windCode}</small>}</span>
                 <span>{display(h.change)}</span><span>{display(h.threshold)}</span><b>{fmt(magnitude(h))}×</b>
               </button>
             })}

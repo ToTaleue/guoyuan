@@ -32,7 +32,6 @@ services:
     depends_on:
       publish-features: {condition: service_completed_successfully}
       dashboard: {condition: service_healthy}
-      lineage-init: {condition: service_completed_successfully, required: false}
     build:
       args:
         VITE_FEATURES_ENABLED: "true"

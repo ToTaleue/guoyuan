@@ -12,6 +12,11 @@
     {"key":"lower_20","label":"前期下界","family":"趋势","scope":"价格","unit":"价格","warmup":21,"formula":"前 20 期最低价，不含当日。"},
     {"key":"breakout","label":"区间突破","family":"趋势","scope":"价格","unit":"方向","warmup":21,"formula":"超过上界记 1，低于下界记 −1，其余为 0。"}
   ],
+  "guoyuan-equity-inputs-v1": [
+    {"key":"momentum_scaled_20","label":"波动调整动量","family":"趋势","scope":"四指数模型","unit":"倍","warmup":21,"formula":"20 期动量除以日波动率，分母取 20 期样本标准差与 0.0001 的较大值。"},
+    {"key":"downside_ratio_20","label":"下行波动比","family":"风险","scope":"四指数模型","unit":"倍","warmup":21,"formula":"20 期下行波动率除以同期日波动率，分母下限 0.0001。该比值可以大于 1。"},
+    {"key":"macd_scaled_dif","label":"波动调整 DIF","family":"技术","scope":"四指数模型","unit":"倍","warmup":26,"formula":"MACD 快线 DIF 除以当日正收盘价，再除以 20 期日波动率，波动率下限 0.0001。"}
+  ],
   "guoyuan-indicators-v1": [
     {"key":"ema_12","label":"指数均线 EMA12","family":"技术","scope":"价格","unit":"价格","warmup":12,"formula":"前 12 期算术均值初始化，递推权重 2/13。"},
     {"key":"ema_26","label":"指数均线 EMA26","family":"技术","scope":"价格","unit":"价格","warmup":26,"formula":"前 26 期算术均值初始化，递推权重 2/27。"},
@@ -37,6 +42,11 @@
     {"key":"spread_30y_10y_bp","label":"30 年与 10 年利差","family":"期限结构","scope":"中国国债","unit":"bp","warmup":1,"formula":"同日 30 年利率减 10 年利率，再乘 100。缺腿留空。"},
     {"key":"turnover_trillion","label":"商品期货成交额","family":"流动性","scope":"商品市场","unit":"万亿元","warmup":1,"formula":"取已核验的商品期货日成交额，同一批次和日期仅接收一条。"},
     {"key":"liquidity_20","label":"成交额相对强度","family":"流动性","scope":"商品市场","unit":"比例","warmup":21,"formula":"当日成交额除以前 20 期均值再减一，基准为零时留空。"}
+  ],
+  "guoyuan-equity-context-v1": [
+    {"key":"positive_momentum_count","label":"正动量指数数","family":"市场宽度","scope":"四指数","unit":"个","warmup":21,"formula":"沪深300、中证500、中证1000和创业板指中，20 期动量大于零的指数数量。四指数当期收益区间必须对齐。"},
+    {"key":"strong_rsi_count","label":"强势指数数","family":"市场宽度","scope":"四指数","unit":"个","warmup":21,"formula":"四个日频窗口均有效且收益区间对齐时，RSI14 严格大于 50 的指数数量。"},
+    {"key":"context_label","label":"跨资产确认状态","family":"状态识别","scope":"四指数","unit":"方向","warmup":61,"formula":"保留三票方向。无防御票、两项宽度均至少 3 且相关性与风险偏好齐备时，两张进攻票可确认偏多。一张进攻票还须六组平均相关性至少 0.70 且风险偏好非负。"}
   ],
   "guoyuan-daily-v1/volatility-risk-v1": [
     {"key":"vol20","label":"20 期波动","family":"预警因子","scope":"风控向量","unit":"倍数","warmup":21,"formula":"20 期样本标准差，再除以训练期波动率 P95。"},

@@ -8,8 +8,19 @@ const indexNames: Record<string, string> = {
 type Member = {
   windCode: string; value?: string; macdDif?: Num; ema50?: Num; referenceVote: Num
   stateName?: string | null; modelVersion?: string | null
+  momentum20?: Num; rsi14?: Num
 }
-type Comparison = { referenceLabel: string | null; modelLabel: string | null; members: Member[] }
+const reasons = {
+  risk_on: '一票进攻、无防御票，宽度达标，六组平均相关性至少 0.70，风险偏好非负。',
+  two_votes: '两票进攻、无防御票，两项宽度均达到 3 个指数。',
+  unchanged: '沿用原始投票结果。',
+  incomplete: '确认所需的同日指标不完整，沿用原始投票结果。',
+}
+type Comparison = {
+  referenceLabel: string | null; modelLabel: string | null; members: Member[]
+  positiveMomentumCount?: Num; strongRsiCount?: Num; contextLabel?: string
+  contextVersion?: string; contextReason?: keyof typeof reasons
+}
 type VotedDay = { tradeDate: string; equityVotes: Comparison }
 
 function Votes({ day, batch, read }: { day: string; batch: string; read: Reader }) {
@@ -23,18 +34,25 @@ function Votes({ day, batch, read }: { day: string; batch: string; read: Reader 
   return <>
     <div className="fh-line fh-vote-labels">
       <b>聚类投票 · {votes.modelLabel ?? '未齐备'}</b>
+      {votes.contextLabel && <b title={votes.contextVersion}>跨资产确认 · {votes.contextLabel}</b>}
       <b>技术规则 · {votes.referenceLabel ?? '未齐备'}</b>
     </div>
+    {votes.positiveMomentumCount !== undefined && <p className="fh-note">
+      四指数宽度 · 20 期正动量 {votes.positiveMomentumCount ?? '—'}/4 · RSI14 高于 50 的有 {votes.strongRsiCount ?? '—'}/4。
+      {votes.contextReason && (reasons[votes.contextReason] ?? '')}
+    </p>}
     <div className="fh-votes">
       {votes.members.map(item => <div key={item.windCode}>
-        <b>{indexNames[item.windCode]}</b>
+        <b>{indexNames[item.windCode] ?? item.windCode}</b>
         <span title={item.modelVersion ?? undefined}>聚类 {item.stateName ?? '—'}</span>
         <span>规则 {direction(item.referenceVote)}</span>
         <small>收盘 {item.value == null ? '—' : fmt(Number(item.value))} · EMA50 {fmt(item.ema50)} · DIF {fmt(item.macdDif, 3)}</small>
+        {item.rsi14 != null && <small>20 期动量 {pct(item.momentum20)} · RSI14 {fmt(item.rsi14)}</small>}
       </div>)}
     </div>
     <p className="fh-note">聚类以进攻和防御票决定方向，用于配置回测。技术规则以 DIF 为正且收盘高于 EMA50 为偏多，两者反向为偏空。
-      每组须四票齐备，至少三票同向才判偏多或偏空，其余为震荡／分化。</p>
+      原始投票须四票齐备，至少三票同向才判偏多或偏空，其余为震荡／分化。
+      {votes.contextLabel && '跨资产确认仅补充无防御票的分化日。宽度衡量四个指数，未统计个股。'}</p>
   </>
 }
 

@@ -79,7 +79,26 @@ final class FeaturePayload {
         if (row.has("windowStatus")) row.set("qualityStatus", row.get("windowStatus"));
         if (row.has("modelFeatures")) {
             var fields = row.putArray("modelFields");
-            for (var key : row.get("modelFeatures")) fields.add(field(key.asString()));
+            for (var key : row.get("modelFeatures")) {
+                String name = field(key.asString());
+                fields.add(name);
+                // Derived inputs are reconstructed from the same day's DWS values for both storage layouts.
+                switch (name) {
+                    case "momentumScaled20" -> row.put(name, scaled(row, "momentum20", false));
+                    case "downsideRatio20" -> row.put(name, scaled(row, "downsideVolatility20", false));
+                    case "macdScaledDif" -> row.put(name, scaled(row, "macdDif", true));
+                }
+            }
         }
+    }
+
+    private static double scaled(ObjectNode row, String input, boolean relative) {
+        if (!row.path(input).isNumber() || !row.path("volatility20").isNumber())
+            throw new IllegalStateException("Missing equity input " + input);
+        double value = row.get(input).asDouble();
+        if (relative) value /= Double.parseDouble(row.required("value").asString());
+        double scaled = value / Math.max(0.0001, row.get("volatility20").asDouble());
+        if (!Double.isFinite(scaled)) throw new IllegalStateException("Non-finite equity model input");
+        return scaled;
     }
 }

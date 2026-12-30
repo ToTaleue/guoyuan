@@ -95,11 +95,12 @@ spring:
             - id: auth-login
               uri: lb://auth-service
               predicates:
-                - Path=/api/auth/login
+                - Path=/api/auth/login,/api/auth/demo
+                - Method=POST
             - id: auth-service
               uri: lb://auth-service
               predicates:
-                - Path=/api/auth/jwks,/api/auth/accounts
+                - Path=/api/auth/jwks,/api/auth/accounts,/api/auth/login-options
             - id: data-service
               uri: lb://data-service
               predicates:

@@ -38,7 +38,7 @@ rtk proxy python3 data-pipelines/ingest/dim_asset.py \
 
 ## 资讯提取与入库试批
 
-先按批次使用 V3.1 生成 SQLite 提取结果，然后由 `import_content.py` 校验输入任务键和证据，上传原件及版本化详情，事务写入 MySQL，并同步 Elasticsearch。当前本地版复用 Compose 的 `openmetadata-search` 容器和 `guoyuan-ods` 桶，使用独立业务索引 `guoyuan-content-v1` 与 `guoyuan-content` 别名。新来源原件在 `data/` 下按归档身份定位。
+先按批次使用 V3.1 生成 SQLite 提取结果，然后由 `import_content.py` 校验输入任务键和证据，上传原件及版本化详情，事务写入 MySQL，并同步 Elasticsearch。当前本地版使用 Compose 的 `content-search` 容器和 `guoyuan-ods` 桶，使用独立业务索引 `guoyuan-content-v1` 与 `guoyuan-content` 别名。新来源原件在 `data/` 下按归档身份定位。
 
 首版直接导入已规范化的 JSONL 样本。已有记录会跳过，空摘要保持为空，正文和引用帖可全文检索，仅有链接的条目可按标题检索。该路径只访问本地 MySQL、SeaweedFS 和 Elasticsearch。长文件名的对象键超过 255 字节时使用源文件 SHA-256 和扩展名，原始文件名继续登记在 `source_file` 以及文章详情中。
 

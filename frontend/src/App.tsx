@@ -187,7 +187,7 @@ export function App() {
               <Route path="/content" element={<ContentWorkspace token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/monitoring" element={<MonitoringPage/>}/>
-              <Route path="/lineage" element={<LineagePage/>}/>
+              <Route path="/lineage" element={<LineagePage token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>
             </Routes>
           </Suspense>

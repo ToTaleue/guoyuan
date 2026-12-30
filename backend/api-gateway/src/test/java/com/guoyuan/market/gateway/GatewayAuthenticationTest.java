@@ -6,6 +6,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 
 import com.alibaba.csp.sentinel.adapter.gateway.common.rule.GatewayFlowRule;
@@ -44,6 +45,7 @@ class GatewayAuthenticationTest {
 
     private static final Instant EXPIRES_AT = Instant.parse("2030-01-01T00:00:00Z");
     private static final String ACCESS_TOKEN = "fixture-access-token";
+    private static final String DEMO_TOKEN = "fixture-demo-token";
 
     @LocalServerPort
     private int port;
@@ -53,6 +55,10 @@ class GatewayAuthenticationTest {
 
     private static ReactiveJwtDecoder fixtureJwtDecoder() {
         return token -> {
+            if (DEMO_TOKEN.equals(token)) {
+                return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("demo-viewer")
+                        .claim("roles", List.of("USER")).claim("permissions", List.of()).expiresAt(EXPIRES_AT).build());
+            }
             if (!ACCESS_TOKEN.equals(token)) {
                 return Mono.error(new BadJwtException("Unknown fixture token"));
             }
@@ -82,6 +88,20 @@ class GatewayAuthenticationTest {
         gateway.get().uri("/api/data/assets").headers(headers -> headers.setBearerAuth(login.accessToken()))
                 .exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$[0].assetId").isEqualTo("1");
+    }
+
+    @Test
+    void publicDemoLoginLetsTheViewerReadAssetsButCannotStartReplay() {
+        gateway.get().uri("/api/auth/login-options").exchange().expectStatus().isOk()
+                .expectBody().jsonPath("$.demoLoginEnabled").isEqualTo(true);
+        LoginResponse login = gateway.post().uri("/api/auth/demo")
+                .exchange().expectStatus().isOk().expectBody(LoginResponse.class).returnResult().getResponseBody();
+        assertThat(login).isNotNull();
+        assertThat(login.accessToken()).isEqualTo(DEMO_TOKEN);
+        gateway.get().uri("/api/data/assets").headers(headers -> headers.setBearerAuth(login.accessToken()))
+                .exchange().expectStatus().isOk().expectBody().jsonPath("$[0].assetId").isEqualTo("1");
+        gateway.post().uri("/api/replay/start").headers(headers -> headers.setBearerAuth(login.accessToken()))
+                .exchange().expectStatus().isForbidden();
     }
 
     @Test
@@ -124,7 +144,7 @@ class GatewayAuthenticationTest {
     }
 
     @Test
-    void loginReturnsTooManyRequestsWhenSentinelBlocksTheRoute() {
+    void bothLoginsShareTheSameSentinelRouteLimit() {
         Set<GatewayFlowRule> originalRules = GatewayRuleManager.getRules();
         try {
             GatewayRuleManager.loadRules(Set.of(new GatewayFlowRule("auth-login").setCount(0)));
@@ -132,6 +152,9 @@ class GatewayAuthenticationTest {
                     .bodyValue(new Credentials("fixture-user", "fixture-password"))
                     .exchange().expectStatus().isEqualTo(429)
                     .expectBody().jsonPath("$.message").isEqualTo("Too many requests");
+            gateway.post().uri("/api/auth/demo").exchange().expectStatus().isEqualTo(429)
+                    .expectBody().jsonPath("$.message").isEqualTo("Too many requests");
+            gateway.get().uri("/api/auth/login-options").exchange().expectStatus().isOk();
         } finally {
             GatewayRuleManager.loadRules(originalRules);
         }
@@ -149,6 +172,9 @@ class GatewayAuthenticationTest {
             HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
             server.createContext("/api/auth/login", request ->
                     respond(request, "{\"accessToken\":\"" + ACCESS_TOKEN + "\"}"));
+            server.createContext("/api/auth/demo", request ->
+                    respond(request, "{\"accessToken\":\"" + DEMO_TOKEN + "\"}"));
+            server.createContext("/api/auth/login-options", request -> respond(request, "{\"demoLoginEnabled\":true}"));
             server.createContext("/api/data/assets", request -> respond(request, "[{\"assetId\":\"1\"}]"));
             server.createContext("/api/stream/news/recent", request -> {
                 assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();

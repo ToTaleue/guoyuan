@@ -41,6 +41,30 @@
 .fh-stat-list b { text-align: right; grid-column: 3; font-weight: 600; overflow-wrap: anywhere }
 .fh-spark { display: block; width: 100%; max-height: 26px; color: var(--fh-accent) }
 .fh-note { margin: 6px 0 0 }
+.fh-coverage { margin: 14px 0; padding: 14px 16px; border-left: 3px solid var(--fh-accent); background: var(--fh-soft); font-size: 13px; line-height: 1.7 }
+.fh-coverage p { margin: 6px 0 }
+.fh-coverage summary { color: var(--fh-accent); cursor: pointer; font-weight: 600 }
+.fh-calm { margin: 16px 0; padding: 14px 0; border-block: 1px solid var(--fh-border); font-size: 13px; line-height: 1.65 }
+.fh-calm small { font-size: 12px; font-weight: 400; margin-left: 6px }
+.fh-calm .fh-pick { max-width: 100%; flex-wrap: wrap }
+.fh-calm summary { color: var(--fh-accent); cursor: pointer; font-weight: 600; margin-top: 6px }
+.fh-calm-table { overflow-x: auto }
+.fh-calm table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; margin: 4px 0 10px }
+.fh-calm th, .fh-calm td { text-align: right; padding: 9px 5px; border-bottom: 1px solid var(--fh-border) }
+.fh-calm th:first-child { text-align: left }
+.fh-calm thead { background: var(--fh-soft); font-size: 12px; color: var(--fh-accent) }
+.fh-calm-table table { min-width: 460px }
+@container (max-width: 490px) {
+  .fh-calm-table table, .fh-calm-table tbody { display: block; min-width: 0 }
+  .fh-calm-table thead { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; overflow: hidden }
+  .fh-calm-table tbody tr { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px }
+  .fh-calm-table th { grid-column: 1 / -1; color: var(--fh-accent); background: var(--fh-soft); padding: 5px 8px }
+  .fh-calm-table td { text-align: center; padding: 5px 0; font-size: 15px }
+  .fh-calm-table td::before { content: attr(data-label); display: block; color: var(--muted); font-size: 12px }
+}
+.fh-onset-metrics { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 }
+.fh-onset-metrics span { border-top: 1px solid var(--fh-border); padding-top: 6px; font-size: 12px }
+.fh-onset-metrics b { display: block; color: var(--fh-accent); font-size: 18px; font-variant-numeric: tabular-nums }
 .fh-tabs { display: flex; flex-wrap: wrap; gap: 6px 10px; border-bottom: 1px solid var(--fh-border); margin-bottom: 18px }
 .fh-tabs button { padding: 7px 4px 13px; border: none; border-bottom: 2px solid transparent; border-radius: 0; font-size: 14px }
 .fh-tabs button[aria-pressed=true] { background: transparent; border-color: var(--fh-accent); font-weight: 600 }
@@ -87,7 +111,7 @@
 .fh-results > div { display: grid; text-align: right; padding: 12px 10px; gap: 12px; border-bottom: 1px solid var(--fh-border) }
 .fh-results > div > :first-child { text-align: left }
 .fh-results > div:first-child { background: var(--fh-soft); color: var(--fh-accent); border-radius: 6px 6px 0 0; font-size: 12px }
-.fh-portfolios > div { grid-template-columns: 1.2fr repeat(4,1fr); min-width: 534px }
+.fh-portfolios > div { grid-template-columns: minmax(140px, 1.5fr) repeat(4, 1fr); min-width: 560px }
 .fh-backtest > div { grid-template-columns: 1.3fr repeat(3,0.8fr) repeat(3,1fr); min-width: 534px }
 .fh-research-title { padding-top: 22px; border-top: 1px solid var(--fh-border); margin-top: 20px }
 @container (max-width: 770px) {
@@ -102,6 +126,7 @@
   .fh-matrix b { font-size: clamp(9px,3.1cqi,11px) }
 }
 @media(max-width: 640px) {
+  .fh-onset-metrics { grid-template-columns: 1fr 1fr }
   .feature-page { padding: 12px }
   .fh-tools { width: 100% }
 }

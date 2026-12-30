@@ -9,7 +9,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataAccessException;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -30,12 +29,11 @@ class IndicatorController {
     private final WarehouseQuery warehouse;
     private final URI lineageUrl;
 
-    IndicatorController(JdbcClient mysql, AssetCatalog catalog, WarehouseQuery warehouse,
-                        @Value("${guoyuan.openmetadata.base-url}") String metadataUrl) {
+    IndicatorController(JdbcClient mysql, AssetCatalog catalog, WarehouseQuery warehouse) {
         this.mysql = mysql;
         this.catalog = catalog;
         this.warehouse = warehouse;
-        this.lineageUrl = OpenMetadataUrls.lineage(metadataUrl, "dwd_indicator_value");
+        this.lineageUrl = LineageUrls.lineage("dwd_indicator_value");
     }
 
     @GetMapping("/api/data/indicators")
