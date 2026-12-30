@@ -4,7 +4,7 @@ import math
 from collections import Counter
 from statistics import median
 
-from .features import sample_std
+from .features import EQUITY_VERSION, EQUITY_WARMUP, sample_std
 from .inputs import check
 from .model import digest, predict
 
@@ -56,13 +56,15 @@ def candidate(identity, kind, actual, threshold, prior, unit):
 
 def replay(rows, model, config, train_end, validation_end):
     """Warm up on the training side. Never infer a crossing across a missing window."""
-    forecasts = iter(predict(model, [r for r in rows if r["window_status"] == "ok"]))
+    # Only the extra five pre-DIF windows may be skipped. Missing live inputs must fail closed.
+    warmup = EQUITY_WARMUP if model.get("input_version") == EQUITY_VERSION else 0
+    forecasts = iter(predict(model, [r for r in rows[warmup:] if r["window_status"] == "ok"]))
     states, events = [], []
     previous, run = None, 0
     high = model["volatility_95"] * config["volatility_multiplier"]
     low = -config["drawdown_threshold_bp" if model["measure"] == "yield" else "drawdown_threshold"]
     for i, row in enumerate(rows):
-        if row["window_status"] != "ok":
+        if i < warmup or row["window_status"] != "ok":
             previous, run = None, 0
             continue
         prediction = next(forecasts)

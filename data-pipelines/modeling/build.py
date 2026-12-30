@@ -41,7 +41,9 @@ def main():
     )
     parser.add_argument("--train-end", type=date.fromisoformat, default=date(2023, 12, 31))
     parser.add_argument("--validation-end", type=date.fromisoformat, default=date(2024, 12, 31))
-    parser.add_argument("--models", type=Path, help="Reuse frozen models.json instead of fitting")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--models", type=Path, help="Reuse frozen models.json instead of fitting")
+    mode.add_argument("--equity-signals", action="store_true", help="Fit volatility-scaled four-index models")
     parser.add_argument("--rules", type=Path, help="JSON overrides for historical alert candidates")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
@@ -80,6 +82,7 @@ def main():
             indicators=args.indicators,
             train_end=args.train_end,
             validation_end=args.validation_end,
+            equity_signals=args.equity_signals,
             **settings,
         )
     except (OSError, ValueError, KeyError, TypeError, ArithmeticError, csv.Error) as exc:

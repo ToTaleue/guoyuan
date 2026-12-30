@@ -51,19 +51,20 @@ def inputs(daily):
             daily / "dws_cn_equity.parquet", columns=["trade_date", "covariance_60"]
         ).to_pylist()
     }
-    labels = {
-        r["trade_date"]: r["model_label"]
-        for r in pq.read_table(
-            daily / "ads_cn_equity_regime.parquet", columns=["trade_date", "model_label"]
-        ).to_pylist()
-    }
-    if not labels or min(labels) < date(2024, 1, 1) or not set(labels.values()) <= EXPOSURE.keys():
-        raise ValueError("Expected post-training group predictions")
+    table = pq.read_table(daily / "ads_cn_equity_regime.parquet")
+    labels = {}
+    for key in ("model_label", "context_label"):
+        if key not in table.column_names and key == "context_label":
+            continue
+        values = {r["trade_date"]: r[key] for r in table.select(["trade_date", key]).to_pylist()}
+        if not values or min(values) < date(2024, 1, 1) or not set(values.values()) <= EXPOSURE.keys():
+            raise ValueError("Expected post-training group predictions")
+        labels[key] = values
     return days, levels, covariance, labels
 
 
 def simulate(days, levels, covariance, labels, strategy, fee_bp):
-    if strategy not in STRATEGIES or fee_bp < 0:
+    if strategy not in (*STRATEGIES, "context") or fee_bp < 0:
         raise ValueError("Unknown allocation or fee")
     positions = np.zeros(4)
     start = None
@@ -79,7 +80,7 @@ def simulate(days, levels, covariance, labels, strategy, fee_bp):
         rebalance = (i - start) % 5 == 0 and available
         if rebalance:
             target = np.full(4, 0.25) if strategy == "equal" else inverse(covariance[signal])
-            if strategy == "regime":
+            if strategy in ("regime", "context"):
                 target *= EXPOSURE[labels[signal]]
             turnover = float(np.abs(target - positions).sum())
             positions = target
@@ -124,14 +125,16 @@ def metrics(records):
 
 
 def research(daily, path):
-    market = inputs(daily)
+    days, levels, covariance, labels = inputs(daily)
+    strategies = (*STRATEGIES, "context") if "context_label" in labels else STRATEGIES
     results = {}
     with path.open("x", newline="", encoding="utf-8-sig") as output:
         writer = None
-        for strategy in STRATEGIES:
+        for strategy in strategies:
+            states = labels["context_label" if strategy == "context" else "model_label"]
             results[strategy] = {}
             for fee in [0, 5, 10]:
-                rows = simulate(*market, strategy, fee)
+                rows = simulate(days, levels, covariance, states, strategy, fee)
                 results[strategy][str(fee)] = {
                     "validation": metrics([r for r in rows if r["day"] < TEST.isoformat()]),
                     "test": metrics([r for r in rows if r["day"] >= TEST.isoformat()]),

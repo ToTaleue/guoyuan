@@ -119,6 +119,15 @@ def compare_history(feature, summary, by_code, field_names, history):
                 check(row["qualityStatus"] == "ok" and row["sampleCount"] == 20, "Invalid model window")
                 check(row["modelFields"] == [field_names[k] for k in row["modelFeatures"]], "Model field mismatch")
                 check(all(row[k] is not None for k in row["modelFields"]), "Missing model input")
+                if "momentumScaled20" in row["modelFields"]:
+                    sigma = max(row["volatility20"], 0.0001)
+                    for field, value in (
+                        ("momentumScaled20", row["momentum20"]),
+                        ("downsideRatio20", row["downsideVolatility20"]),
+                        ("macdScaledDif", row["macdDif"] / float(row["value"])),
+                    ):
+                        if field in row["modelFields"]:
+                            check(math.isclose(row[field], value / sigma, abs_tol=1e-10), f"Bad input {field}")
             checked += 1
     return checked, unknown
 
@@ -137,6 +146,24 @@ def response_schemas():
         Draft202012Validator.check_schema(schema)
         schemas[name[1:]] = Draft202012Validator(schema, format_checker=FormatChecker())
     return schemas
+
+
+def check_calm_review(test):
+    if "calmReview" not in test:
+        return  # Previously published discovery packages have no quiet-review artifact.
+    review, onset = test["calmReview"], test["onsetStudy"]
+    check(review["notificationsEnabled"] is False and review["dailyLimit"] == 1,
+          "Review must be offline and bounded")
+    check(review["quiet"] == onset["quiet"] and review["gap"] == onset["gap"], "Inconsistent review timing")
+    for field in ("eligible", "outcomes"):
+        check(0 <= review["calm"][field] <= review["low"][field] <= onset["combined"][field],
+              "Inconsistent low-score sample")
+    for key in ("onset", "risk", "joint"):
+        row = review["queues"][key]
+        check(row["hits"] + row["nonHits"] == row["reviewed"], "Incomplete review costs")
+        check(0 <= row["calmBefore"] <= row["freshBefore"] <= row["missedSegmentsFound"]
+              <= min(row["hits"], onset["episodes"] - onset["covered"]), "Invalid quiet coverage")
+        check(row["neverWatched"] <= row["missedSegmentsFound"], "Invalid off-watch coverage")
 
 
 def verify(port, username, password, require_research=False, *, internal=False, check_schema=False, precomputed=False):
@@ -291,6 +318,17 @@ def verify(port, username, password, require_research=False, *, internal=False, 
         check(row["equityAssetIds"] == ids == [m["assetId"] for m in votes["members"]], "Vote ID mismatch")
         if votes["modelLabel"] and votes["referenceLabel"]:
             comparable += 1
+            if "momentum_scaled_20" in (current.get("modelFeatures") or []):
+                check(votes["contextVersion"] == "guoyuan-equity-context-v1", "Missing context version")
+                check(votes["contextReason"] in ("two_votes", "risk_on", "unchanged", "incomplete"),
+                      "Unknown confirmation reason")
+                changed = votes["contextReason"] in ("two_votes", "risk_on")
+                if changed:
+                    check(votes["modelLabel"] == "震荡／分化" and votes["contextLabel"] == "偏多"
+                          and min(votes["strongRsiCount"], votes["positiveMomentumCount"]) >= 3,
+                          "Invalid breadth confirmation")
+                else:
+                    check(votes["modelLabel"] == votes["contextLabel"], "Unexpected change of vote")
     check(comparable, "No comparable equity votes")
     for scope in ({"batchId": market}, {"batchId": market, "windCode": current["windCode"]}):
         events = feature("events", {**scope, "limit": 2})
@@ -319,9 +357,44 @@ def verify(port, username, password, require_research=False, *, internal=False, 
     for rows in risk["history"].values():
         for row in rows:
             check(assets[row["windCode"]]["assetId"] == row["assetId"], "Alert ID mismatch")
+            if "lowOnset" in row:
+                check(not row["calmLowOnset"] or row["lowOnset"], "Calm subset outside low-onset cohort")
+                check(not row["lowOnset"] or (
+                    row.get("onsetScore") is not None and not row["onsetAlert"]
+                ), "Low-onset sample already alerted or missing score")
+            if "watchThreshold" in row and "watchEntry" in row:
+                check(row["watchEntry"] == (row.get("previousScore", 1) <= row["watchThreshold"] < row["score"]),
+                      "Unexpected watch entry")
+            if risk["status"].get("profile") in ("persistent", "discovery") and "crossing" in row:
+                primary = row["crossing"] or row["newShock"]
+                causes = int(primary) + int(row["persistentReminder"]) + int(row.get("onsetAlert", False))
+                check(int(bool(row["eventId"])) == causes, "Missing or duplicate alert cause")
+                check(0 <= row["cooldownRemaining"] < row["reminderGap"], "Invalid reminder cooldown")
+                if risk["status"]["profile"] == "discovery":
+                    check(0 <= row["onsetRemaining"] < row["onsetGap"], "Invalid onset cooldown")
+                    check(not row["onsetAlert"] or row["onsetReady"] and row["onsetScore"] > row["onsetThreshold"],
+                          "Invalid onset trigger")
     report = feature("research", {"batchId": market})
     if require_research:
         check(report["available"] and report["batchId"] == market, "Research unavailable")
+        check_calm_review(report["alerts"]["test"])
+        if not precomputed and risk["status"].get("profile") in ("persistent", "discovery"):
+            alerts = report["alerts"]
+            check(alerts["persistentEnabled"] and alerts["selected"], "Missing frozen reminder settings")
+            study = alerts["test"]["coverageStudy"]["reminders"]
+            check(study["before"] + study["newEpisodes"] == study["after"], "Invalid reminder coverage")
+            if risk["status"]["profile"] == "discovery":
+                onset = alerts["test"]["onsetStudy"]
+                check(onset["persistent"] == alerts["test"]["proposed"], "Wrong discovery benchmark")
+                check(onset["covered"] == study["after"] + onset["added"], "Wrong discovery coverage")
+                check(onset["calmBefore"] <= onset["freshBefore"] <= onset["before"] <= onset["added"],
+                      "Wrong onset timing")
+                check(sum(onset["missed"].values()) + onset["covered"] == onset["episodes"], "Missed risk counts")
+                check(all(r["onsetThreshold"] == onset["threshold"] for r in risk["history"]["latest"]),
+                      "Wrong onset threshold")
+            for row in risk["history"]["latest"]:
+                check(row["reminderGap"] == alerts["selected"]["gap"]
+                      and row["reminderThreshold"] == alerts["selected"]["threshold"], "Alert rule mismatch")
         feature("research", {"batchId": stale}, status=409)
     if check_schema:
         check(validated == schemas.keys(), "Incomplete OpenAPI response validation")

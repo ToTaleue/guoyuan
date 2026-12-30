@@ -19,6 +19,7 @@ final class FrozenModel {
     private static final String[] IDENTITY = {"wind_code", "measure", "unit", "feature_version"};
     private final double[][] projectedBack;
     private final String[] featureNames;
+    private final boolean equityInputs;
 
     FrozenModel(Path root, String version) throws Exception {
         require(version.matches("[a-f0-9]{64}"), "Invalid model path");
@@ -31,6 +32,11 @@ final class FrozenModel {
         volatility95 = model.required("volatility_95").asDouble();
         require(model.path("algorithm").asText().equals("daily-pca-kmeans-v1")
                 && model.path("feature_version").asText().equals(DailyFeatures.VERSION), "Unsupported model");
+        equityInputs = model.has("input_version");
+        if (equityInputs) {
+            require("guoyuan-equity-inputs-v1".equals(model.get("input_version").asText())
+                    && "close".equals(model.path("measure").asText()), "Unsupported equity inputs");
+        }
         int n = model.required("features").size();
         int p = model.required("axes").size();
         require(n > 0 && p > 0 && model.required("mean").size() == n
@@ -58,9 +64,16 @@ final class FrozenModel {
         }
         if (!row.get("window_status").equals("ok") ||
                 row.get("trade_date").toString().compareTo(trainEnd) <= 0) return;
+        if (equityInputs) {
+            require(Indicators.VERSION.equals(row.get("indicator_version"))
+                    && row.get("indicator_samples") instanceof Number, "Missing technical indicators");
+            // A replay starting after training can have 20 changes before the 26th close seeds DIF.
+            if (((Number) row.get("indicator_samples")).intValue() < 26) return;
+        }
         double[] z = new double[featureNames.length];
         for (int j = 0; j < z.length; j++) {
-            Object input = row.get(featureNames[j]);
+            String key = featureNames[j];
+            Object input = equityInputs ? equityInput(row, key) : row.get(key);
             double scale = model.get("scale").get(j).asDouble();
             require(input instanceof Number && scale > 0, "Missing feature or invalid scale");
             z[j] = (((Number) input).doubleValue() - model.get("mean").get(j).asDouble()) / scale;
@@ -109,6 +122,18 @@ final class FrozenModel {
         row.put("model_features", featureNames);
         row.put("feature_contributions", contribution);
         row.put("model_train_end", trainingEnd());
+    }
+
+    // Keep stored indicators in their native units. Only model inputs use the one-basis-point floor.
+    private static Object equityInput(Map<String, Object> row, String key) {
+        double sigma = Math.max((double) row.get("volatility_20"), 0.0001);
+        return switch (key) {
+            case "momentum_scaled_20" -> (double) row.get("momentum_20") / sigma;
+            case "downside_ratio_20" -> (double) row.get("downside_volatility_20") / sigma;
+            case "macd_scaled_dif" -> (double) row.get("macd_dif") / Double.parseDouble((String) row.get("value")) / sigma;
+            case "volatility_20", "rsi_14" -> row.get(key);
+            default -> throw new IllegalArgumentException("Unknown equity model input: " + key);
+        };
     }
 
     static void labelExample(Map<String, Object> row) {

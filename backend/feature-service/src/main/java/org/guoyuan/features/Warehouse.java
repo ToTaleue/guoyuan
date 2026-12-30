@@ -177,7 +177,8 @@ class Warehouse {
         if (votes && !days.isEmpty()) {
             // Two bounded reads per page. Never substitute an earlier day's vote for a missing index.
             var quotes = query("""
-                SELECT trade_date, wind_code, simulated, value, ema_50, macd_dif, feature_version,
+                SELECT trade_date, wind_code, simulated, value, ema_50, macd_dif, feature_version, momentum_20, rsi_14,
+                       toBool(has(model_features, 'momentum_scaled_20')) AS equity_inputs,
                        indicator_version, state, state_name, model_version, source_available_at,
                        available_at, sample_count, window_status
                 FROM guoyuan.daily FINAL

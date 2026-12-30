@@ -74,6 +74,9 @@ services:
       dockerfile: deploy/hub/prepare.Dockerfile
     pull_policy: never
     network_mode: none
+    environment:
+      GUOYUAN_SIGNAL_PROFILE: ${GUOYUAN_SIGNAL_PROFILE:-classic}
+      GUOYUAN_ALERT_PROFILE: ${GUOYUAN_ALERT_PROFILE:-balanced}
     volumes:
       - type: bind
         source: ${GUOYUAN_PACKAGE_DIR:-./cleaned-data/warehouse}
@@ -125,7 +128,7 @@ services:
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: prometheus
       MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: ${GUOYUAN_LOAD_HISTOGRAMS:-false}
       REPLAY_MODE: file
-      ALERT_PROFILE: balanced
+      ALERT_PROFILE: ${GUOYUAN_ALERT_PROFILE:-balanced}
       ALERT_PUBLISH: "true"
     volumes: !override
       - alert-keys:/run/guoyuan:ro

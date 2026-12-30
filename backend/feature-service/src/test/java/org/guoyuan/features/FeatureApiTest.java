@@ -72,6 +72,63 @@ class FeatureApiTest {
         assertFalse(view.has("wind_code"));
     }
 
+    @Test void firstAlertsKeepTheirOwnScoreAndAssetIdentityBelowTheWatchLine() {
+        var raw = json.readTree("""
+            {"history":{"overview":[{"code":"A.SH","day":"2026-01-02","measure":"close","watch":false,
+               "onsetAlert":true,"onsetScore":0.07}],
+             "events":[{"wind_code":"A.SH","measure":"close","watch":false,"onset_score":0.07,
+               "onset_alert":true,"onset_threshold":0.065,"onset_remaining":4,"cooldown_remaining":0}]},
+             "alerts":{"test":{"onset_study":{"fresh_before":6,"matched_control":{"fresh_before":1}}}}}
+            """);
+        var view = FeaturePayload.convert(raw, market);
+        var row = view.get("history").get("overview").get(0);
+        assertEquals(ID, row.get("assetId").asString());
+        assertEquals(BATCH, row.get("batchId").asString());
+        assertFalse(row.get("watch").asBoolean());
+        assertTrue(row.get("onsetAlert").asBoolean());
+        var event = view.get("history").get("events").get(0);
+        assertEquals(row.get("onsetScore"), event.get("onsetScore"));
+        assertEquals(0.065, event.get("onsetThreshold").asDouble());
+        assertEquals(4, event.get("onsetRemaining").asInt());
+        assertEquals(0, event.get("cooldownRemaining").asInt());
+        var study = view.get("alerts").get("test").get("onsetStudy");
+        assertEquals(6, study.get("freshBefore").asInt());
+        assertEquals(1, study.get("matchedControl").get("freshBefore").asInt());
+    }
+
+    @Test void quietReviewKeepsNullAveragePrecisionAndSeparateCounts() {
+        var raw = json.readTree("""
+            {"alerts":{"test":{"calm_review":{"notifications_enabled":false,
+              "low":{"joint":{"average_precision":null}},
+              "queues":{"risk":{"non_hits":42,"missed_segments_found":5,"calm_before":3}}}}}}
+            """);
+        var review = FeaturePayload.convert(raw, market).required("alerts").required("test").required("calmReview");
+        assertFalse(review.required("notificationsEnabled").asBoolean());
+        assertTrue(review.required("low").required("joint").required("averagePrecision").isNull());
+        var row = review.required("queues").required("risk");
+        assertEquals(42, row.required("nonHits").asInt());
+        assertEquals(5, row.required("missedSegmentsFound").asInt());
+        assertEquals(3, row.required("calmBefore").asInt());
+    }
+
+    @Test void modelFieldsReconstructEquityInputsAndKeepRawValues() {
+        var raw = json.readTree("""
+            {"wind_code":"A.SH","measure":"close","value":"120.0","volatility_20":0.01,
+             "momentum_20":-0.04,"downside_volatility_20":0.005,"macd_dif":-1.2,"rsi_14":40,
+             "model_features":["momentum_scaled_20","volatility_20","rsi_14","downside_ratio_20","macd_scaled_dif"]}
+            """);
+        var view = FeaturePayload.convert(raw, market);
+        assertEquals(-4., view.get("momentumScaled20").asDouble());
+        assertEquals(0.5, view.get("downsideRatio20").asDouble());
+        assertEquals(-1., view.get("macdScaledDif").asDouble(), 1e-12);
+        assertEquals(-1.2, view.get("macdDif").asDouble());
+        for (var field : view.get("modelFields")) assertTrue(view.get(field.asString()).isNumber());
+        var floor = json.readTree(raw.toString().replace("0.01", "0.0"));
+        assertEquals(-400., FeaturePayload.convert(floor, market).get("momentumScaled20").asDouble());
+        var missing = json.readTree(raw.toString().replace("macd_dif", "no_dif"));
+        assertThrows(IllegalStateException.class, () -> FeaturePayload.convert(missing, market));
+    }
+
     @Test void retainKnownAvailabilityWithoutReinterpretingTheBusinessDate() {
         var view = FeaturePayload.convert(json.readTree("""
             {"wind_code":"B.SH","measure":"yield","trade_date":"2026-04-24","unit":"percent",

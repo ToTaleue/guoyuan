@@ -23,6 +23,16 @@ def require(condition, detail):
         raise AssertionError(detail)
 
 
+def review_flags(group, last):
+    if "onset_alert" not in last:
+        return {}
+    low = last["onset_ready"] and last["onset_score"] is not None and last["onset_score"] <= last["onset_threshold"]
+    size = last["onset_quiet"] + 1
+    recent = sorted(group, key=lambda r: r["trade_date"])[-size:]
+    small = len(recent) == size and all(r["shock"] < last["shock_gate"] for r in recent)
+    return {"lowOnset": low, "calmLowOnset": low and small}
+
+
 def compose(service, *args, timeout=120):
     cmd = ["docker", "compose", "-f", "docker-compose.stream.yml", "exec", "-T", service, *args]
     return subprocess.check_output(cmd, timeout=timeout).decode("utf8").splitlines()
@@ -110,7 +120,30 @@ def verify(args):
             a["crossing"] == b["baseline"] and a["replay"] is True and a["simulated"] is False,
             f"Alert provenance {key}",
         )
-        require((a["crossing"] or a["new_shock"]) == b[report["profile"]], f"Rule mismatch {key}")
+        reminder = a.get("persistent_reminder", False)
+        if "watch_entry" in b:
+            require(a["watch_entry"] == b["watch_entry"], f"Watch entry mismatch {key}")
+        require(reminder == b.get("persistent_reminder", False), f"Reminder mismatch {key}")
+        first = a.get("onset_alert", False)
+        primary = a["crossing"] or a["new_shock"]
+        require(int(primary) + int(reminder) + int(first) == int(b[report["profile"]]), f"Rule mismatch {key}")
+        if report["profile"] == "discovery":
+            settings = report["onset_study"]
+            require(
+                a["onset_ready"] == b["onset_ready"] and first == b["onset_alert"]
+                and a["onset_threshold"] == settings["threshold"] and a["onset_quiet"] == settings["quiet"]
+                and a["onset_gap"] == settings["gap"] and a["onset_version"] == "episode-onset-v1",
+                f"Onset mismatch {key}",
+            )
+            score = a["onset_score"]
+            require((score is None) == (b["onset_score"] is None), f"Missing onset input {key}")
+            if score is not None:
+                require(math.isclose(score, b["onset_score"], rel_tol=1e-12, abs_tol=1e-10),
+                        f"Onset score mismatch {key}")
+        if report["profile"] in ("persistent", "discovery"):
+            require((a["crossing"] or a["new_shock"]) == b["balanced"], f"Lost primary decision {key}")
+            require(a["reminder_threshold"] == report["persistence"]["threshold"]
+                    and a["reminder_gap"] == report["persistence"]["gap"], f"Wrong reminder setting {key}")
         for name, error in maxima.items():
             expected = b["vol20" if name == "volatility_20" else name]
             require(
@@ -139,6 +172,28 @@ def verify(args):
     require(seen == (set() if args.staged else set(fired)), "Kafka publication incomplete")
     overview = []
     for group in grouped.values():
+        if report["profile"] in ("persistent", "discovery"):
+            remaining = quiet = onset_wait = 0
+            for item in sorted(group, key=lambda v: v["trade_date"]):
+                if "previous_score" not in item:
+                    remaining = quiet = onset_wait = 0
+                threshold = item["reminder_threshold"]
+                expected = (
+                    not (item["crossing"] or item["new_shock"]) and remaining == 0
+                    and item["score"] >= threshold and item.get("previous_score", 0) >= threshold
+                )
+                require(expected == item["persistent_reminder"], "Wrong reminder timing")
+                baseline = expected or item["crossing"] or item["new_shock"]
+                remaining = item["reminder_gap"] - 1 if baseline else max(0, remaining - 1)
+                require(item["cooldown_remaining"] == remaining, "Wrong committed cooldown")
+                if report["profile"] == "discovery":
+                    ready = not baseline and quiet == item["onset_quiet"]
+                    first = ready and onset_wait == 0 and item["onset_score"] > item["onset_threshold"]
+                    quiet = 0 if baseline else min(item["onset_quiet"], quiet + 1)
+                    onset_wait = item["onset_gap"] - 1 if first else max(0, onset_wait - 1)
+                    require(first == item["onset_alert"] and ready == item["onset_ready"], "Wrong first alert")
+                    require(quiet == item["quiet_observations"] and onset_wait == item["onset_remaining"],
+                            "Wrong discovery clock")
         last = max(group, key=lambda a: a["trade_date"])
         overview.append(
             {
@@ -147,6 +202,10 @@ def verify(args):
                 "day": last["trade_date"],
                 "score": last["score"],
                 "watch": last["watch"],
+                "watchEntry": last.get("watch_entry", False),
+                **({"onsetAlert": last["onset_alert"]} if "onset_alert" in last else {}),
+                **({"onsetScore": last["onset_score"]} if last.get("onset_score") is not None else {}),
+                **review_flags(group, last),
             }
         )
     overview.sort(key=lambda item: (item["code"], item["measure"]))
