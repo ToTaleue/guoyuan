@@ -1,8 +1,10 @@
 import { Icon } from './WorkspaceIcon'
 import { LoadingSpinner, LoadingText } from './Loading'
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import { Button, Drawer } from 'antd'
 import { ApiError, request } from './api'
+import { extractLineageTable, lineagePath } from './lineage/types'
 
 export type SourceLocation = { sourceId: string; row?: number; sheet?: string; column?: string; label?: string; lineageUrl?: string; batchId?: string; dataset?: string }
 export type SourceProps = { token: string; onSessionExpired: () => void }
@@ -82,7 +84,12 @@ export function SourceDetails({ location, token, onSessionExpired }: SourceProps
       <div className="source-preview-heading"><strong>原件预览</strong><span>定位行及前后 5 行</span></div>
       {previewError ? <div className="event-empty">{previewError}<button className="retry-button" onClick={() => setAttempt(value => value + 1)}>重试</button></div> : !preview ? <div className="event-empty"><LoadingText>正在读取原件内容…</LoadingText></div> : <div className="catalog-scroll source-preview"><table className="catalog-table"><thead><tr><th>行号</th>{columns.map(key => <th key={key}>{key === '原文' ? preview.header || key : key}</th>)}</tr></thead><tbody>{preview.rows.map(item => <tr key={item.row} className={item.row === row ? 'source-highlight-row' : ''}><td>{item.row}</td>{columns.map(key => <td key={key} className={item.row === row && key === column ? 'source-highlight-cell' : ''}>{item.cells[key] ?? ''}</td>)}</tr>)}</tbody></table></div>}
       {dataset && <section className="source-path"><strong>数据处理路径</strong><div className="source-stages"><span>SeaweedFS · ODS 原件</span><span>Python 清洗 · Parquet</span><span>ClickHouse · {dataset}</span><span>行情指标</span></div>{batchId && <details className="source-checksum"><summary>入库批次</summary><code>{batchId}</code></details>}</section>}
-      {lineageUrl && <div className="source-lineage-link"><a href={lineageUrl} target="_blank" rel="noreferrer">在 OpenMetadata 中查看血缘 <Icon name="arrow" size={13}/></a></div>}
+      {(dataset || lineageUrl) && (() => {
+        const targetTable = extractLineageTable(lineageUrl) ?? dataset
+        return targetTable
+          ? <div className="source-lineage-link"><Link to={lineagePath(targetTable)}>查看完整数据血缘 <Icon name="right" size={13}/></Link></div>
+          : null
+      })()}
     </>}
   </div>
 }

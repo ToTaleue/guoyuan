@@ -8,6 +8,7 @@ import { SourceDrawer, type SourceLocation } from '../SourceDetails'
 import { Icon } from '../WorkspaceIcon'
 import { LoadingText } from '../Loading'
 import { AssetBadge } from './AssetBadge'
+import { lineagePath } from '../lineage/types'
 
 const EconomicCalendar = lazy(() => import('./EconomicCalendar').then(module => ({ default: module.EconomicCalendar })))
 const IndicatorHistory = lazy(() => import('./IndicatorHistory').then(module => ({ default: module.IndicatorHistory })))
@@ -179,7 +180,7 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
     <div className="chart-footer">
       <span>{market.code} · DWD 日行情 · 点击图中日期查看日历</span>
       {sourcePoint.sourceFileId && <button className="source-link" onClick={() => setLocation({ sourceId: sourcePoint.sourceFileId, row: sourcePoint.sourceLine, label: `${market.name} · ${sourcePoint.date} · ${sourcePoint.value}`, batchId: market.batchId, dataset: 'dwd_asset_daily', lineageUrl: market.lineageUrl })}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</button>}
-      <a href={market.lineageUrl} target="_blank" rel="noreferrer">查看数据血缘 <Icon name="arrow" size={13}/></a>
+      <Link to={lineagePath('dwd_asset_daily')}>查看数据血缘 <Icon name="right" size={13}/></Link>
     </div>
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
   </section>
