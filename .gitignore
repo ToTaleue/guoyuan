@@ -1,5 +1,6 @@
-# macOS
+# macOS & Office 临时锁文件
 .DS_Store
+~$*
 
 # 本地环境配置
 .env
