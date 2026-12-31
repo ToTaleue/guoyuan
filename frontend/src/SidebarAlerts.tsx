@@ -54,23 +54,37 @@ export function SidebarAlerts({ token, onSessionExpired, open, toggle }: {
         name: row.display_name, label: triggerName(row), detail: row.new_shock ? '冲击值达到触发门槛' : '20 日波动率达到高波动阈值' }))
     }
     let timer: number | undefined
+    let polling = false
     async function refresh() {
+      if (document.hidden || polling) return
+      polling = true
       const results = await Promise.allSettled([replay(), events()])
+      polling = false
       if (signal.aborted) return
       setItems(previous => {
         const notices = results.flatMap((result, index) => result.status === 'fulfilled' ? result.value
           : previous.filter(item => item.source === (index === 0 ? 'replay' : 'event')))
         return [...new Map(notices.map(item => [item.id, item])).values()].sort((a,b) => b.date.localeCompare(a.date)).slice(0,8)
       })
-      timer = window.setTimeout(refresh, 30000)
+      if (!document.hidden) timer = window.setTimeout(refresh, 30000)
+    }
+    function visibility() {
+      window.clearTimeout(timer)
+      void refresh()
     }
     void refresh()
-    return () => { controller.abort(); window.clearTimeout(timer) }
+    document.addEventListener('visibilitychange', visibility)
+    return () => {
+      controller.abort()
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', visibility)
+    }
   }, [token, onSessionExpired])
+  useEffect(() => {
+    try { localStorage.setItem(storageKey, JSON.stringify(seen)) } catch { /* Session-only storage. */ }
+  }, [seen])
   function mark(ids: string[]) {
-    const next = [...new Set([...seen, ...ids])].slice(-500)
-    setSeen(next)
-    try { localStorage.setItem(storageKey, JSON.stringify(next)) } catch { /* Session-only storage. */ }
+    setSeen(previous => [...new Set([...previous, ...ids])].slice(-500))
   }
   const unread = items.filter(item => !seen.includes(item.id)).length
   const first = items[0]

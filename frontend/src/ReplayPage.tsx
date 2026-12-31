@@ -161,21 +161,31 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
 
   useEffect(() => {
     const controller = new AbortController()
+    let polling = false
     async function checkStatus() {
+      if (document.hidden || polling) return
+      polling = true
       try {
         const next = await request<ReplayStatus>('/api/replay/status', { signal: controller.signal, cache: 'no-store' }, token)
-        if ((next.round ?? 0) < roundRef.current) return
+        if (controller.signal.aborted || (next.round ?? 0) < roundRef.current) return
         clearRef.current(next.round ?? 0)
         setStatus(next)
       } catch (error) {
         if (controller.signal.aborted) return
         if (error instanceof ApiError && error.status === 401) onSessionExpired()
         else setStatus(null)
+      } finally {
+        polling = false
       }
     }
     void checkStatus()
-    const poll = window.setInterval(() => void checkStatus(), 2000)
-    return () => { controller.abort(); window.clearInterval(poll) }
+    const poll = window.setInterval(checkStatus, 2000)
+    document.addEventListener('visibilitychange', checkStatus)
+    return () => {
+      controller.abort()
+      window.clearInterval(poll)
+      document.removeEventListener('visibilitychange', checkStatus)
+    }
   }, [token, onSessionExpired])
 
   useEffect(() => {
@@ -184,7 +194,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     const controller = new AbortController()
     let polling = false
     async function checkHealth() {
-      if (polling) return
+      if (document.hidden || polling) return
       polling = true
       try {
         const data = await request<ChainHealth>('/api/replay/health', { signal: controller.signal, cache: 'no-store' }, token)
@@ -198,8 +208,13 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       }
     }
     void checkHealth()
-    const poll = window.setInterval(() => void checkHealth(), 5000)
-    return () => { controller.abort(); window.clearInterval(poll) }
+    const poll = window.setInterval(checkHealth, 5000)
+    document.addEventListener('visibilitychange', checkHealth)
+    return () => {
+      controller.abort()
+      window.clearInterval(poll)
+      document.removeEventListener('visibilitychange', checkHealth)
+    }
   }, [admin, mode, token, onSessionExpired])
 
   useEffect(() => {
@@ -213,6 +228,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     const controller = new AbortController()
     let socket: WebSocket
     let retry: number | undefined
+    let retryCount = 0
     let snapshotVersion = 0
     let refreshVersion = 0
     const latest = new Map<string, Quote>()
@@ -313,7 +329,11 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       socket = connection
       connection.onmessage = message => {
         if (controller.signal.aborted || socket !== connection) return
-        const data = JSON.parse(message.data) as Frame
+        let data: Frame
+        try {
+          data = JSON.parse(message.data) as Frame
+        } catch { return }
+        if (!data || typeof data !== 'object') return
         if ('round' in data && data.round != null) {
           if (data.round < roundRef.current) return
           changeRound(data.round)
@@ -321,15 +341,16 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         if (data.type === 'reset') {
           refresh()
         } else if (data.type === 'ready') {
+          retryCount = 0
           ready = true
           setConnected(true)
           refresh()
-        } else if (data.type === 'snapshot') {
+        } else if (data.type === 'snapshot' && Array.isArray(data.assets)) {
           snapshotVersion++
           mergeQuotes(data.assets)
-        } else if (data.type === 'alert.triggered') {
+        } else if (data.type === 'alert.triggered' && data.event) {
           if ((data.event.replay_round ?? 0) === roundRef.current) setWarnings(current => mergeWarnings(current, [data.event]))
-        } else if (data.type === 'news.received') {
+        } else if (data.type === 'news.received' && data.event) {
           if ((data.event.replay_round ?? 0) === roundRef.current) setNews(current => mergeNews(current, [data.event]))
         }
       }
@@ -338,7 +359,9 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         refreshVersion++
         ready = false
         setConnected(false)
-        retry = window.setTimeout(connect, 2000 + Math.random() * 1000)
+        const delay = Math.min(15000, 2000 * 2 ** retryCount + Math.random() * 1000)
+        retryCount = Math.min(3, retryCount + 1)
+        retry = window.setTimeout(connect, delay)
       }
     }
     connect()

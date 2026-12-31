@@ -260,7 +260,7 @@ function PriceHistory({ token, isAdmin, onSessionExpired }: { token: string; isA
   const [pageSize, setPageSize] = useState(() => window.matchMedia(largeScreen).matches ? 8 : 4)
   const [favoritePage, setFavoritePage] = useState(0)
   useEffect(() => {
-    localStorage.setItem(favoriteStorageKey, JSON.stringify(favoriteCodes))
+    try { localStorage.setItem(favoriteStorageKey, JSON.stringify(favoriteCodes)) } catch { /* Keep favorites in memory. */ }
   }, [favoriteCodes])
   useEffect(() => {
     const query = window.matchMedia(largeScreen)

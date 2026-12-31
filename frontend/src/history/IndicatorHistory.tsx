@@ -1,6 +1,6 @@
 import { Icon } from '../WorkspaceIcon'
 import { LoadingText } from '../Loading'
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import { Link } from 'react-router'
 import { Table } from 'antd'
 import { SourceDrawer, type SourceLocation } from '../SourceDetails'
@@ -27,7 +27,8 @@ function defaultRange(indicator: Indicator) {
   return { from: [indicator.coverage.startDate, yearAgo.toISOString().slice(0, 10)].sort()[1], through }
 }
 function ObservationChart({ points, unit }: { points: Observation[]; unit: string | null }) {
-  const [hovered, setHovered] = useState<Observation>()
+  const fillId = useId()
+  const [cursor, setCursor] = useState<number>()
   if (!points.length) return <div className="event-empty">该区间暂无观测</div>
   const values = points.map(point => point.value)
   const start = Date.parse(points[0].date), end = Date.parse(points[points.length - 1].date)
@@ -36,20 +37,31 @@ function ObservationChart({ points, unit }: { points: Observation[]; unit: strin
   const low = min - padding, high = max + padding
   const x = (date: string) => 88 + (Date.parse(date) - start) / (end - start || 1) * 774
   const y = (value: number) => 254 - (value - low) / (high - low) * 222
-  const active = hovered ?? points[points.length - 1]
+  const last = points.length - 1
+  const index = Math.min(cursor ?? last, last)
+  const active = points[index]
   return <div className="indicator-plot">
     <header className="indicator-reading"><strong title={formatValue(active.value)}>{formatCompact(active.value)}</strong><span>{unit ?? '单位未标注'}</span><small>{active.date}</small></header>
-    <svg viewBox="0 0 880 290" role="img" aria-label="指标历史观测折线图" onPointerMove={event => {
-      const bounds = event.currentTarget.getBoundingClientRect()
-      const target = start + ((event.clientX - bounds.left) / bounds.width * 880 - 88) / 774 * (end - start)
-      setHovered(points.reduce((closest, point) => Math.abs(Date.parse(point.date) - target) < Math.abs(Date.parse(closest.date) - target) ? point : closest))
-    }} onPointerLeave={() => setHovered(undefined)}>
+    <svg viewBox="0 0 880 290" role="slider" tabIndex={0} aria-label="指标历史观测折线图"
+      aria-valuemin={0} aria-valuemax={last} aria-valuenow={index}
+      aria-valuetext={`${active.date}，${formatCompact(active.value)} ${unit ?? ''}`.trim()}
+      onPointerMove={event => {
+        const bounds = event.currentTarget.getBoundingClientRect()
+        const target = start + ((event.clientX - bounds.left) / bounds.width * 880 - 88) / 774 * (end - start)
+        setCursor(points.reduce((closest, point, i) => Math.abs(Date.parse(point.date) - target) < Math.abs(Date.parse(points[closest].date) - target) ? i : closest, 0))
+      }} onPointerLeave={() => setCursor(undefined)} onBlur={() => setCursor(undefined)}
+      onFocus={() => setCursor(current => current ?? last)} onKeyDown={event => {
+        const move: Record<string, number | undefined> = {
+          Home: 0, End: last, ArrowLeft: Math.max(0, index - 1), ArrowRight: Math.min(last, index + 1), Escape: undefined,
+        }
+        if (Object.hasOwn(move, event.key)) { event.preventDefault(); setCursor(move[event.key]) }
+      }}>
       {Array.from({ length: 5 }, (_, index) => {
         const value = low + index / 4 * (high - low), yy = y(value)
         return <g key={index}><line x1="88" x2="862" y1={yy} y2={yy} stroke="var(--border)"/><text x="80" y={yy + 4} textAnchor="end" fill="var(--muted)" fontSize="11">{Number(value.toPrecision(5)).toLocaleString()}</text></g>
       })}
-      <defs><linearGradient id="observation-fill" x2="0" y2="1"><stop stopColor="var(--accent)" stopOpacity=".17"/><stop offset="1" stopColor="var(--accent)" stopOpacity=".01"/></linearGradient></defs>
-      <polygon fill="url(#observation-fill)" points={`88,254 ${points.map(point => `${x(point.date)},${y(point.value)}`).join(' ')} ${x(points[points.length - 1].date)},254`}/>
+      <defs><linearGradient id={fillId} x2="0" y2="1"><stop stopColor="var(--accent)" stopOpacity=".17"/><stop offset="1" stopColor="var(--accent)" stopOpacity=".01"/></linearGradient></defs>
+      <polygon fill={`url(#${fillId})`} points={`88,254 ${points.map(point => `${x(point.date)},${y(point.value)}`).join(' ')} ${x(points[points.length - 1].date)},254`}/>
       <polyline fill="none" stroke="var(--accent)" strokeWidth="1.8" points={points.map(point => `${x(point.date)},${y(point.value)}`).join(' ')}/>
       <line x1={x(active.date)} x2={x(active.date)} y1="32" y2="254" stroke="var(--muted)" strokeDasharray="4 4"/>
       <circle cx={x(active.date)} cy={y(active.value)} r="4" fill="var(--accent)"/>

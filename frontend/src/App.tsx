@@ -7,6 +7,7 @@ import { clearMarketCache, prefetchMarkets } from './history/market-data'
 import { calendarQualityPath, clearPageData, datasetPath, loadPageData, publishersPath } from './page-data'
 import { loadFirstContent } from './content/content-data'
 import { Icon, type IconName } from './WorkspaceIcon'
+import { ErrorBoundary } from './ErrorBoundary'
 import { LoadingSpinner, LoadingText } from './Loading'
 import './history/market.css'
 import './workspace.css'
@@ -37,9 +38,9 @@ async function prefetchPage(path: string, token: string, isAdmin: boolean) {
   if (!isAdmin && adminPaths.includes(path)) return
   switch (path) {
     case '/': await Promise.allSettled([loadHome(), ...(isAdmin ? [loadPageData(datasetPath, token)] : []), prefetchMarkets(token)]); break
-    case '/regime': await loadRegime(); break
-    case '/alerts': await loadAlerts(); break
-    case '/features': await loadFeatures(); break
+    case '/regime': await Promise.allSettled([loadRegime()]); break
+    case '/alerts': await Promise.allSettled([loadAlerts()]); break
+    case '/features': await Promise.allSettled([loadFeatures()]); break
     case '/history':
       await Promise.allSettled([loadHistory(), import('./history/EconomicCalendar'), prefetchMarkets(token)])
       break
@@ -86,27 +87,35 @@ function navigationFor(isAdmin: boolean) {
     (featuresEnabled || !['/regime','/alerts','/features','/replay'].includes(page.path)))
 }
 
+function readPreference(key: string): string | null {
+  try { return localStorage.getItem(key) } catch { return null }
+}
+
+function clearSession() {
+  try { sessionStorage.removeItem(sessionKey) } catch { /* Storage may be unavailable. */ }
+}
+
 function readSession(): Session | null {
   try {
     const session = JSON.parse(sessionStorage.getItem(sessionKey) ?? 'null') as Session | null
     if (session && typeof session.accessToken === 'string' && session.expiresAt > Date.now()) return session
   } catch {
-    sessionStorage.removeItem(sessionKey)
+    clearSession()
   }
   return null
 }
 
 export function App() {
   const location = useLocation()
-  const [dark, setDark] = useState(() => localStorage.getItem('guoyuan.appearance') === 'dark')
-  const [collapsed, setCollapsed] = useState(() => localStorage.getItem('guoyuan.nav') === 'collapsed')
+  const [dark, setDark] = useState(() => readPreference('guoyuan.appearance') === 'dark')
+  const [collapsed, setCollapsed] = useState(() => readPreference('guoyuan.nav') === 'collapsed')
   const [navOpen, setNavOpen] = useState(false)
   const [alertsOpen, setAlertsOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
   const [createAccountOpen, setCreateAccountOpen] = useState(false)
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-    localStorage.setItem('guoyuan.appearance', dark ? 'dark' : 'light')
+    try { localStorage.setItem('guoyuan.appearance', dark ? 'dark' : 'light') } catch { /* Keep the in-memory preference. */ }
   }, [dark])
   useEffect(() => { setAlertsOpen(false); setAccountOpen(false); setNavOpen(false) }, [location.key])
   useEffect(() => {
@@ -127,7 +136,7 @@ export function App() {
   const navigation = navigationFor(isAdmin)
   const forbidden = <Result status="403" title="无权访问" subTitle="该页面仅对管理员开放。" extra={<Link to="/">返回首页</Link>} />
   const logout = useCallback(() => {
-    sessionStorage.removeItem(sessionKey)
+    clearSession()
     clearMarketCache()
     clearPageData()
     setSession(null)
@@ -136,7 +145,7 @@ export function App() {
     setCreateAccountOpen(false)
   }, [])
   const onLogin = (next: Session) => {
-    sessionStorage.setItem(sessionKey, JSON.stringify(next))
+    try { sessionStorage.setItem(sessionKey, JSON.stringify(next)) } catch { /* Keep the in-memory session. */ }
     setSession(next)
   }
   useEffect(() => {
@@ -188,7 +197,7 @@ export function App() {
         <div className="workspace-brand-row">
           <Link to="/" className="workspace-brand" aria-label="国元市场状态监控"><img src="/mark.svg" width="40" height="40" alt=""/><span className="workspace-brand-text">国元<small>市场状态监控</small></span></Link>
           <button className="workspace-icon-button" title={collapsed ? undefined : '折叠导航'} aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => {
-            localStorage.setItem('guoyuan.nav', collapsed ? 'expanded' : 'collapsed')
+            try { localStorage.setItem('guoyuan.nav', collapsed ? 'expanded' : 'collapsed') } catch { /* Keep the in-memory preference. */ }
             setCollapsed(!collapsed)
           }}><Icon name={collapsed ? 'expand' : 'panel'}/></button>
         </div>
@@ -218,21 +227,23 @@ export function App() {
       </aside>
       <main className="workspace-content">
         <div className="workspace-page" key={location.pathname + (['/history','/features'].includes(location.pathname) ? location.search : '')}>
-          <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
-            <Routes>
-              <Route index element={<HomePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
-              {featuresEnabled && <Route path="/regime" element={<RegimePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>}
-              {featuresEnabled && <Route path="/alerts" element={<AlertsPage token={session.accessToken} onSessionExpired={logout}/>}/>}
-              <Route path="/history" element={<MarketHistory isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
-              {featuresEnabled && <Route path="/features" element={<FeaturePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>}
-              {featuresEnabled && <Route path="/replay" element={<ReplayPage session={session} onSessionExpired={logout}/>}/>}
-              <Route path="/content" element={<ContentWorkspace isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
-              <Route path="/catalog" element={isAdmin ? <DatasetCatalog token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
-              <Route path="/monitoring" element={isAdmin ? <MonitoringPage dark={dark} token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
-              <Route path="/lineage" element={isAdmin ? <LineagePage token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
-              <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回首页</Link>} />}/>
-            </Routes>
-          </Suspense>
+          <ErrorBoundary>
+            <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
+              <Routes>
+                <Route index element={<HomePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
+                {featuresEnabled && <Route path="/regime" element={<RegimePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>}
+                {featuresEnabled && <Route path="/alerts" element={<AlertsPage token={session.accessToken} onSessionExpired={logout}/>}/>}
+                <Route path="/history" element={<MarketHistory isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
+                {featuresEnabled && <Route path="/features" element={<FeaturePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>}
+                {featuresEnabled && <Route path="/replay" element={<ReplayPage session={session} onSessionExpired={logout}/>}/>}
+                <Route path="/content" element={<ContentWorkspace isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
+                <Route path="/catalog" element={isAdmin ? <DatasetCatalog token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
+                <Route path="/monitoring" element={isAdmin ? <MonitoringPage dark={dark} token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
+                <Route path="/lineage" element={isAdmin ? <LineagePage token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
+                <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回首页</Link>} />}/>
+              </Routes>
+            </Suspense>
+          </ErrorBoundary>
         </div>
       </main>
       {createAccountOpen && isAdmin && <Suspense fallback={null}>

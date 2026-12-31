@@ -17,6 +17,85 @@ async function login(page: Page, path: string, roles?: string[]) {
   await expect(page.getByRole('button', { name: '账户菜单' })).toBeVisible()
 }
 
+test('applies the saved dark theme before the app script loads', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('guoyuan.appearance', 'dark'))
+  await page.route('**/assets/*.js', route => route.abort())
+  await page.goto(url!)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('#root')).toBeEmpty()
+  await page.unroute('**/assets/*.js')
+  await login(page, '/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '账户菜单' }).click()
+  await page.getByRole('button', { name: '外观 深色' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('guoyuan.appearance'))).toBe('light')
+})
+
+test('keeps preferences and login usable when browser storage fails', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      Object.defineProperty(Storage.prototype, method, {
+        value: () => { throw new DOMException('Storage unavailable', 'SecurityError') },
+      })
+    }
+  })
+  await login(page, '/history', ['USER'])
+  await page.getByRole('button', { name: '折叠导航' }).click()
+  await expect(page.getByRole('button', { name: '展开导航' })).toBeVisible()
+  await page.getByRole('button', { name: '账户菜单' }).click()
+  await page.getByRole('button', { name: '外观 浅色' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await expect(page.getByLabel('用户名')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('recovers navigation after a lazy route fails to load', async ({ page }) => {
+  await page.route('**/assets/ReplayPage-*.js', route => route.abort())
+  await login(page, '/replay', ['USER'])
+  await expect(page.getByText('页面加载异常')).toBeVisible()
+  await expect(page.getByRole('button', { name: '刷新页面' })).toBeVisible()
+  await page.getByRole('link', { name: '返回首页' }).click()
+  await expect(page.getByRole('heading', { name: '市场概况' })).toBeVisible()
+  await expect(page.getByText('页面加载异常')).toHaveCount(0)
+})
+
+test('pauses replay and sidebar requests while hidden and refreshes on return', async ({ page }) => {
+  const calls = { status: 0, health: 0, alerts: 0 }
+  await page.clock.install()
+  await page.route('**/api/replay/status', r => {
+    calls.status++
+    return r.fulfill({ json: { mode: 'file', phase: 'READY' } })
+  })
+  await page.route('**/api/replay/health', r => {
+    calls.health++
+    return r.fulfill({ json: {} })
+  })
+  await page.route('**/api/features/v1/latest', r => {
+    calls.alerts++
+    return r.fulfill({ json: { batchId: 'fixture', assets: [] } })
+  })
+  await page.route('**/api/replay/latest', r => r.fulfill({ json: { assets: [] } }))
+  await page.route('**/api/replay/{news,alerts}/recent', r => r.fulfill({ json: [] }))
+  await page.routeWebSocket('**/ws/replay', socket => socket.send(JSON.stringify({ type: 'ready' })))
+  await login(page, '/replay', ['ADMIN'])
+  await expect(page.getByText('推送已连接')).toBeVisible()
+  await expect.poll(() => Object.values(calls).every(count => count > 0)).toBe(true)
+  const visibility = (hidden: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await visibility(true)
+  const baseline = { ...calls }
+  await page.clock.fastForward(31_000)
+  expect(calls).toEqual(baseline)
+  await visibility(false)
+  await expect.poll(() => calls).toEqual({ status: baseline.status + 1, health: baseline.health + 1, alerts: baseline.alerts + 1 })
+})
+
 test('compares matching trading dates, excludes yields from rankings and opens the right asset', async ({ page }) => {
   const series = (windCode: string, name: string, values: number[], measure = 'close') => ({
     asset: { assetId: windCode, windCode, name, startDate: '2026-04-01', measure, unit: 'index_points', assetClass: '指数' },
@@ -82,6 +161,8 @@ test('only reserves a reading pane when the content list has a selection', async
 })
 
 test('degrades health polling without blocking quotes and expires on 401', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
   let polls = 0
   await page.route('**/api/replay/status', r => r.fulfill({ json: { mode: 'file', phase: 'SENT' } }))
   await page.route('**/api/replay/latest', r => r.fulfill({ json: { assets: [{
@@ -93,8 +174,14 @@ test('degrades health polling without blocking quotes and expires on 401', async
     expect(r.request().headers().authorization).toBe('Bearer fixture-token')
     return r.fulfill({ status: ++polls === 1 ? 503 : 401, json: {} })
   })
-  await page.routeWebSocket('**/ws/replay', socket => socket.send(JSON.stringify({ type: 'ready' })))
+  await page.routeWebSocket('**/ws/replay', socket => {
+    socket.send('{malformed')
+    socket.send('null')
+    socket.send(JSON.stringify({ type: 'ready' }))
+  })
   await login(page, '/replay', ['ADMIN'])
+  await expect(page.getByText('推送已连接')).toBeVisible()
+  expect(errors).toEqual([])
   await expect.poll(() => polls).toBe(1)
   await expect(page.getByRole('button', { name: /链路状态/ })).toContainText('暂不可用')
   await expect(page.locator('.replay-quotes tbody tr[data-row-key]').first()).toContainText('测试指数')
@@ -105,6 +192,7 @@ test('degrades health polling without blocking quotes and expires on 401', async
   await expect(page.getByRole('dialog')).toContainText('WebSocket')
   await expect(page.getByLabel('用户名')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(errors).toEqual([])
 })
 
 test('administrator creates accounts with validation, success and conflict feedback', async ({ page }) => {
@@ -189,8 +277,8 @@ for (const roles of [['USER'], undefined]) {
     await page.route('**/api/data/assets/summary', r => r.fulfill({ json: { batchId: 'fixture', assets: [{ asset, points: [point] }] } }))
     await page.route('**/api/data/assets/1/daily**', r => r.fulfill({ json: { batchId: 'fixture', from: asset.startDate, points: [point] } }))
     await page.route('**/api/data/calendar**', r => r.fulfill({ json: { date: '2025-10-31', events: [], batchId: 'fixture' } }))
-    await page.route('**/api/data/indicators', r => r.fulfill({ json: [{ indicatorId: '1', code: 'fixture', name: '测试指标', frequency: 'daily', unit: '点', coverage: { startDate: '2025-10-31', endDate: '2025-10-31', rowCount: 1 } }] }))
-    await page.route('**/api/data/indicators/1/observations?*', r => r.fulfill({ json: { indicatorId: '1', from: '2025-10-31', to: '2025-11-01', batchId: 'fixture', points: [{ date: '2025-10-31', value: 10, sourceFileId: 'fixture-source', sourceSheet: 'X01', sourceRow: 2, sourceColumn: 'A' }] } }))
+    await page.route('**/api/data/indicators', r => r.fulfill({ json: [{ indicatorId: '1', code: 'fixture', name: '测试指标', frequency: 'daily', unit: '点', coverage: { startDate: '2025-10-30', endDate: '2025-10-31', rowCount: 2 } }] }))
+    await page.route('**/api/data/indicators/1/observations?*', r => r.fulfill({ json: { indicatorId: '1', from: '2025-10-30', to: '2025-11-01', batchId: 'fixture', points: [{ date: '2025-10-30', value: 8, sourceFileId: 'fixture-source', sourceSheet: 'X01', sourceRow: 2, sourceColumn: 'A' }, { date: '2025-10-31', value: 10, sourceFileId: 'fixture-source', sourceSheet: 'X01', sourceRow: 3, sourceColumn: 'A' }] } }))
     let phase = 'READY'
     let round = 1
     const controls: string[] = []
@@ -224,8 +312,22 @@ for (const roles of [['USER'], undefined]) {
     await expect(page.getByRole('button', { name: /源文件/ })).toHaveCount(0)
     await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
     await page.getByRole('tab', { name: '指标观测' }).click()
-    await expect(page.getByRole('img', { name: '指标历史观测折线图' })).toBeVisible()
-    await page.getByText('观测明细 · 1 条').click()
+    const observation = page.getByRole('slider', { name: '指标历史观测折线图' })
+    await observation.focus()
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await observation.press('ArrowLeft')
+    await expect(observation).toHaveAttribute('aria-valuetext', '2025-10-30，8 点')
+    await expect(page.locator('.indicator-reading')).toContainText('2025-10-30')
+    await observation.press('ArrowRight')
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await observation.press('Home')
+    await expect(observation).toHaveAttribute('aria-valuenow', '0')
+    await observation.press('End')
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await observation.press('Home')
+    await observation.press('Escape')
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await page.getByText('观测明细 · 2 条').click()
     await expect(page.getByRole('columnheader', { name: '观测日期' })).toBeVisible()
     await expect(page.getByRole('columnheader', { name: '源行列' })).toHaveCount(0)
     await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
