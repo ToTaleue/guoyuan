@@ -69,6 +69,7 @@ services:
       retries: 40
 
   import-history:
+    image: &history-image guoyuan-history:${COMPOSE_PROJECT_NAME:-guoyuan-warehouse}
     build: &history-build
       context: .
       dockerfile: deploy/init/history.Dockerfile
@@ -97,6 +98,7 @@ services:
 
   import-content:
     profiles: [content-delivery]
+    image: *history-image
     build: *history-build
     entrypoint: ["python", "-u", "/app/content_delivery.py"]
     command: ["restore"]
@@ -161,6 +163,7 @@ services:
       retries: 20
 
   auth-db-init:
+    image: *history-image
     build: *history-build
     entrypoint: ["python", "-u", "/app/init_auth_database.py"]
     environment:
@@ -254,16 +257,6 @@ services:
       GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80},http://localhost:${GUOYUAN_FRONTEND_PORT:-80}}
       GUOYUAN_PUSH_DEMO_ENABLED: ${GUOYUAN_PUSH_DEMO_ENABLED:-false}
     healthcheck: *backend-healthcheck
-
-  sentinel-dashboard:
-    profiles: [ops]
-    build:
-      context: ./deploy/sentinel
-    environment:
-      AUTH_USERNAME: ${GUOYUAN_SENTINEL_USERNAME:-sentinel}
-      AUTH_PASSWORD: ${GUOYUAN_SENTINEL_PASSWORD:-}
-    ports:
-      - "127.0.0.1:${GUOYUAN_SENTINEL_PORT:-18885}:8080"
 
   api-gateway:
     build:

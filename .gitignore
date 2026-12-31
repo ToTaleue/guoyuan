@@ -32,3 +32,6 @@ __pycache__/
 /stream-frontend/dist/
 /stream-frontend/playwright-report/
 /stream-frontend/test-results/
+
+# 本地交付视频（大文件不入仓）
+/final/*.mp4
