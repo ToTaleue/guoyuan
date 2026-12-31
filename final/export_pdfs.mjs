@@ -527,6 +527,15 @@ try {
     await page.waitForTimeout(150)
 
     const outPath = resolve(outDir, job.outFile)
+    if (job.outFile.startsWith('01-')) {
+      const portableHtml = fullHtml.replaceAll(
+        pathToFileURL(resolve(__dirname, 'assets')).href,
+        '../assets'
+      )
+      const htmlOutPath = outPath.replace(/\.pdf$/, '.html')
+      writeFileSync(htmlOutPath, portableHtml, 'utf8')
+      console.log(`exported ${htmlOutPath}`)
+    }
     await page.pdf({
       path: outPath,
       format: 'A4',
