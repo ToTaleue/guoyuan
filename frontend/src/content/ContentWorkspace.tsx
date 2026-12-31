@@ -384,7 +384,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
       <button type="button" aria-pressed={!source} onClick={() => update({ sourceType: '' })}>全部</button>
       {Object.entries(sources).map(([key, data]) => <button type="button" key={key} aria-pressed={source === key} onClick={() => update({ sourceType: key })}>{data.name}</button>)}
     </div>
-    <div className={`cp-workspace${showInline ? ' cp-workspace-split' : ''}`}>
+    <div className={`cp-workspace${showInline && selected ? ' cp-workspace-split' : ''}`}>
       <section className="cp-results" aria-label="资讯结果">
         <div className="cp-list-top"><div className="cp-list-label">
           <span>{query ? '搜索结果' : '资讯列表'}</span>
