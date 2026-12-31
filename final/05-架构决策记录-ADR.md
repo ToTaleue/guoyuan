@@ -13,7 +13,7 @@
 | ADR-005 | 数据生命周期与清理 | 已采纳 | **拒绝自动 TTL 删除**，改为 SHA-256 归档后人工回收 |
 | ADR-006 | 三路实时推送与落库时序 | 已采纳 | 行情**并行双写**、预警 **Outbox 先落库**、资讯**旁路环形缓冲** |
 | ADR-007 | 两级缓存与异步刷新 | 已采纳 | 历史/特征 **Caffeine** + 资讯目录 `refreshAfterWrite=30s` + **Redis TTL 15 s** |
-| ADR-008 | 监控前端展现方式 | 已采纳 | 主工作台用**原生图表**（经 Grafana 代理查 Prometheus），替代 iframe 嵌入 |
+| ADR-008 | 监控前端展现与代理方式 | 已采纳 | 主工作台用**原生图表**，经网关管理员受限只读代理直查 Prometheus（移除 Grafana 容器） |
 | ADR-009 | 服务注册与发现边界 | 已采纳 | 核心业务服务走 **Nacos**，回放与流式链路走 **Compose 容器名直连** |
 
 ---
@@ -67,15 +67,15 @@
 
 - **背景**：JMeter 基线压测 150 线程全局 p95 为 **452 ms**，热点为 `/api/data/sources`（1,568 ms）、`history`（695 ms）、`importance`（503 ms）。
 - **决策**：`data-service` 对不可变历史批次与特征读路径加 Caffeine（8 MiB / 10 min，命中核对发布批次），对 950,335 条资讯聚合目录加 `LoadingCache`（`refreshAfterWrite=30s`、`expireAfterWrite=120s`）；`feature-service` 最新快照用 Redis（TTL 15 s，故障回退 ClickHouse）。
-- **理由与取舍**：预热稳态 150/200 线程全局 p95 降至 **16 ms**，`≥50 ms` 从 3,358 次归零。代价为资讯目录最多存在 30 秒最终一致窗口（结构化数据仍实时感知批次切换）。
+- **理由与取舍**：预热稳态 150/200 线程全局 p95 由 452 ms 降至 **16 ms**（`09adac0` 最终复验进一步达 **10 / 9 ms**），`≥50 ms` 从 3,358 次归零。代价为资讯目录最多存在 30 秒最终一致窗口（结构化数据仍实时感知批次切换）。
 - **证据**：[04-性能优化与压测报告](04-性能优化与压测报告.md#3-api-响应时间优化与-jmeter-对照)、`SourceCatalogController.java`、`Projection.java`。
 
-### ADR-008：主工作台监控页改为原生图表视图（保留 Grafana 代理）
+### ADR-008：主工作台采用原生监控图表并切换为网关只读 Prometheus 代理（移除 Grafana）
 
-- **背景**：原运行监控页嵌入 Grafana iframe，存在视觉风格割裂、主题切换不连贯及二次交互摩擦。
-- **决策**：PR #39 新增原生监控页（`MonitoringPage.tsx`），通过 Grafana 同源数据源代理（`/grafana/api/datasources/proxy/uid/prometheus/...`）查询 Prometheus，同时保留 `/grafana/d/guoyuan/services` 独立运维看板链接。
-- **理由与取舍**：统一工作台交互并支持服务卡片聚焦、占比视图与 JVM/HikariCP 表格，同时不直接暴露 Prometheus 且保留 Grafana 排障能力。代价为原生监控页仍依赖 Grafana 容器提供的代理通道。
-- **证据**：`frontend/src/monitoring/`、`stream-frontend/tests/workbench-monitoring.spec.ts`、[监控截图](04-性能优化与压测报告.md#6-监控仪表盘截图)。
+- **背景**：原运行监控页嵌入 Grafana iframe，存在视觉风格割裂、主题切换不连贯及二次交互摩擦；同时独立 Grafana 容器在仅承担数据源转发时属于冗余开销。
+- **决策**：PR #39 新增原生监控页（`MonitoringPage.tsx`），PR #41 进一步移除集成栈中的 Grafana 容器，改由 `api-gateway` 提供仅管理员可访问的受限只读代理路由（`GET /api/monitoring/prometheus/query`、`query_range` → Prometheus `/api/v1/*`，剥离认证头）。
+- **理由与取舍**：统一工作台交互并支持服务卡片聚焦、占比视图与 JVM/HikariCP 表格，不向浏览器直接暴露 Prometheus 端口，同时减少离线镜像数量与容器内存开销。代价为不再内置 Grafana 自由拖拽仪表盘编辑器（压测期保留的 Grafana 独立看板归档截图仍收录于压测报告）。
+- **证据**：`frontend/src/monitoring/`、`backend/api-gateway/src/main/resources/application.yml`、`stream-frontend/tests/workbench-monitoring.spec.ts`、[监控截图](04-性能优化与压测报告.md#6-监控仪表盘截图)。
 
 ### ADR-009：核心业务服务走 Nacos，流式与回放链路固定容器名直连
 
