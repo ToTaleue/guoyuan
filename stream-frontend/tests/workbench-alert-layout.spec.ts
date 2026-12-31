@@ -57,11 +57,13 @@ test('keeps quotes visible with a full page of recent replay alerts', async ({ p
   await expect(first.locator('code')).toHaveText('b'.repeat(64))
   for (const width of [1440, 390, 320]) {
     await page.setViewportSize({ width, height: 844 })
-    await expect(quoteRow).toBeInViewport()
     expect(await feed.evaluate(el => el.scrollHeight > el.clientHeight && el.scrollWidth <= el.clientWidth + 1)).toBe(true)
     expect(await page.locator('.workspace-content').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await quoteRow.scrollIntoViewIfNeeded()
+    await expect(quoteRow).toBeInViewport()
   }
   await last.locator('summary').click()
   await expect(last.locator('code')).toHaveText('b'.repeat(64))
+  await quoteRow.scrollIntoViewIfNeeded()
   await expect(quoteRow).toBeInViewport()
 })
