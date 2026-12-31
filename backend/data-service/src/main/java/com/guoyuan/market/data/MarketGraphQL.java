@@ -16,9 +16,11 @@ import graphql.schema.DataFetchingEnvironment;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.graphql.data.method.annotation.Argument;
+import org.springframework.graphql.data.method.annotation.ContextValue;
 import org.springframework.graphql.data.method.annotation.GraphQlExceptionHandler;
 import org.springframework.graphql.data.method.annotation.QueryMapping;
 import org.springframework.graphql.execution.ErrorType;
+import org.springframework.graphql.server.WebGraphQlInterceptor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Controller;
@@ -61,8 +63,24 @@ class MarketGraphQL {
         });
     }
 
+    @Bean
+    static WebGraphQlInterceptor gatewayRoleContext() {
+        return (request, chain) -> {
+            boolean admin = "true".equals(request.getHeaders().getFirst("X-Guoyuan-Administrator"));
+            request.configureExecutionInput((input, builder) -> builder.graphQLContext(Map.of("administrator", admin)).build());
+            return chain.next(request);
+        };
+    }
+
+    private static void requireAdmin(Boolean administrator) {
+        if (!Boolean.TRUE.equals(administrator)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator access required");
+        }
+    }
+
     @QueryMapping
-    List<DatasetController.Dataset> datasets() {
+    List<DatasetController.Dataset> datasets(@ContextValue(name = "administrator", required = false) Boolean administrator) {
+        requireAdmin(administrator);
         return datasets.datasets();
     }
 
@@ -95,7 +113,8 @@ class MarketGraphQL {
     }
 
     @QueryMapping
-    DataQualityController.Report dataQuality() {
+    DataQualityController.Report dataQuality(@ContextValue(name = "administrator", required = false) Boolean administrator) {
+        requireAdmin(administrator);
         return quality.report();
     }
 
@@ -164,6 +183,7 @@ class MarketGraphQLErrors {
         var code = error.getStatusCode().value();
         var type = switch (code) {
             case 400, 409 -> ErrorType.BAD_REQUEST;
+            case 403 -> ErrorType.FORBIDDEN;
             case 404 -> ErrorType.NOT_FOUND;
             default -> ErrorType.INTERNAL_ERROR;
         };

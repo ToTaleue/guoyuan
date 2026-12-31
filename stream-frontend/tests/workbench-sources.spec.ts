@@ -66,7 +66,10 @@ test('reconciles the release source files and opens their evidence from the work
 
   console.log(`发布包与目录已对上 ${files.length} 份文件`)
 
+  await page.getByRole('button', { name: '逐文件核对' }).click()
+  await expect(page).toHaveURL(/tab=files/)
   const table = page.locator('.source-file-table')
+  await expect(table).toBeVisible()
   const dialog = page.getByRole('dialog')
   const search = page.getByRole('textbox', { name: '搜索源文件' })
   for (const category of categories) {

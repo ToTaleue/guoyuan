@@ -12,7 +12,6 @@ export default defineConfig(({ mode }) => {
       port: 5173,
       strictPort: true,
       proxy: {
-        '^/grafana(?:/|$)': { target: env.GUOYUAN_GRAFANA_ORIGIN || 'http://127.0.0.1:13000' },
         '^/api(?:/|$)': { target: gateway },
         '^/ws(?:/|[?]|$)': { target: gateway, ws: true },
       },

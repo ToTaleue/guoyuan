@@ -234,7 +234,11 @@ services:
       replay-jobmanager: {condition: service_healthy}
       replay-taskmanager: {condition: service_started}
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8080/status >/dev/null"]
+      test:
+        - CMD-SHELL
+        - >-
+          status=$$(curl -fsS http://127.0.0.1:8080/status) &&
+          printf "%s\n" "$$status" | grep -Eq '"phase"[[:space:]]*:[[:space:]]*"(READY|RUNNING|SENT|RESETTING)"'
       interval: 2s
       timeout: 2s
       retries: 30
@@ -300,7 +304,7 @@ services:
       GUOYUAN_REPLAY_ROUNDS_ENABLED: "true"
       GUOYUAN_REPLAY_LIVE_QUOTES_ENABLED: ${REPLAY_LIVE_QUOTES_ENABLED:-true}
       GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS: ${GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS:-40}
-      GUOYUAN_REPLAY_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80}}
+      GUOYUAN_REPLAY_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80},http://localhost:${GUOYUAN_FRONTEND_PORT:-80}}
       SPRING_DATA_REDIS_HOST: redis
       SPRING_DATA_REDIS_TIMEOUT: 650ms
       SPRING_DATA_REDIS_CONNECT_TIMEOUT: 650ms

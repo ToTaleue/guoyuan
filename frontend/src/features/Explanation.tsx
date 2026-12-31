@@ -1,3 +1,4 @@
+import { stateColor } from './data'
 import { useState } from 'react'
 import { fmt, pct, useQuery, type FeatureRow, type Reader } from './data'
 import type { Entry } from './Catalog'
@@ -82,7 +83,7 @@ function LocalExplanation({ row, labels }: { row: FeatureRow; labels: Map<string
         <div key={field}>
           <span title={field}>{labels.get(field) || field}</span>
           <div><i style={{ width: (50 * Math.abs(value) / strongest) + '%',
-            [value < 0 ? 'right' : 'left']: '50%', background: value < 0 ? '#c0801d' : 'var(--fh-accent)' }}/></div>
+            [value < 0 ? 'right' : 'left']: '50%', background: stateColor(value < 0 ? row.runnerUpName : row.stateName) }}/></div>
           <b>{value > 0 ? '+' : ''}{fmt(value, 4)}</b>
         </div>)}
     </div>

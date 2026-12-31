@@ -49,7 +49,7 @@ export const ReplayChart = memo(function ReplayChart({ assetKey, name, measure, 
     const colors = styles()
     const chart = createChart(element, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: colors.background }, textColor: colors.text, fontFamily: 'Inter, sans-serif', attributionLogo: true },
+      layout: { background: { type: ColorType.Solid, color: colors.background }, textColor: colors.text, fontFamily: 'Inter, sans-serif', attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: colors.grid, style: LineStyle.Dashed } },
       rightPriceScale: { borderColor: colors.grid, scaleMargins: { top: 0.14, bottom: 0.12 } },
       timeScale: { borderColor: colors.grid, minBarSpacing: 0.25, rightOffset: 2, shiftVisibleRangeOnNewBar: false },
@@ -170,7 +170,7 @@ export const ReplayChart = memo(function ReplayChart({ assetKey, name, measure, 
     function drawMarkers(next: ReplayPoint[], alerts: ReplayAlertMarker[]) {
       const dates = new Set(next.map(point => point.time))
       const updated: SeriesMarker<Time>[] = alerts.filter(item => dates.has(item.time)).map(item => ({
-        time: item.time, position: 'aboveBar', color: '#d93025', shape: 'circle', text: item.label,
+        time: item.time, position: 'aboveBar', color: getComputedStyle(document.documentElement).getPropertyValue('--risk-high').trim() || '#D97706', shape: 'arrowDown', text: '▲ ' + item.label,
       }))
       if (updated.length === visibleMarkers.length && updated.every((item, index) =>
         item.time === visibleMarkers[index].time && item.text === visibleMarkers[index].text)) return
@@ -208,6 +208,9 @@ export const ReplayChart = memo(function ReplayChart({ assetKey, name, measure, 
 
     const appearance = new MutationObserver(() => {
       const next = styles()
+      const markerColor = getComputedStyle(document.documentElement).getPropertyValue('--risk-high').trim()
+      visibleMarkers = visibleMarkers.map(marker => ({ ...marker, color: markerColor }))
+      markers.setMarkers(visibleMarkers)
       chart.applyOptions({
         layout: { background: { type: ColorType.Solid, color: next.background }, textColor: next.text },
         grid: { horzLines: { color: next.grid } },

@@ -80,6 +80,25 @@ class AuthApiTest {
     }
 
     @Test
+    void logoutClearsTheWebSocketCookieEvenWithoutAValidToken() throws Exception {
+        var logout = http.send(HttpRequest.newBuilder(uri("logout"))
+                        .header("Sec-Fetch-Site", "same-origin")
+                        .header("Authorization", "Bearer expired-token")
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(logout.statusCode()).isEqualTo(204);
+        assertThat(logout.headers().firstValue("Set-Cookie").orElseThrow())
+                .contains("guoyuan_ws=;", "Max-Age=0", "HttpOnly", "Secure", "SameSite=Strict", "Path=/ws");
+        assertThat(logout.headers().firstValue("Cache-Control")).contains("no-store");
+        var crossSite = http.send(HttpRequest.newBuilder(uri("logout"))
+                        .header("Sec-Fetch-Site", "cross-site")
+                        .POST(HttpRequest.BodyPublishers.noBody()).build(),
+                HttpResponse.BodyHandlers.ofString());
+        assertThat(crossSite.statusCode()).isEqualTo(403);
+        assertThat(crossSite.headers().firstValue("Set-Cookie")).isEmpty();
+    }
+
+    @Test
     void invalidCredentialsAndSqlInjectionAreRejected() throws Exception {
         assertThat(login("fixture-admin", "fixture-wrong-password").statusCode()).isEqualTo(401);
         assertThat(login("' OR 1=1 --", "fixture-admin-password").statusCode()).isEqualTo(401);

@@ -13,6 +13,7 @@ type PlotProps = { rows: FeatureRow[]; lines: Trace[]; cursor: number; move: (i:
 export function Plot({ rows, lines, cursor, move, histogram, label, stateColors, clickToSelect, formatValue = pretty }: PlotProps) {
   const fillId = useId()
   const ref = useRef<HTMLDivElement>(null)
+  const [hover, setHover] = useState<number>()
   const [width, resize] = useState(740)
   useEffect(() => {
     const observer = new ResizeObserver(entries => resize(Math.max(220, entries[0].contentRect.width)))
@@ -35,21 +36,24 @@ export function Plot({ rows, lines, cursor, move, histogram, label, stateColors,
   const dateCount = clickToSelect ? Math.min(n, 7, Math.floor(w / 104) + 1)
     : n < 4 || width < 440 ? Math.min(n, 2) : 3
   const dates = Array.from({ length: dateCount }, (_, i) => Math.round(i * (n - 1) / Math.max(1, dateCount - 1)))
-  const current = Math.min(n - 1, cursor)
-  const selectPointer = (e: React.MouseEvent<SVGSVGElement>) => {
+  const current = Math.min(n - 1, hover ?? cursor)
+  const selectPointer = (e: React.MouseEvent<SVGSVGElement>, preview = false) => {
     const rect = e.currentTarget.getBoundingClientRect()
-    move(Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - rect.left) * width / rect.width - 6) * n / w))))
+    if (!preview) setHover(undefined)
+    const select = preview ? setHover : move
+    select(Math.max(0, Math.min(n - 1, Math.floor(((e.clientX - rect.left) * width / rect.width - 6) * n / w))))
   }
   return <div className="fh-plot" ref={ref}>
-    <div className="fh-legend">{lines.map(({ name, color }, j) =>
+    <div className="fh-legend"><time>{rows[current].tradeDate}</time>{lines.map(({ name, color }, j) =>
       <span key={name}><i style={{ backgroundColor: color }}/>{name} <b>{formatValue(values[j][current])}</b></span>)}
-      {histogram && <span>MACD 柱 <b>{pretty(bars[current])}</b></span>}
+      {histogram && <span>MACD 柱 <b>{formatValue(bars[current])}</b></span>}
     </div>
     <svg width="100%" height={h + timelineSpace + 36} viewBox={`0 0 ${width} ${h + timelineSpace + 36}`} role="slider"
       aria-label={label + ' · 使用左右键查看交易日'} tabIndex={0}
       aria-valuemin={0} aria-valuemax={n - 1} aria-valuenow={current} aria-valuetext={rows[current].tradeDate}
-      onPointerMove={clickToSelect ? undefined : selectPointer}
-      onClick={clickToSelect ? selectPointer : undefined}
+      onPointerMove={event => selectPointer(event, Boolean(clickToSelect))}
+      onPointerLeave={() => setHover(undefined)}
+      onClick={clickToSelect ? event => selectPointer(event) : undefined}
       onKeyDown={e => {
         const index = e.key === 'ArrowLeft' ? current - 1 : e.key === 'ArrowRight' ? current + 1 :
           e.key === 'Home' ? 0 : e.key === 'End' ? n - 1 : null

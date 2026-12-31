@@ -10,7 +10,7 @@ import { changeClass, dailyChange, isYield, last, priceText, signed, Sparkline }
 import { ComparisonChart } from './ComparisonChart'
 import './home.css'
 
-type Props = { token: string; onSessionExpired: () => void }
+type Props = { isAdmin: boolean; token: string; onSessionExpired: () => void }
 const datasetLinks: Record<string, [IconName, string]> = {
   dwd_asset_daily: ['chart', '/history'],
   dwd_indicator_value: ['layers', '/history?tab=indicators'],
@@ -117,8 +117,8 @@ export default function HomePage(props: Props) {
   const date = prices.map(m => last(m).date).sort().at(-1)
   return <div className="market-page home-page">
     <header className="market-page-heading">
-      <div><h1>市场概览</h1>{date && <span className="data-status"><i/>历史行情 · {date}</span>}</div>
-      <Link to="/history?tab=calendar"><Icon name="calendar" size={16}/>经济日历</Link>
+      <div><h1>市场概况</h1>{date && <span className="data-status"><i/>历史行情 · {date}</span>}</div>
+      <nav>{import.meta.env.VITE_FEATURES_ENABLED === 'true' && <Link to="/regime">市场态势</Link>}<Link to="/history?tab=calendar"><Icon name="calendar" size={16}/>经济日历</Link></nav>
     </header>
     <ResultsState loading={!markets && !error} error={error} retry={() => { setError(''); setAttempt(n => n + 1) }}/>
     {markets && !date && <div className="market-panel event-empty">暂无价格行情</div>}
@@ -129,6 +129,6 @@ export default function HomePage(props: Props) {
         <Movers markets={prices} date={date}/>
       </div>
     </>}
-    <Coverage {...props}/>
+    {props.isAdmin && <Coverage {...props}/>}
   </div>
 }

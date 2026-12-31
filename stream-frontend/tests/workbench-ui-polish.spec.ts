@@ -17,6 +17,122 @@ async function login(page: Page, path: string, roles?: string[]) {
   await expect(page.getByRole('button', { name: '账户菜单' })).toBeVisible()
 }
 
+for (const mode of ['password', 'demo'] as const) {
+  test(`waits for the logout cookie response before ${mode} login`, async ({ page }) => {
+    const operations: string[] = []
+    let releaseLogout!: () => void
+    const waitForLogout = new Promise<void>(resolve => { releaseLogout = resolve })
+    await page.route('**/api/auth/login-options', r => r.fulfill({ json: { demoLoginEnabled: true } }))
+    await page.route('**/api/auth/logout', async r => {
+      operations.push('logout-start')
+      expect(r.request().method()).toBe('POST')
+      await waitForLogout
+      await r.fulfill({ status: 204 })
+      operations.push('logout-end')
+    })
+    await login(page, '/', ['USER'])
+    await page.route('**/api/auth/{login,demo}', r => {
+      operations.push('login')
+      return r.fulfill({ json: { accessToken: 'next-token', expiresIn: 3600, roles: ['USER'] } })
+    })
+    await page.getByRole('button', { name: '账户菜单' }).click()
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await expect(page.getByLabel('用户名')).toBeVisible()
+    await expect.poll(() => operations).toEqual(['logout-start'])
+    expect(await page.evaluate(() => sessionStorage.getItem('guoyuan.auth.session'))).toBeNull()
+    if (mode === 'demo') {
+      await page.getByRole('button', { name: /体验登录/ }).click()
+    } else {
+      await page.getByLabel('用户名').fill('next-user')
+      await page.getByLabel('密码').fill('next-password')
+      await page.locator('button[type=submit]').click()
+    }
+    expect(operations).toEqual(['logout-start'])
+    releaseLogout()
+    await expect(page.getByRole('button', { name: '账户菜单' })).toBeVisible()
+    expect(operations).toEqual(['logout-start', 'logout-end', 'login'])
+  })
+}
+
+test('applies the saved dark theme before the app script loads', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('guoyuan.appearance', 'dark'))
+  await page.route('**/assets/*.js', route => route.abort())
+  await page.goto(url!)
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await expect(page.locator('#root')).toBeEmpty()
+  await page.unroute('**/assets/*.js')
+  await login(page, '/')
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '账户菜单' }).click()
+  await page.getByRole('button', { name: '外观 深色' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light')
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('guoyuan.appearance'))).toBe('light')
+})
+
+test('keeps preferences and login usable when browser storage fails', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.addInitScript(() => {
+    for (const method of ['getItem', 'setItem', 'removeItem']) {
+      Object.defineProperty(Storage.prototype, method, {
+        value: () => { throw new DOMException('Storage unavailable', 'SecurityError') },
+      })
+    }
+  })
+  await login(page, '/history', ['USER'])
+  await page.getByRole('button', { name: '折叠导航' }).click()
+  await expect(page.getByRole('button', { name: '展开导航' })).toBeVisible()
+  await page.getByRole('button', { name: '账户菜单' }).click()
+  await page.getByRole('button', { name: '外观 浅色' }).click()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await page.getByRole('button', { name: '退出登录' }).click()
+  await expect(page.getByLabel('用户名')).toBeVisible()
+  expect(errors).toEqual([])
+})
+
+test('recovers navigation after a lazy route fails to load', async ({ page }) => {
+  await page.route('**/assets/ReplayPage-*.js', route => route.abort())
+  await login(page, '/replay', ['USER'])
+  await expect(page.getByText('页面加载异常')).toBeVisible()
+  await expect(page.getByRole('button', { name: '刷新页面' })).toBeVisible()
+  await page.getByRole('link', { name: '返回首页' }).click()
+  await expect(page.getByRole('heading', { name: '市场概况' })).toBeVisible()
+  await expect(page.getByText('页面加载异常')).toHaveCount(0)
+})
+
+test('pauses replay and sidebar requests while hidden and refreshes on return', async ({ page }) => {
+  const calls = { status: 0, health: 0, alerts: 0 }
+  await page.clock.install()
+  await page.route('**/api/replay/status', r => {
+    calls.status++
+    return r.fulfill({ json: { mode: 'file', phase: 'READY' } })
+  })
+  await page.route('**/api/replay/health', r => {
+    calls.health++
+    return r.fulfill({ json: {} })
+  })
+  await page.route('**/api/features/v1/latest', r => {
+    calls.alerts++
+    return r.fulfill({ json: { batchId: 'fixture', assets: [] } })
+  })
+  await page.route('**/api/replay/latest', r => r.fulfill({ json: { assets: [] } }))
+  await page.route('**/api/replay/{news,alerts}/recent', r => r.fulfill({ json: [] }))
+  await page.routeWebSocket('**/ws/replay', socket => socket.send(JSON.stringify({ type: 'ready' })))
+  await login(page, '/replay', ['ADMIN'])
+  await expect(page.getByText('推送已连接')).toBeVisible()
+  await expect.poll(() => Object.values(calls).every(count => count > 0)).toBe(true)
+  const visibility = (hidden: boolean) => page.evaluate(hidden => {
+    Object.defineProperty(document, 'hidden', { configurable: true, value: hidden })
+    document.dispatchEvent(new Event('visibilitychange'))
+  }, hidden)
+  await visibility(true)
+  const baseline = { ...calls }
+  await page.clock.fastForward(31_000)
+  expect(calls).toEqual(baseline)
+  await visibility(false)
+  await expect.poll(() => calls).toEqual({ status: baseline.status + 1, health: baseline.health + 1, alerts: baseline.alerts + 1 })
+})
+
 test('compares matching trading dates, excludes yields from rankings and opens the right asset', async ({ page }) => {
   const series = (windCode: string, name: string, values: number[], measure = 'close') => ({
     asset: { assetId: windCode, windCode, name, startDate: '2026-04-01', measure, unit: 'index_points', assetClass: '指数' },
@@ -33,6 +149,8 @@ test('compares matching trading dates, excludes yields from rankings and opens t
     batchId: 'fixture', from: b.asset.startDate, points: b.points,
   } }))
   await login(page, '/')
+  await expect(page.getByRole('heading', { name: '市场概况' })).toBeVisible()
+  await expect(page.getByRole('navigation', { name: '主导航' }).getByRole('link', { name: '行情指标' })).toBeVisible()
   const chart = page.getByRole('slider', { name: '查看对比日期' })
   await page.getByRole('button', { name: '休市标的' }).click()
   await expect(page.locator('.comparison footer')).toContainText('2 个共同交易日')
@@ -68,14 +186,20 @@ test('only reserves a reading pane when the content list has a selection', async
   })
   await login(page, '/content')
   const results = page.locator('.cp-results')
+  await expect(page.locator('.cp-date-presets button[aria-pressed=true]')).toHaveText('全部')
+  await expect(page.locator('.cp-direction-filter')).toHaveAttribute('aria-pressed', 'true')
+  await expect(results).toContainText(item.title)
+  await page.locator('.cp-date-presets button').first().click()
   await expect(results).toContainText('没有符合条件的资讯')
   await expect.poll(() => results.evaluate(el => el.parentElement!.clientWidth - el.clientWidth)).toBeLessThanOrEqual(2)
-  await page.getByRole('button', { name: '查看全部时间' }).click()
+  await page.getByRole('button', { name: '查看全部', exact: true }).click()
   await expect(results).toContainText(item.title)
   await expect(page.locator('.cp-reading-panel')).toBeVisible()
 })
 
 test('degrades health polling without blocking quotes and expires on 401', async ({ page }) => {
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
   let polls = 0
   await page.route('**/api/replay/status', r => r.fulfill({ json: { mode: 'file', phase: 'SENT' } }))
   await page.route('**/api/replay/latest', r => r.fulfill({ json: { assets: [{
@@ -87,19 +211,25 @@ test('degrades health polling without blocking quotes and expires on 401', async
     expect(r.request().headers().authorization).toBe('Bearer fixture-token')
     return r.fulfill({ status: ++polls === 1 ? 503 : 401, json: {} })
   })
-  await page.routeWebSocket('**/ws/replay', socket => socket.send(JSON.stringify({ type: 'ready' })))
+  await page.routeWebSocket('**/ws/replay', socket => {
+    socket.send('{malformed')
+    socket.send('null')
+    socket.send(JSON.stringify({ type: 'ready' }))
+  })
   await login(page, '/replay', ['ADMIN'])
+  await expect(page.getByText('推送已连接')).toBeVisible()
+  expect(errors).toEqual([])
   await expect.poll(() => polls).toBe(1)
   await expect(page.getByRole('button', { name: /链路状态/ })).toContainText('暂不可用')
-  await expect(page.locator('tbody tr[data-row-key]').first()).toContainText('测试指数')
-  const snapshot = page.getByRole('region', { name: '回放行情快照' })
-  await expect(snapshot.locator('dd')).toHaveCount(6)
-  await expect(snapshot.getByRole('link', { name: '查看历史走势' })).toHaveAttribute('href', '/history?asset=TEST.SH')
+  await expect(page.locator('.replay-quotes tbody tr[data-row-key]').first()).toContainText('测试指数')
+  await expect(page.locator('.replay-kpis dd')).toHaveCount(6)
+  await expect(page.locator('.replay-chart')).toBeVisible()
   await page.getByRole('button', { name: /链路状态/ }).click()
   await expect(page.getByRole('dialog')).toContainText('链路状态暂不可用')
   await expect(page.getByRole('dialog')).toContainText('WebSocket')
   await expect(page.getByLabel('用户名')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(errors).toEqual([])
 })
 
 test('administrator creates accounts with validation, success and conflict feedback', async ({ page }) => {
@@ -172,13 +302,116 @@ for (const roles of [['USER'], undefined]) {
   })
 }
 
+for (const roles of [['USER'], undefined]) {
+  test(`limits data and operations to administrators for ${roles ? 'ordinary users' : 'sessions without roles'}`, async ({ page }) => {
+    const blocked: string[] = []
+    await page.route('**/api/{data/datasets,data/sources**,data/quality,data/calendar/quality,data/lineage/**,replay/health,monitoring/**}', r => {
+      blocked.push(r.request().url())
+      return r.fulfill({ status: 403, json: {} })
+    })
+    const asset = { assetId: '1', windCode: '000300.SH', name: '沪深300', startDate: '2025-10-31', measure: 'close', unit: 'index_points', assetClass: '指数' }
+    const point = { tradeDate: '2025-10-31', value: 3000, sourceFileId: 'fixture-source', sourceLine: 2 }
+    await page.route('**/api/data/assets/summary', r => r.fulfill({ json: { batchId: 'fixture', assets: [{ asset, points: [point] }] } }))
+    await page.route('**/api/data/assets/1/daily**', r => r.fulfill({ json: { batchId: 'fixture', from: asset.startDate, points: [point] } }))
+    await page.route('**/api/data/calendar**', r => r.fulfill({ json: { date: '2025-10-31', events: [], batchId: 'fixture' } }))
+    await page.route('**/api/data/indicators', r => r.fulfill({ json: [{ indicatorId: '1', code: 'fixture', name: '测试指标', frequency: 'daily', unit: '点', coverage: { startDate: '2025-10-30', endDate: '2025-10-31', rowCount: 2 } }] }))
+    await page.route('**/api/data/indicators/1/observations?*', r => r.fulfill({ json: { indicatorId: '1', from: '2025-10-30', to: '2025-11-01', batchId: 'fixture', points: [{ date: '2025-10-30', value: 8, sourceFileId: 'fixture-source', sourceSheet: 'X01', sourceRow: 2, sourceColumn: 'A' }, { date: '2025-10-31', value: 10, sourceFileId: 'fixture-source', sourceSheet: 'X01', sourceRow: 3, sourceColumn: 'A' }] } }))
+    let phase = 'READY'
+    let round = 1
+    const controls: string[] = []
+    const status = () => ({ mode: 'file', phase, round })
+    await page.route('**/api/replay/status', r => r.fulfill({ json: status() }))
+    await page.route('**/api/replay/latest', r => r.fulfill({ json: { assets: [], round } }))
+    await page.route('**/api/replay/{news,alerts}/recent', r => r.fulfill({ json: [] }))
+    await page.route('**/api/replay/{start,reset}', r => {
+      expect(r.request().method()).toBe('POST')
+      expect(r.request().headers().authorization).toBe('Bearer fixture-token')
+      const action = new URL(r.request().url()).pathname.split('/').at(-1)!
+      controls.push(action)
+      phase = action === 'start' ? 'RUNNING' : 'READY'
+      if (action === 'reset') round++
+      return r.fulfill({ json: status() })
+    })
+    await page.routeWebSocket('**/ws/replay', socket => socket.send(JSON.stringify({ type: 'ready' })))
+    await login(page, '/', roles)
+    const nav = page.getByRole('navigation', { name: '主导航' })
+    for (const name of ['数据资产', '数据血缘', '运行监控']) await expect(nav.getByRole('link', { name })).toHaveCount(0)
+    await expect(nav.getByText('数据与运维')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '市场概况' })).toBeVisible()
+    await expect(page.getByText('数据概况')).toHaveCount(0)
+    for (const path of ['/catalog', '/lineage', '/monitoring']) {
+      await page.goto(url! + path)
+      await expect(page.getByText('无权访问')).toBeVisible()
+      await expect(page.getByRole('link', { name: '返回首页' })).toBeVisible()
+    }
+    await nav.getByRole('link', { name: '行情指标' }).click()
+    await expect(page.locator('.price-header h2')).toContainText(asset.name)
+    await expect(page.getByRole('button', { name: /源文件/ })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
+    await page.getByRole('tab', { name: '指标观测' }).click()
+    const observation = page.getByRole('slider', { name: '指标历史观测折线图' })
+    await observation.focus()
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await observation.press('ArrowLeft')
+    await expect(observation).toHaveAttribute('aria-valuetext', '2025-10-30，8 点')
+    await expect(page.locator('.indicator-reading')).toContainText('2025-10-30')
+    await observation.press('ArrowRight')
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await observation.press('Home')
+    await expect(observation).toHaveAttribute('aria-valuenow', '0')
+    await observation.press('End')
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await observation.press('Home')
+    await observation.press('Escape')
+    await expect(observation).toHaveAttribute('aria-valuenow', '1')
+    await page.getByText('观测明细 · 2 条').click()
+    await expect(page.getByRole('columnheader', { name: '观测日期' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: '源行列' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
+    await page.getByRole('tab', { name: '经济日历' }).click()
+    await expect(page.getByRole('columnheader', { name: '实际值' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: '来源' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
+    await nav.getByRole('link', { name: '实时回放' }).click()
+    const start = page.getByRole('button', { name: '开始回放' })
+    await expect(start).toBeEnabled()
+    await expect(page.getByRole('button', { name: /链路状态/ })).toHaveCount(0)
+    await start.click()
+    await expect.poll(() => controls).toEqual(['start'])
+    await page.getByRole('button', { name: '重置回放' }).click()
+    await page.getByRole('button', { name: /^重\s*置$/ }).click()
+    await expect.poll(() => controls).toEqual(['start', 'reset'])
+    await expect(start).toBeEnabled()
+    expect(blocked).toEqual([])
+  })
+}
+
+test('monitoring requires admin credentials and distinguishes expired sessions from forbidden requests', async ({ page }) => {
+  let forbidden = true
+  let calls = 0
+  await page.route('**/api/monitoring/prometheus/*?*', r => {
+    expect(r.request().headers().authorization).toBe('Bearer fixture-token')
+    expect(new URL(r.request().url()).pathname).toMatch(/\/api\/monitoring\/prometheus\/query(?:_range)?$/)
+    calls++
+    return r.fulfill({ status: forbidden ? 403 : 401, json: {} })
+  })
+  await login(page, '/monitoring', ['ADMIN'])
+  await expect(page.getByRole('alert')).toContainText('无权访问监控数据')
+  await expect(page.getByRole('link', { name: '打开 Grafana' })).toHaveCount(0)
+  expect(calls).toBeGreaterThan(0)
+  forbidden = false
+  await page.getByRole('button', { name: '手动刷新' }).click()
+  await expect(page.getByLabel('用户名')).toBeVisible()
+})
+
 test('retries a 503 on the source list once and keeps manual retry available', async ({ page }) => {
   let calls = 0
   await page.route('**/api/data/sources', r => ++calls <= 2
     ? r.fulfill({ status: 503, json: { detail: 'Source catalog is unavailable' } })
     : r.fulfill({ json: [] }))
-  await login(page, '/catalog')
-  const files = page.locator('#files')
+  await login(page, '/catalog', ['ADMIN'])
+  await page.getByRole('button', { name: '逐文件核对' }).click()
+  const files = page.locator('.catalog-panel').filter({ hasText: '逐文件核对' })
   const retry = files.getByRole('button', { name: '重试' })
   await expect(retry).toBeVisible()
   expect(calls).toBe(2)
@@ -206,7 +439,7 @@ test('renders quality advice alongside the seven data sources', async ({ page })
     source('wechat', [check('warehouse_rows', 1, 2, 'REVIEW', 'COMPLETENESS')]),
     source('research_report', [], false),
   ] } }))
-  await login(page, '/catalog', ['USER'])
+  await login(page, '/catalog', ['ADMIN'])
   const table = page.getByRole('region', { name: '数据质量监控' }).getByRole('table')
   await expect(table.getByRole('row')).toHaveCount(8)
   await expect(table.getByRole('columnheader', { name: '核查与修复建议' })).toBeVisible()
@@ -245,9 +478,8 @@ test('shows alert profile, run status, ledger and rule version in feature analys
       totals: { decisions: 1200, events: 9, pending: 2 } },
     history: { events: [{ eventId: '1', tradeDate: '2025-10-30', score: .83, crossing: true, newShock: false }] },
   } }))
-  await login(page, '/features', ['USER'])
-  await page.getByRole('button', { name: '事件与预警' }).click()
-  const panel = page.getByRole('region', { name: '特征分析' })
+  await login(page, '/alerts', ['USER'])
+  const panel = page.locator('.feature-page')
   for (const text of ['严格档', '示例规则', '消费 运行中 · 发布 已暂停', '判断 1,200 条', '触发 9 条', '待发 2 条', '波动上穿']) await expect(panel).toContainText(text)
   await panel.getByText('规则版本', { exact: true }).click()
   await expect(panel.locator('code')).toHaveText(version)
@@ -280,20 +512,58 @@ test('keeps the feature snapshot, date controls and both chart cursors in sync',
   const snapshot = page.getByRole('region', { name: '交易日快照' })
   const previous = snapshot.getByRole('button', { name: '前一交易日' })
   const next = snapshot.getByRole('button', { name: '后一交易日' })
-  const plots = snapshot.getByRole('slider')
+  const plots = page.locator('.analysis-grid').getByRole('slider')
   await expect(plots).toHaveCount(2)
   await expect(next).toBeDisabled()
   await previous.click()
   await expect(previous).toBeDisabled()
   await expect(snapshot.locator('.fh-reading')).toContainText('防御')
   await expect(snapshot.locator('.fh-reading')).toContainText('-1.25%')
-  await expect(snapshot.locator('.fh-plot').last().locator('.fh-legend')).toContainText('-1.25%')
+  await expect(page.locator('.analysis-grid .fh-plot').last().locator('.fh-legend')).toContainText('-1.25%')
   for (const plot of await plots.all()) await expect(plot).toHaveAttribute('aria-valuetext', earlier.tradeDate)
   await plots.last().press('ArrowRight')
   await expect(next).toBeDisabled()
   await expect(plots.first()).toHaveAttribute('aria-valuetext', featureRow.tradeDate)
   await expect(snapshot.locator('.fh-reading')).toContainText('4.00%')
   await expectNoHorizontalOverflow(page)
+})
+
+test('preserves feature date ranges and same-route navigation in the URL', async ({ page }) => {
+  const earlier = { ...featureRow, tradeDate: '2025-10-30' }
+  const first = { ...featureRow, tradeDate: '2025-10-29' }
+  await page.route('**/api/features/v1/latest', r => r.fulfill({ json: { batchId: featureRow.batchId, assets: [featureRow] } }))
+  await page.route('**/api/features/v1/history?*', r => {
+    const before = new URL(r.request().url()).searchParams.get('before')
+    return r.fulfill({ json: [featureRow, earlier, first].filter(row => !before || row.tradeDate < before) })
+  })
+  await login(page, '/features', ['USER'])
+  const from = page.getByLabel('起始日')
+  const to = page.locator('.fh-date-controls input').nth(1)
+  const snapshot = page.getByRole('region', { name: '交易日快照' })
+  await expect(snapshot).toContainText(featureRow.tradeDate)
+  await from.fill(first.tradeDate)
+  await to.fill(earlier.tradeDate)
+  await expect(from).toHaveValue(first.tradeDate)
+  await expect(to).toHaveValue(earlier.tradeDate)
+  await expect(snapshot).toContainText(earlier.tradeDate)
+  expect(new URL(page.url()).searchParams.get('from')).toBe(first.tradeDate)
+  expect(new URL(page.url()).searchParams.get('date')).toBe(earlier.tradeDate)
+  await page.evaluate(() => {
+    history.pushState({ idx: (history.state?.idx ?? 0) + 1 }, '', '/features?asset=000300.SH&date=2025-10-29')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(from).toHaveValue('')
+  await expect(to).toHaveValue(first.tradeDate)
+  await expect(snapshot).toContainText(first.tradeDate)
+  await page.goBack()
+  await expect(from).toHaveValue(first.tradeDate)
+  await expect(to).toHaveValue(earlier.tradeDate)
+  await page.goForward()
+  await expect(to).toHaveValue(first.tradeDate)
+  await page.getByRole('button', { name: /已锁定/ }).click()
+  await expect(from).toHaveValue('')
+  await expect(to).toHaveValue('')
+  await expect(snapshot).toContainText(featureRow.tradeDate)
 })
 
 test('shows persistent and discovery evidence with precise thresholds and optional fields', async ({ page }) => {
@@ -321,9 +591,8 @@ test('shows persistent and discovery evidence with precise thresholds and option
       ] : persistentEvents,
     } } })
   })
-  await login(page, '/features', ['USER'])
-  await page.getByRole('button', { name: '事件与预警' }).click()
-  const panel = page.getByRole('region', { name: '特征分析' })
+  await login(page, '/alerts', ['USER'])
+  const panel = page.locator('.feature-page')
   for (const text of ['规则档位 持续提醒', '新进关注', '39.00% → 52.00%', '未来 2 期暂停补发',
     '持续风险补发 · 连续两期 ≥ 50.00%，间隔至少 3 期', '高波动触发']) await expect(panel).toContainText(text)
   await expect(panel).not.toContainText('undefined')
@@ -359,8 +628,7 @@ test('shows enhanced equity votes and accepts a classic comparison without conte
     const expanded = new URL(r.request().url()).searchParams.get('votes') === 'true'
     return r.fulfill({ json: [expanded ? { ...day, equityVotes: votes } : day] })
   })
-  await login(page, '/features', ['USER'])
-  await page.getByRole('button', { name: '跨资产', exact: true }).click()
+  await login(page, '/regime', ['USER'])
   await page.getByText('四指数状态对照 · 2025-10-31').click()
   const comparison = page.locator('.fh-comparison')
   for (const text of ['跨资产确认 · 偏多', '正动量 3/4', 'RSI14 高于 50 的有 4/4', '一票进攻、无防御票',
@@ -405,13 +673,14 @@ test('renders enhanced research, all three calm review views and legacy research
       test: enhanced ? { ...legacy, onsetStudy, calmReview } : legacy },
   } }))
   await login(page, '/features', ['USER'])
-  await page.getByRole('button', { name: '研究回测' }).click()
-  const panel = page.getByRole('region', { name: '特征分析' })
+  const panel = page.locator('.feature-page')
   await expect(panel.locator('.fh-portfolios > div')).toHaveCount(5)
-  await expect(panel.locator('.fh-backtest > div')).toHaveCount(5)
   await expect(panel.locator('.fh-portfolios')).toContainText('逆波动 + 跨资产确认')
   const contextLabel = panel.locator('.fh-portfolios').getByText('逆波动 + 跨资产确认')
   expect(await contextLabel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  await page.getByRole('link', { name: '预警与事件', exact: true }).click()
+  await page.getByRole('button', { name: '预警规则回测' }).click()
+  await expect(panel.locator('.fh-backtest > div')).toHaveCount(5)
   await expect(panel).toContainText('增强评分还会计算 7 个')
   const first = panel.getByRole('region', { name: '首发增强回测' })
   await expect(first).toContainText('覆盖 30 / 60 段')
@@ -431,10 +700,12 @@ test('renders enhanced research, all three calm review views and legacy research
   await expectNoHorizontalOverflow(page)
   enhanced = false
   await page.getByRole('button', { name: /^刷\s*新$/ }).click()
-  await expect(panel.locator('.fh-portfolios > div')).toHaveCount(4)
   await expect(panel.locator('.fh-backtest > div')).toHaveCount(4)
   await expect(first).toHaveCount(0)
   await expect(review).toHaveCount(0)
+  await page.getByRole('button', { name: '打开导航' }).click()
+  await page.getByRole('link', { name: '特征与模型', exact: true }).click()
+  await expect(panel.locator('.fh-portfolios > div')).toHaveCount(4)
   await expect(panel).not.toContainText('逆波动 + 跨资产确认')
   await expectNoHorizontalOverflow(page)
   expect(errors).toEqual([])

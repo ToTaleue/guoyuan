@@ -1,5 +1,6 @@
 package com.guoyuan.market.auth;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
@@ -50,24 +51,40 @@ class AuthController {
         if (!properties.demoLoginEnabled()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Demo login is disabled");
         }
-        // A cross-origin browser can submit a bodyless POST even without CORS access.
-        if (fetchSite != null && !"same-origin".equals(fetchSite) && !"none".equals(fetchSite)) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Demo login requires a same-origin browser request");
-        }
+        requireSameOrigin(fetchSite);
         return issueSessionResponse(tokens.issueDemoViewer(), List.of(UserAccount.Role.USER.name()));
     }
 
-    private ResponseEntity<LoginResponse> issueSessionResponse(String token, List<String> roles) {
-        ResponseCookie cookie = ResponseCookie.from("guoyuan_ws", token)
+    @PostMapping("/logout")
+    ResponseEntity<Void> logout(@RequestHeader(value = "Sec-Fetch-Site", required = false) String fetchSite) {
+        requireSameOrigin(fetchSite);
+        return ResponseEntity.noContent()
+                .cacheControl(CacheControl.noStore())
+                .header(HttpHeaders.SET_COOKIE, sessionCookie("", Duration.ZERO).toString())
+                .build();
+    }
+
+    private static void requireSameOrigin(String fetchSite) {
+        // A cross-origin browser can submit a bodyless POST even without CORS access.
+        if (fetchSite != null && !"same-origin".equals(fetchSite) && !"none".equals(fetchSite)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Requires a same-origin browser request");
+        }
+    }
+
+    private ResponseCookie sessionCookie(String token, Duration maxAge) {
+        return ResponseCookie.from("guoyuan_ws", token)
                 .httpOnly(true)
                 .secure(properties.secureCookie())
                 .sameSite("Strict")
                 .path("/ws")
-                .maxAge(properties.ttl())
+                .maxAge(maxAge)
                 .build();
+    }
+
+    private ResponseEntity<LoginResponse> issueSessionResponse(String token, List<String> roles) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
-                .header(HttpHeaders.SET_COOKIE, cookie.toString())
+                .header(HttpHeaders.SET_COOKIE, sessionCookie(token, properties.ttl()).toString())
                 .body(new LoginResponse(token, "Bearer", properties.ttl().toSeconds(), roles));
     }
 

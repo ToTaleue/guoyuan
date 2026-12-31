@@ -175,6 +175,7 @@ export function LineagePage({ token, onSessionExpired }: Props) {
       // When an expanded inspector is taller than the viewport, reveal the
       // mapping itself. Nearest alignment on the whole panel can leave it hidden.
       const target = inspector.getBoundingClientRect().height > bottom ? mapping : inspector
+      if (window.matchMedia('(min-width:1200px)').matches) { target.scrollTop = 0; return }
       target.scrollIntoView({
         behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
         block: 'nearest',

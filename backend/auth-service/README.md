@@ -3,7 +3,7 @@
 | 接口 | 行为 |
 | --- | --- |
 | `POST /api/auth/login` | 接收 `username` 和 `password`，成功返回 `accessToken`、`tokenType`、`expiresIn` 和 `roles`。错误凭据返回 `401`。 |
-| `GET /api/auth/login-options` | 返回 `demoLoginEnabled`，供登录页决定是否显示只读体验入口。 |
+| `GET /api/auth/login-options` | 返回 `demoLoginEnabled`，供登录页决定是否显示体验登录入口。 |
 | `POST /api/auth/demo` | 无需请求体，成功时返回与密码登录相同的会话结构。体验令牌使用 `demo-viewer` 主体、`USER` 角色及空权限列表。入口关闭时返回 `403`。 |
 | `POST /api/auth/accounts` | 要求 `Authorization: Bearer <accessToken>`，且令牌含 `account:manage`。接收 `username` 和 `password`，以 `USER` 角色创建账号并返回 `201`。普通用户调用返回 `403`，重复用户名返回 `409`。 |
 | `GET /api/auth/jwks` | 提供公钥供网关验签。 |

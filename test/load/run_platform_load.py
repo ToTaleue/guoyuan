@@ -180,10 +180,12 @@ def monitor(args, begin, end):
     for name, query in QUERIES.items():
         path = params("/api/v1/query_range", query=query, start=begin, end=end, step=10)
         values[name] = get(args.prometheus, path)["data"]["result"]
-    dashboard = get(args.grafana, "/api/dashboards/uid/guoyuan")["dashboard"]
-    return {"start": begin, "end": end, "series": values,
-            "grafana": {"health": get(args.grafana, "/api/health"), "dashboard": {
-                "uid": dashboard["uid"], "title": dashboard["title"], "panels": len(dashboard["panels"])}}}
+    result = {"start": begin, "end": end, "series": values}
+    if args.grafana:
+        dashboard = get(args.grafana, "/api/dashboards/uid/guoyuan")["dashboard"]
+        result["grafana"] = {"health": get(args.grafana, "/api/health"), "dashboard": {
+            "uid": dashboard["uid"], "title": dashboard["title"], "panels": len(dashboard["panels"])}}
+    return result
 
 
 def run(args, name, rows, token, threads, duration, ramp, think, loops=-1):
@@ -223,7 +225,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--target", default="http://api-gateway:18080")
     parser.add_argument("--prometheus", default="http://prometheus:9090")
-    parser.add_argument("--grafana", default="http://grafana:3000")
+    parser.add_argument("--grafana", help="Optional Grafana server URL")
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--scenario", choices=["mixed", "stairs", "sentinel", "cold"], default="mixed")
     parser.add_argument("--threads", type=int, default=150)

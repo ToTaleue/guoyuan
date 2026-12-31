@@ -1,3 +1,7 @@
+import { triggerName, type Warning } from './replay-warning'
+import { useSearchParams } from 'react-router'
+import { loadMarkets } from './history/market-data'
+import { pillStyle, stateColor } from './features/data'
 import { Alert, Button, Descriptions, Drawer, Empty, Popconfirm, Select, Table, Tag } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router'
@@ -22,12 +26,7 @@ type Quote = {
   rsi_14: number | null; macd_hist_2x: number | null
   window_status: 'ok' | 'warmup' | 'nonpositive_price'; state_name: string | null
 }
-type Warning = {
-  replay_round?: number
-  event_id: string; display_name: string; wind_code: string; trade_date: string; rule_version: string
-  change_unit: 'bp' | 'ratio'; volatility_20: number; volatility_95: number; crossing: boolean
-  new_shock: boolean; score: number; score_threshold: number; shock: number; shock_gate: number
-}
+
 type News = {
   replay_round?: number
   event_id: string; trade_date: string; published_at: string; source: string; source_record_key: string
@@ -36,7 +35,7 @@ type News = {
   matched_keywords: string[]; asset_ids: string[]; wind_codes: string[]
 }
 const sentimentLabels = { strong_negative: '强烈利空', negative: '利空', neutral: '中性', positive: '利好' }
-const sentimentColors = { strong_negative: 'red', negative: 'orange', neutral: undefined, positive: 'green' }
+const sentimentColors = { strong_negative: 'var(--market-down)', negative: 'var(--market-down)', neutral: 'var(--muted)', positive: 'var(--market-up)' }
 type Frame = { type: 'ready' | 'heartbeat' | 'reset'; round?: number } | { type: 'snapshot'; assets: Quote[]; round?: number } | { type: 'alert.triggered'; event: Warning } | { type: 'news.received'; event: News }
 
 const phaseLabel = {
@@ -93,22 +92,11 @@ const metrics = [
   { title: 'MACD 柱', format: (row: Quote) => formatIndicator(row.macd_hist_2x, 4) },
 ]
 
-function ReplaySnapshot({ quote }: { quote: Quote }) {
-  return <div className="replay-snapshot">
-    <dl>{metrics.map(({ title, format }) => <div key={title}><dt>{title}</dt><dd>{format(quote)}</dd></div>)}</dl>
-    <div>本次连接仅收到一个交易日的行情。
-      <Link to={'/history?asset=' + encodeURIComponent(quote.wind_code)}>查看历史走势 <Icon name="right" size={13}/></Link>
-    </div>
-  </div>
-}
-
-function triggerName(item: Warning) {
-  if (item.crossing) return item.new_shock ? '波动上穿 / 冲击触发' : '波动上穿'
-  return item.new_shock ? '冲击触发' : '高波动触发'
-}
+const DEFAULT_ASSET = 'B00.IPE'
+const FALLBACK_ASSETS = ['CL00.NYM', '000300.SH']
 
 function regime(row: Quote) {
-  if (row.state_name) return <Tag color="blue">{row.state_name}</Tag>
+  if (row.state_name) return <span className="status-pill" style={pillStyle(stateColor(row.state_name))}>{row.state_name}</span>
   if (row.window_status === 'warmup') return <Tag>窗口预热中</Tag>
   if (row.window_status === 'nonpositive_price') return <Tag>窗口含非正价格</Tag>
   return '—'
@@ -150,6 +138,8 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const [status, setStatus] = useState<ReplayStatus | null>()
   const [connected, setConnected] = useState(false)
   const [health, setHealth] = useState<ChainHealth | null>(null)
+  const [params] = useSearchParams()
+  const requested = params.get('asset')
   const [chainOpen, setChainOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [seriesMap, setSeriesMap] = useState<Map<string, ReplayPoint[]>>(() => new Map())
@@ -167,33 +157,44 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const [startError, setStartError] = useState('')
   const mode = status?.mode
   const token = session.accessToken
+  const admin = session.roles?.includes('ADMIN') === true
 
   useEffect(() => {
     const controller = new AbortController()
+    let polling = false
     async function checkStatus() {
+      if (document.hidden || polling) return
+      polling = true
       try {
         const next = await request<ReplayStatus>('/api/replay/status', { signal: controller.signal, cache: 'no-store' }, token)
-        if ((next.round ?? 0) < roundRef.current) return
+        if (controller.signal.aborted || (next.round ?? 0) < roundRef.current) return
         clearRef.current(next.round ?? 0)
         setStatus(next)
       } catch (error) {
         if (controller.signal.aborted) return
         if (error instanceof ApiError && error.status === 401) onSessionExpired()
         else setStatus(null)
+      } finally {
+        polling = false
       }
     }
     void checkStatus()
-    const poll = window.setInterval(() => void checkStatus(), 2000)
-    return () => { controller.abort(); window.clearInterval(poll) }
+    const poll = window.setInterval(checkStatus, 2000)
+    document.addEventListener('visibilitychange', checkStatus)
+    return () => {
+      controller.abort()
+      window.clearInterval(poll)
+      document.removeEventListener('visibilitychange', checkStatus)
+    }
   }, [token, onSessionExpired])
 
   useEffect(() => {
     setHealth(null)
-    if (!mode) return
+    if (!admin || !mode) return
     const controller = new AbortController()
     let polling = false
     async function checkHealth() {
-      if (polling) return
+      if (document.hidden || polling) return
       polling = true
       try {
         const data = await request<ChainHealth>('/api/replay/health', { signal: controller.signal, cache: 'no-store' }, token)
@@ -207,9 +208,14 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       }
     }
     void checkHealth()
-    const poll = window.setInterval(() => void checkHealth(), 5000)
-    return () => { controller.abort(); window.clearInterval(poll) }
-  }, [mode, token, onSessionExpired])
+    const poll = window.setInterval(checkHealth, 5000)
+    document.addEventListener('visibilitychange', checkHealth)
+    return () => {
+      controller.abort()
+      window.clearInterval(poll)
+      document.removeEventListener('visibilitychange', checkHealth)
+    }
+  }, [admin, mode, token, onSessionExpired])
 
   useEffect(() => {
     if (!mode) return
@@ -222,6 +228,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     const controller = new AbortController()
     let socket: WebSocket
     let retry: number | undefined
+    let retryCount = 0
     let snapshotVersion = 0
     let refreshVersion = 0
     const latest = new Map<string, Quote>()
@@ -322,7 +329,11 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       socket = connection
       connection.onmessage = message => {
         if (controller.signal.aborted || socket !== connection) return
-        const data = JSON.parse(message.data) as Frame
+        let data: Frame
+        try {
+          data = JSON.parse(message.data) as Frame
+        } catch { return }
+        if (!data || typeof data !== 'object') return
         if ('round' in data && data.round != null) {
           if (data.round < roundRef.current) return
           changeRound(data.round)
@@ -330,15 +341,16 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         if (data.type === 'reset') {
           refresh()
         } else if (data.type === 'ready') {
+          retryCount = 0
           ready = true
           setConnected(true)
           refresh()
-        } else if (data.type === 'snapshot') {
+        } else if (data.type === 'snapshot' && Array.isArray(data.assets)) {
           snapshotVersion++
           mergeQuotes(data.assets)
-        } else if (data.type === 'alert.triggered') {
+        } else if (data.type === 'alert.triggered' && data.event) {
           if ((data.event.replay_round ?? 0) === roundRef.current) setWarnings(current => mergeWarnings(current, [data.event]))
-        } else if (data.type === 'news.received') {
+        } else if (data.type === 'news.received' && data.event) {
           if ((data.event.replay_round ?? 0) === roundRef.current) setNews(current => mergeNews(current, [data.event]))
         }
       }
@@ -347,7 +359,9 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         refreshVersion++
         ready = false
         setConnected(false)
-        retry = window.setTimeout(connect, 2000 + Math.random() * 1000)
+        const delay = Math.min(15000, 2000 * 2 ** retryCount + Math.random() * 1000)
+        retryCount = Math.min(3, retryCount + 1)
+        retry = window.setTimeout(connect, delay)
       }
     }
     connect()
@@ -372,7 +386,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       setStatus(next)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
-      else setStartError(error instanceof ApiError && error.status === 403 ? '仅管理员可以启动回放。' : '启动回放失败，请重试。')
+      else setStartError(error instanceof ApiError && error.status === 403 ? '当前账号无权启动回放。' : '启动回放失败，请重试。')
     } finally {
       setStarting(false)
     }
@@ -387,25 +401,56 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       setStatus(next)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
-      else setStartError('重置回放失败，请重试。')
+      else setStartError(error instanceof ApiError && error.status === 403 ? '当前账号无权重置回放。' : '重置回放失败，请重试。')
     } finally {
       setResetting(false)
     }
   }
 
-  const admin = session.roles?.includes('ADMIN') === true
   const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0 || news.length > 0)
   const displayedNews = alertsOnly ? news.filter(item => item.alert_level !== 'info') : news
+  const counts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const warning of warnings) counts.set(warning.wind_code, (counts.get(warning.wind_code) ?? 0) + 1)
+    return counts
+  }, [warnings])
   const activeKey = useMemo(() => {
-    if (selectedKey && quotes.some(row => quoteKey(row) === selectedKey)) return selectedKey
-    const benchmark = quotes.find(row => row.wind_code === 'B00.IPE')
-      ?? quotes.find(row => row.wind_code === '000300.SH')
-    return benchmark ? quoteKey(benchmark) : (quotes[0] ? quoteKey(quotes[0]) : '')
-  }, [selectedKey, quotes])
+    const manual = quotes.find(row => quoteKey(row) === selectedKey)
+    const linked = quotes.find(row => row.wind_code === requested)
+    const preferred = [DEFAULT_ASSET, ...FALLBACK_ASSETS]
+      .map(code => quotes.find(row => row.wind_code === code))
+      .find(Boolean)
+    const chosen = manual ?? linked ?? preferred ?? quotes[0]
+    return chosen ? quoteKey(chosen) : ''
+  }, [selectedKey, requested, quotes])
+  useEffect(() => {
+    if (requested) setSelectedKey('')
+  }, [requested])
+  const activeCard = useRef<HTMLButtonElement>(null)
+  useEffect(() => {
+    if (activeKey) activeCard.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [activeKey])
   const activeQuote = useMemo(() => quotes.find(row => quoteKey(row) === activeKey), [quotes, activeKey])
   const activePoints = useMemo(() => activeKey ? (seriesMap.get(activeKey) ?? []) : [], [seriesMap, activeKey])
   const activeCode = activeQuote?.wind_code
-  const snapshotOnly = status?.mode === 'file' && status.phase === 'SENT' && activePoints.length === 1
+  const [history, setHistory] = useState<{ code: string; points: ReplayPoint[] }>()
+  const needsHistory = activePoints.length === 1
+  useEffect(() => {
+    if (!needsHistory || !activeCode) return
+    let active = true
+    loadMarkets(token).then(markets => {
+      const asset = markets.find(row => row.code === activeCode)
+      if (active) setHistory({ code: activeCode, points: (asset?.points ?? []).map(point => ({ time: point.date, value: point.value, revision: 'history' })) })
+    }).catch(error => {
+      if (active && error instanceof ApiError && error.status === 401) onSessionExpired()
+    })
+    return () => { active = false }
+  }, [activeCode, needsHistory, token, onSessionExpired])
+  const chartPoints = useMemo(() => {
+    if (!activePoints.length || !history || history.code !== activeCode) return activePoints
+    const lead = history.points.filter(point => point.time < activePoints[0].time).slice(-60)
+    return [...lead, ...activePoints]
+  }, [activePoints, activeCode, history])
   const activeAlertMarkers = useMemo(() => {
     if (!activeCode) return []
     const byDate = new Map<string, string>()
@@ -426,128 +471,141 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     { name: 'WebSocket', ready: connected },
   ]
   return <div className="market-page replay-page">
-    <header className="market-page-heading"><h1>实时回放</h1>
-      {status && <Tag color={status.mode === 'file' ? 'blue' : 'gold'}>{status.mode === 'file' ? '赛题历史行情' : '模拟日行情'}</Tag>}
-    </header>
+    {!status && <header className="market-page-heading"><h1>实时回放</h1></header>}
     {status === undefined && <LoadingText>正在连接回放服务…</LoadingText>}
     {status === null && <Alert type="info" showIcon message="回放服务未启动或暂时不可用"/>}
     {status && <>
       <section className="market-panel replay-controls">
-        <p role="status">
-          <span className={`replay-connection${connected ? ' is-ready' : ''}`}>{connected ? '推送已连接' : '正在重连'}</span>
-          <span>{resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</span>
-        </p>
+    <h1>实时回放</h1>
+      {status && <Tag color={status.mode === 'file' ? 'blue' : 'gold'}>{status.mode === 'file' ? '赛题历史行情' : '模拟日行情'}</Tag>}
+        <time>{quotes.reduce((last,row) => row.trade_date > last ? row.trade_date : last, '') || '等待行情日'}</time>
+        <p role="status"><Tag style={{color:connected ? 'var(--health-ok)' : 'var(--health-err)'}}>{connected ? '推送已连接' : '正在重连'}</Tag>
+          {resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</p>
         <div className="replay-actions">
-          {(status.phase === 'READY' || status.phase === 'FAILED') && admin &&
+          {(status.phase === 'READY' || status.phase === 'FAILED') &&
             <Button type="primary" icon={<Icon name="replay" size={15}/>} disabled={!connected || resetting} loading={starting} onClick={() => void start()}>
               {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
             </Button>}
-          {admin && status.round != null && status.phase !== 'RESETTING' &&
+          {status.round != null && status.phase !== 'RESETTING' &&
             <Popconfirm title="清空当前回放记录？" description="重置后可从头开始回放。" okText="重置" cancelText="取消" onConfirm={reset}>
               <Button danger loading={resetting} disabled={starting}>重置回放</Button>
             </Popconfirm>}
-          <Button className="replay-chain-button" onClick={() => setChainOpen(true)}
+          {admin && <Button className="replay-chain-button" onClick={() => setChainOpen(true)}
             aria-label={stages ? `链路状态，${stages.filter(stage => stage.ready).length} / 5 正常` : '链路状态暂不可用'}>
-            链路状态 {stages ? <span className="replay-chain-lights" aria-hidden="true">
+            链路状态 {stages ? <>{stages.filter(stage => stage.ready).length}/5 <span className="replay-chain-lights" aria-hidden="true">
               {stages.map(stage => <span key={stage.name} className={stage.ready ? 'is-ready' : ''}
                 title={`${stage.name} · ${stage.ready ? '正常' : '待检查'}`}/>)}
-            </span> : <small>暂不可用</small>}
-          </Button>
+            </span></> : <small>暂不可用</small>}
+          </Button>}
         </div>
-        <Drawer title="实时计算链路状态" width="min(480px, 100vw)" open={chainOpen} onClose={() => setChainOpen(false)}>
+        {admin && <Drawer title="实时计算链路状态" width="min(480px, 100vw)" open={chainOpen} onClose={() => setChainOpen(false)}>
           <ChainDetails health={health} connected={connected}/>
-        </Drawer>
+        </Drawer>}
         {startError && <p role="alert">{startError}</p>}
       </section>
-      <div className="replay-board">
-        <section className="market-panel replay-chart-panel" ref={chartPanel} aria-labelledby="replay-chart-title" tabIndex={-1}>
-          <header>
-            <h2 id="replay-chart-title">{snapshotOnly ? '回放行情快照' : '实时价格走势'}</h2>
-            {quotes.length > 0 && <Select
-              className="replay-asset-select"
-              showSearch
-              optionFilterProp="label"
-              aria-label="选择回放资产"
-              value={activeKey}
-              onChange={setSelectedKey}
-              options={quotes.map(row => ({ value: quoteKey(row), label: `${row.display_name}（${row.wind_code}）` }))}
-            />}
-          </header>
-          {activeQuote && <div className="replay-chart-heading">
-            <strong>{Number(activeQuote.value).toLocaleString('zh-CN', { maximumFractionDigits: activeQuote.measure === 'yield' ? 4 : 2 })}{activeQuote.measure === 'yield' ? '%' : ''}</strong>
-            {dailyChange(activeQuote)}
-            {regime(activeQuote)}
-            <small>{activeQuote.trade_date} · 已收 {activePoints.length} 个交易日</small>
-          </div>}
-          {activeQuote && snapshotOnly ? <ReplaySnapshot quote={activeQuote}/> : activeQuote && activePoints.length > 0
-            ? <ReplayChart assetKey={activeKey} name={activeQuote.display_name} measure={activeQuote.measure} points={activePoints} alertMarkers={activeAlertMarkers}/>
-            : <div className="replay-chart-empty"><Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={
-              status.phase === 'READY' && !resuming
-                ? admin ? '点击「开始回放」后实时绘制价格曲线' : '等待管理员开始回放'
-                : '等待回放行情'
-            }/></div>}
-        </section>
-        <section className="market-panel replay-alerts">
-          <header><h2>高波动预警</h2>{warnings.length > 0 && <small>最近 {warnings.length} 条 · 展开查看触发依据</small>}</header>
-          {historyError && <Alert type="warning" showIcon message="暂时无法读取最近的已发送预警"/>}
-          {!warnings.length && !historyError && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预警"/>}
-          {warnings.length > 0 && <div className="replay-feed" role="region" aria-label="最近高波动预警" tabIndex={0}>
-            {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id}>
-              <summary><time>{item.trade_date}</time><strong>{item.display_name}</strong><span className="replay-trigger">{triggerName(item)}</span><Icon name="right" size={14}/></summary>
-              {item.crossing && <p>20 日波动率 {formatChange(item.volatility_20, item.change_unit)}，阈值 {formatChange(item.volatility_95, item.change_unit)}</p>}
-              {item.new_shock && <p>风险评分 {formatChange(item.score, 'ratio')}，阈值 {formatChange(item.score_threshold, 'ratio')}。冲击值 {item.shock.toFixed(2)}，门槛 {item.shock_gate.toFixed(2)}</p>}
-              <p>规则版本 <code>{item.rule_version}</code></p>
-            </details>)}
-          </div>}
-        </section>
-        <section className="market-panel replay-quotes">
-          <header><h2>最新日行情</h2>
-            {quotes.length > 0 && <small>{quotes.length} 个资产 · 各自最新交易日</small>}
-          </header>
-          <Table size="small" rowKey={quoteKey} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
-            rowClassName={row => quoteKey(row) === activeKey ? 'is-current' : ''}
-            locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 'max-content' }} columns={[
-              { title: '资产', render: (_, row) => <button type="button" className="replay-open-chart"
-                aria-label={`查看${row.display_name}走势`} aria-pressed={quoteKey(row) === activeKey}
-                onClick={() => {
-                  setSelectedKey(quoteKey(row))
-                  chartPanel.current?.focus({ preventScroll: true })
-                  chartPanel.current?.scrollIntoView({ block: 'nearest' })
-                }}>{row.display_name}<Icon name="features" size={14}/></button> },
-              { title: '交易日', dataIndex: 'trade_date' },
-              { title: '收盘价或收益率', align: 'right', render: (_, row) => `${Number(row.value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })}${row.measure === 'yield' ? '%' : ''}` },
-              { title: '日变化', align: 'right', render: (_, row) => dailyChange(row) },
-              ...metrics.map(({ title, format }) => ({ title, align: 'right' as const, render: (_: unknown, row: Quote) => format(row) })),
-              { title: '市场状态', render: (_, row) => regime(row) },
-            ]}/>
-        </section>
-        <section className="market-panel replay-news">
-          <header><h2>实时资讯流</h2><div className="replay-news-filter">
-            <small>{alertsOnly ? `${displayedNews.length} / ${news.length} 条` : `最近 ${news.length} 条`}</small>
-            <Button size="small" type={alertsOnly ? 'default' : 'primary'} aria-pressed={!alertsOnly} onClick={() => setAlertsOnly(false)}>全部</Button>
-            <Button size="small" type={alertsOnly ? 'primary' : 'default'} aria-pressed={alertsOnly} onClick={() => setAlertsOnly(true)}>仅资讯预警</Button>
-          </div></header>
-          {newsError && <Alert type="warning" showIcon message="暂时无法读取最近的资讯"/>}
-          {!displayedNews.length && !newsError && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={alertsOnly ? '暂无资讯预警' : '暂无回放资讯'}/>}
-          {displayedNews.length > 0 && <div className="replay-feed" role="region" aria-label="最近实时资讯" tabIndex={0}>
-            {displayedNews.map(item => <details key={item.event_id} data-news-id={item.event_id}>
-              <summary><time>{item.trade_date}</time><Tag>{item.simulated ? '模拟' : '回放'}</Tag>
-                <Tag color={sentimentColors[item.sentiment]}>{sentimentLabels[item.sentiment]}</Tag>
-                {item.alert_level !== 'info' && <Tag color={item.alert_level === 'high' ? 'red' : 'orange'}>资讯预警</Tag>}
-                <small>{item.source}</small><Icon name="right" size={14}/>
-                <strong>{item.title}</strong>
-                {!!item.wind_codes.length && <span className="replay-news-codes">{item.wind_codes.join(' · ')}</span>}
-              </summary>
-              <p>{item.summary}</p>
-              <p>发布时间 {item.published_at} · 来源 {item.source}</p>
-              {!!item.matched_keywords.length && <p>命中关键词 {item.matched_keywords.join('、')}</p>}
-              {!!item.wind_codes.length && <p>关联标的 {item.wind_codes.join('、')}</p>}
-              {!!item.content_id && <p>内容 ID <code>{item.content_id}</code></p>}
-              <p>来源记录 <code>{item.source_type ? `${item.source_type}/` : ''}{item.source_record_key}</code></p>
-            </details>)}
-          </div>}
-        </section>
-      </div>
+
+      <div className="replay-grid">
+      <section ref={chartPanel} className="market-panel replay-chart-panel" aria-labelledby="replay-chart-title">
+        <div className="quote-heading"><b>资产行情 · {quotes.length}</b></div>
+        <div className="quote-strip">{quotes.map(row => {
+          const bond = row.measure === 'yield'
+          const change = bond ? row.yield_change_1d_bp : row.return_1d
+          const direction = bond ? ['var(--state-rate-up)','var(--state-rate-down)'] : ['var(--market-up)','var(--market-down)']
+          return <button ref={quoteKey(row) === activeKey ? activeCard : null} key={quoteKey(row)} aria-pressed={quoteKey(row) === activeKey} onClick={() => setSelectedKey(quoteKey(row))}>
+            <b>{row.display_name}</b>{counts.has(row.wind_code) && <small className="warning-count">▲ {counts.get(row.wind_code)}</small>}<small>{row.wind_code}</small>
+            <strong>{row.value == null ? '—' : `${Number(row.value).toLocaleString('zh-CN',{ maximumFractionDigits:bond ? 4 : 2 })}${bond ? '%' : ''}`}</strong>
+            <span style={{color:change ? direction[change > 0 ? 0 : 1] : 'var(--muted)'}}>{formatChange(change, row.change_unit)}</span>
+            <small>20D 波动 {formatChange(row.volatility_20, row.change_unit)}</small>{regime(row)}
+          </button>
+        })}</div>
+        <header>
+          <div className="replay-chart-heading">
+            <h2 id="replay-chart-title">实时价格走势</h2>
+            {activeQuote && <>
+              <strong>{Number(activeQuote.value).toLocaleString('zh-CN', { maximumFractionDigits: activeQuote.measure === 'yield' ? 4 : 2 })}{activeQuote.measure === 'yield' ? '%' : ''}</strong>
+              <span>{formatChange(activeQuote.measure === 'yield' ? activeQuote.yield_change_1d_bp : activeQuote.return_1d, activeQuote.change_unit)}</span>
+              {regime(activeQuote)}
+              <small>{activeQuote.trade_date} · 已收 {activePoints.length} 个交易日</small>
+            </>}
+          </div>
+          {quotes.length > 0 && <Select
+            className="replay-asset-select"
+            size="small"
+            showSearch
+            optionFilterProp="label"
+            aria-label="选择回放资产"
+            value={activeKey}
+            onChange={setSelectedKey}
+            options={quotes.map(row => ({ value: quoteKey(row), label: `${row.display_name}（${row.wind_code}）` }))}
+          />}
+        </header>
+        {activeQuote && activePoints.length > 0
+          ? <ReplayChart assetKey={activeKey} name={activeQuote.display_name} measure={activeQuote.measure} points={chartPoints} alertMarkers={activeAlertMarkers}/>
+          : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击「开始回放」后实时绘制价格曲线"/>}
+        {chartPoints.length > activePoints.length && <small className="lead-note">含近期历史引线 · 实时点位随回放追加</small>}
+        {activeQuote && <dl className="replay-kpis">{metrics.map(({ title, format }) => <div key={title}><dt>{title}</dt><dd>{format(activeQuote)}</dd></div>)}</dl>}
+      </section>
+      <aside className="replay-streams">
+      <section className="market-panel replay-alerts">
+        <header><h2>▲ 高波动预警 · {warnings.length}</h2>{warnings.length > 0 && <small>展开查看触发依据</small>}</header>
+        {historyError && <Alert type="warning" showIcon message="暂时无法读取最近的已发送预警"/>}
+        {!warnings.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预警"/>}
+        {warnings.length > 0 && <div className="replay-feed" role="region" aria-label="最近高波动预警" tabIndex={0}>
+        {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id}>
+          <summary><time>{item.trade_date}</time>　<strong>{item.display_name}</strong>　<span className="status-pill is-alert" style={pillStyle('var(--risk-high)')}>▲ {triggerName(item)}</span></summary>
+          <Button size="small" disabled={!quotes.some(row => row.wind_code === item.wind_code)} onClick={() => {
+            const matched = quotes.find(row => row.wind_code === item.wind_code)
+            if (matched) setSelectedKey(quoteKey(matched))
+          }}>查看走势</Button>
+          {item.crossing && <p>20 日波动率 {formatChange(item.volatility_20, item.change_unit)}，阈值 {formatChange(item.volatility_95, item.change_unit)}</p>}
+          {item.new_shock && <p>风险评分 {formatChange(item.score, 'ratio')}，阈值 {formatChange(item.score_threshold, 'ratio')}。冲击值 {item.shock.toFixed(2)}，门槛 {item.shock_gate.toFixed(2)}</p>}
+          <p>规则版本 <code style={{ overflowWrap: 'anywhere' }}>{item.rule_version}</code></p>
+        </details>)}
+        </div>}
+      </section>
+      <section className="market-panel replay-news">
+        <header><h2>实时资讯流</h2><div className="replay-news-filter">
+          <small>最近 {news.length} 条</small>
+          <Button size="small" type={alertsOnly ? 'default' : 'primary'} aria-pressed={!alertsOnly} onClick={() => setAlertsOnly(false)}>全部</Button>
+          <Button size="small" type={alertsOnly ? 'primary' : 'default'} aria-pressed={alertsOnly} onClick={() => setAlertsOnly(true)}>仅资讯预警</Button>
+        </div></header>
+        {newsError && <Alert type="warning" showIcon message="暂时无法读取最近的资讯"/>}
+        {!displayedNews.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={alertsOnly ? '暂无资讯预警' : '暂无回放资讯'}/>}
+        {displayedNews.length > 0 && <div className="replay-feed" role="region" aria-label="最近实时资讯" tabIndex={0}>
+          {displayedNews.map(item => <details key={item.event_id} data-news-id={item.event_id}>
+            <summary><time>{item.trade_date}</time> <Tag>{item.simulated ? '模拟' : '回放'}</Tag>
+              <Tag style={{color:sentimentColors[item.sentiment]}}>{sentimentLabels[item.sentiment]}</Tag>
+              {item.alert_level !== 'info' && <Tag style={{ color: 'var(--risk-high)' }}>▲ 资讯预警</Tag>}
+              <small>{item.source}</small> <strong>{item.title}</strong>
+              {item.wind_codes.map(code => <Tag key={code}>{code}</Tag>)}
+            </summary>
+            <p>{item.summary}</p>
+            <p>发布时间 {item.published_at} · 来源 {item.source}</p>
+            {!!item.matched_keywords.length && <p>命中关键词 {item.matched_keywords.join('、')}</p>}
+            {!!item.wind_codes.length && <p>关联标的 {item.wind_codes.join('、')}</p>}
+            {!!item.content_id && <p>内容 ID <code>{item.content_id}</code></p>}
+            <p>来源记录 <code>{item.source_type ? `${item.source_type}/` : ''}{item.source_record_key}</code></p>
+          </details>)}
+        </div>}
+      </section>
+      </aside></div>
+      <section className="market-panel replay-quotes">
+        {quotes.length > 0 && <small>{quotes.length} 个资产 · 各自最新交易日</small>}
+        <h2>最新日行情</h2>
+        <Table size="small" rowKey={quoteKey} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 1330 }} columns={[
+            { title: '资产', render: (_, row: Quote) => <button className="source-link" onClick={() => {
+              setSelectedKey(quoteKey(row))
+              chartPanel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }}>{row.display_name}</button> },
+            { title: '交易日', dataIndex: 'trade_date' },
+            { title: '收盘价或收益率', render: (_, row) => `${Number(row.value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })}${row.measure === 'yield' ? '%' : ''}` },
+            { title: '日变化', render: (_, row) => formatChange(row.measure === 'yield' ? row.yield_change_1d_bp : row.return_1d, row.change_unit) },
+            ...metrics.map(({ title, format }) => ({ title, render: (_: unknown, row: Quote) => format(row) })),
+            { title: '市场状态', render: (_, row) => regime(row) },
+          ]}/>
+      </section>
+
     </>}
   </div>
 }
