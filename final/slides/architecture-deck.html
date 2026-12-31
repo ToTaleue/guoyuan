@@ -743,15 +743,15 @@
 
           <rect x="520" y="46" width="320" height="64" rx="10" fill="#ffffff" stroke="#005bac" stroke-width="2"/>
           <text x="680" y="74" text-anchor="middle" font-size="18.5" font-weight="800" fill="#0f172a">Nginx 1.30.9（80 端口统一入口）</text>
-          <text x="680" y="96" text-anchor="middle" font-size="13.5" fill="#64748b">静态托管 · 反代 /api /ws /swagger /grafana</text>
+          <text x="680" y="96" text-anchor="middle" font-size="13.5" fill="#64748b">静态托管 · 反代 /api /ws /swagger</text>
 
           <rect x="932" y="46" width="520" height="64" rx="10" fill="#005bac"/>
           <text x="1192" y="74" text-anchor="middle" font-size="19" font-weight="800" fill="#ffffff">Spring Cloud API Gateway（2025.1.5）</text>
           <text x="1192" y="96" text-anchor="middle" font-size="13.5" fill="#dbeafe">JWT / JWKS 鉴权 · Sentinel 限流（429）· WS 到期 4401 断连</text>
 
           <rect x="1510" y="46" width="234" height="64" rx="10" fill="#ffffff" stroke="#6d28d9" stroke-width="1.8" stroke-dasharray="6,4"/>
-          <text x="1627" y="74" text-anchor="middle" font-size="17" font-weight="800" fill="#5b21b6">Sentinel 控制台 1.8.9</text>
-          <text x="1627" y="96" text-anchor="middle" font-size="13" fill="#64748b">登录 5 / 认证 20 / 数据 100 QPS</text>
+          <text x="1627" y="74" text-anchor="middle" font-size="16.5" font-weight="800" fill="#5b21b6">Sentinel 限流（网关内建）</text>
+          <text x="1627" y="96" text-anchor="middle" font-size="12.5" fill="#64748b">5 / 20 / 100 QPS · 控制台仅 ops</text>
 
           <!-- Access Arrows -->
           <line x1="428" y1="78" x2="516" y2="78" stroke="#005bac" stroke-width="2.4" marker-end="url(#arr-blue)"/>
@@ -763,8 +763,8 @@
           <!-- ===== MICROSERVICE NODES ===== -->
           <!-- Nacos Sub-box -->
           <rect x="24" y="206" width="676" height="240" rx="12" fill="#ffffff" stroke="#93c5fd" stroke-width="1.8" stroke-dasharray="7,4"/>
-          <rect x="44" y="194" width="292" height="26" rx="6" fill="#dbeafe"/>
-          <text x="190" y="212" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1d4ed8">Nacos v3.1.1 注册发现（lb:// 路由）</text>
+          <rect x="44" y="194" width="338" height="26" rx="6" fill="#dbeafe"/>
+          <text x="213" y="212" text-anchor="middle" font-size="13" font-weight="800" fill="#1d4ed8">核心业务服务（独立 Nacos · 集成静态发现）</text>
 
           <rect x="46" y="242" width="192" height="106" rx="10" fill="#f8fafc" stroke="#005bac" stroke-width="1.8"/>
           <text x="142" y="274" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f172a">auth-service</text>
@@ -830,7 +830,7 @@
           <!-- Blue bus to Nacos group (enters right of layer title text, zero overlap) -->
           <path d="M 1020 110 L 1020 137 L 580 137 L 580 202" fill="none" stroke="#005bac" stroke-width="2.2" marker-end="url(#arr-blue)"/>
           <rect x="652" y="124" width="118" height="24" rx="5" fill="#ffffff"/>
-          <text x="711" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#005bac">lb:// 动态路由</text>
+          <text x="711" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#005bac">lb:// · 静态发现</text>
           <!-- Green route to feature-service (clears Compose pill) -->
           <path d="M 1054 110 L 1054 202" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#arr-green)"/>
           <rect x="794" y="124" width="218" height="24" rx="5" fill="#ffffff"/>
@@ -872,8 +872,8 @@
           <!-- Observability Node -->
           <rect x="1492" y="544" width="260" height="106" rx="10" fill="#ffffff" stroke="#6d28d9" stroke-width="2"/>
           <text x="1622" y="575" text-anchor="middle" font-size="18.5" font-weight="800" fill="#5b21b6">Prometheus 3.5</text>
-          <text x="1622" y="597" text-anchor="middle" font-size="17" font-weight="800" fill="#6d28d9">+ Grafana 12.3</text>
-          <text x="1622" y="623" text-anchor="middle" font-size="13" fill="#475569">10s 抓取 6 服务 · 原生监控代理</text>
+          <text x="1622" y="599" text-anchor="middle" font-size="15.5" font-weight="700" fill="#6d28d9">网关受限只读代理</text>
+          <text x="1622" y="625" text-anchor="middle" font-size="12.5" fill="#475569">10s 抓取 6 服务 · 原生监控页</text>
 
           <!-- Vertical Service -> Storage Arrows -->
           <line x1="156" y1="470" x2="156" y2="540" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-slate)"/>
@@ -1216,8 +1216,8 @@
                 </div>
                 <div class="gov-item green">
                   <h4>6 服务原生监控页</h4>
-                  <p>经 Grafana 数据源代理查询 Prometheus，同屏观测请求量、延迟、错误率与 JVM，保留独立看板。</p>
-                  <div class="meta">10s 采集 · /grafana/ 代理</div>
+                  <p>经网关受限只读代理直查 Prometheus（已移除 Grafana 容器），同屏观测请求量、延迟、错误率与 JVM。</p>
+                  <div class="meta">10s 采集 · query/query_range</div>
                 </div>
               </div>
             </div>
@@ -1240,7 +1240,7 @@
               </div>
               <div class="sec-row">
                 <div class="sec-row-head"><strong>服务注册发现与 9 项 ADR</strong><span class="pill pill-blue" style="font-size:12.5px;padding:2px 9px;">架构</span></div>
-                <p>核心微服务接入 Nacos v3.1.1（<span class="mono">lb://</span>）；沉淀 SeaweedFS、KRaft、两级缓存等 9 项决策记录。</p>
+                <p>独立模式接入 Nacos v3.1.1（集成默认静态发现）；沉淀 SeaweedFS、KRaft、两级缓存等 9 项决策记录。</p>
               </div>
               <div class="sec-row">
                 <div class="sec-row-head"><strong>单测覆盖率与安全验收</strong><span class="pill pill-green" style="font-size:12.5px;padding:2px 9px;">合规</span></div>
@@ -1441,7 +1441,7 @@
             <div style="padding-left:22px;">--wait-timeout 1800</div>
           </div>
           <div class="terminal-note">
-            浏览器打开 <code>http://127.0.0.1/</code> 即可访问工作台（HTTP 同源 80 端口，支持只读免密体验或 <code>.env</code> 管理员登录）。详细步骤与 API 文档见仓库 <code>README.md</code>。
+            浏览器打开 <code>http://127.0.0.1/</code> 即可访问工作台（HTTP 同源 80 端口，支持体验登录免密浏览或 <code>.env</code> 管理员登录）。详细步骤与 API 文档见仓库 <code>README.md</code>。
           </div>
         </div>
       </div>
@@ -1455,7 +1455,7 @@
           </div>
           <div class="meta-box">
             <div class="k">当前代码版本（提交前更新）</div>
-            <div class="v mono">chore/final-delivery · aa8d4f8</div>
+            <div class="v mono">chore/final-delivery · ce10e74</div>
           </div>
           <div class="meta-box">
             <div class="k">复现与接口文档</div>
