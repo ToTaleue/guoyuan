@@ -68,3 +68,33 @@
   .replay-actions .replay-chain-button small { font-size: 10px }
   .replay-chain-lights { gap: 2px }
 }
+
+.market-page.replay-page { gap:10px; padding:12px; max-width:none }
+.replay-page .replay-controls { display:flex; gap:10px; flex-wrap:wrap; padding:8px 12px; align-items:center; font-size:13px }
+.replay-controls h1 { margin:0; font-size:19px }
+.replay-controls .replay-actions { margin-left:auto }
+.replay-grid { display:grid; grid-template-columns:minmax(0,65fr) minmax(0,35fr); gap:10px; height:max(580px,calc(100dvh - 112px)); min-width:0 }
+.replay-grid .market-panel { min-width:0; min-height:0; padding:0; display:flex; flex-direction:column; overflow:hidden; border-radius:6px }
+.replay-grid .market-panel > header,.quote-heading { min-height:40px; padding:0 12px; border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:5px; margin:0 }
+.replay-grid h2 { font-size:14px; margin:0 }
+.replay-grid .replay-chart-container { flex:1; min-height:0; height:auto }
+.replay-grid .replay-chart { height:100%; min-height:0 }
+.replay-streams { display:grid; grid-template-rows:minmax(0,55fr) minmax(0,45fr); min-height:0; gap:10px }
+.replay-grid .replay-feed { flex:1; overflow:auto; max-height:none; padding:0 10px; min-height:0 }
+.replay-grid .replay-alerts details { border-left:3px solid var(--risk-high); padding-inline:10px }
+.replay-grid .replay-alerts h2,.replay-grid .replay-alerts summary time { color:var(--risk-high) }
+.replay-chain-lights span { background:var(--health-err) }
+.replay-chain-lights span.is-ready { background:var(--health-ok) }
+.quote-strip { display:flex; gap:6px; overflow-x:auto; padding:8px 10px; flex:none; scrollbar-width:thin }
+.workspace-shell .quote-strip button { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 10px; white-space:nowrap; padding:8px 10px; border:1px solid var(--border); background:var(--panel-subtle); text-align:left; font-size:12px; border-radius:5px }
+.quote-strip small { color:var(--muted); font-size:11px }
+.quote-strip strong { font-size:16px }
+.workspace-shell .quote-strip button[aria-pressed=true] { background:var(--selected); border-color:var(--accent); box-shadow:inset 0 2px var(--accent) }
+@media(max-width:1050px){ .replay-grid { grid-template-columns:100%;height:auto } .replay-chart-panel { min-height:520px!important } .replay-streams { height:680px } }
+
+.replay-page .replay-grid .market-panel + .market-panel { margin-top:0 }
+.replay-page .replay-grid .replay-chart-container { min-height:260px }
+.replay-controls h1 { margin:0; font-size:18px; color:var(--brand) }
+.replay-grid .replay-asset-select { min-width:145px; max-width:205px }
+.replay-grid .replay-news-filter { margin-left:auto }
+.replay-grid summary { font-size:13px }

@@ -1,4 +1,6 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import type { CSSProperties } from 'react'
+import { ApiError, request } from '../api'
+import { useCallback, createContext, useContext, useEffect, useState } from 'react'
 
 export type Num = number | null
 export type FeatureRow = {
@@ -65,3 +67,36 @@ export const fmt = (n: Num | undefined, digits = 2, suffix = '') =>
   n == null ? '—' : n.toLocaleString('zh-CN', { maximumFractionDigits: digits, minimumFractionDigits: digits }) + suffix
 export const pct = (n: Num | undefined) => n == null ? '—' : fmt(100 * n, 2, '%')
 export const dateAfter = (day: string) => new Date(Date.parse(day) + 86400000).toISOString().slice(0, 10)
+
+export type AuthProps = { token: string; onSessionExpired: () => void }
+export type Snapshot = { batchId: string; assets: (FeatureRow & { assetId: string })[] }
+export function useReader({ token, onSessionExpired }: AuthProps) {
+  const read: Reader = useCallback(async <T,>(path: string, signal: AbortSignal) => {
+    try {
+      return await request<T>('/api/features/v1/' + path, { signal, cache: 'no-store' }, token)
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 401) onSessionExpired()
+      throw e
+    }
+  }, [token, onSessionExpired])
+  return read
+}
+export function stateColor(name?: string | null) {
+  switch (name) {
+    case '进攻': return 'var(--state-attack)'
+    case '防御': return 'var(--state-defense)'
+    case '利率上行': return 'var(--state-rate-up)'
+    case '利率下行': return 'var(--state-rate-down)'
+    case '震荡': case '区间震荡': return 'var(--state-osc)'
+    case '未推断': return 'var(--border-strong)'
+    default: return 'var(--missing)'
+  }
+}
+
+export function pillStyle(color: string) {
+  const neutral = color === 'var(--state-osc)'
+  return {
+    '--pill-color': neutral ? 'var(--state-osc-text)' : color,
+    '--pill-dot': neutral ? color : 'currentColor',
+  } as CSSProperties
+}

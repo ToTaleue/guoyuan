@@ -1,35 +1,31 @@
 import { useCallback, useState } from 'react'
 import { Button, Select } from 'antd'
-import { Link } from 'react-router'
-import { ApiError, request } from './api'
+import { Link, useSearchParams } from 'react-router'
 import { SourceDrawer, type SourceLocation } from './SourceDetails'
 import { lineageUrl } from './LineagePage'
 import { Timeline } from './FeatureTimeline'
-import { FeatureHub } from './features/FeatureHub'
-import { StateHeatmap } from './features/StateHeatmap'
-import { ShockPanel } from './features/ShockPanel'
-import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, type Reader } from './features/data'
+import { AllocationResearch } from './features/Research'
+import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, useReader } from './features/data'
 
 export function FeaturePage({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
-  const read: Reader = useCallback(async <T,>(path: string, signal: AbortSignal) => {
-    try {
-      return await request<T>('/api/features/v1/' + path, { signal, cache: 'no-store' }, token)
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 401) onSessionExpired()
-      throw e
-    }
-  }, [token, onSessionExpired])
-  const [asset, setAsset] = useState('000300.SH')
-  const [date, setDate] = useState('')
+  const read = useReader({ token, onSessionExpired })
+  const [search, setSearch] = useSearchParams()
+  const [asset, setAsset] = useState(search.get('asset') || '000300.SH')
+  const [date, setDate] = useState(() => {
+    const day = search.get('date') ?? ''
+    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day ? day : ''
+  })
   const [from, setFrom] = useState('')
   const [source, setSource] = useState<SourceLocation>()
   const { tick, refresh } = useRefresh()
   const snapshot = useQuery<{ batchId: string; assets: (FeatureRow & { assetId: string })[] }>(read, 'latest', tick)
   const choices = snapshot.data?.assets ?? []
-  const latest = choices.find(a => a.windCode === asset) ?? choices[0]
+  const match = choices.find(a => a.windCode === asset)
+  const latest = match ?? choices[0]
+  const missingAsset = Boolean(search.get('asset') && choices.length && !match)
   const end = date || latest?.tradeDate || ''
   const validRange = !from || from <= end
-  const params = latest && validRange ? new URLSearchParams({
+  const params = latest && validRange && !missingAsset ? new URLSearchParams({
     batchId: latest.batchId, assetId: latest.assetId, windCode: latest.windCode, measure: latest.measure,
     limit: from ? '600' : '120', ...(date || from ? { before: dateAfter(end) } : {}),
   }) : null
@@ -57,23 +53,24 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
   const row = past ? (from || candidate?.tradeDate === date ? candidate : undefined) : latest
   return <div className="feature-page">
     <div className="fh-line">
-      <h1>特征分析</h1>
+      <h1>特征与模型</h1>
       <div className="fh-tools">
         {latest && <Select aria-label="特征资产" showSearch optionFilterProp="label" value={latest.windCode}
-          onChange={value => { setAsset(value); setDate(''); setFrom('') }} style={{ width: 242, maxWidth: '100%' }} options={choices.map(a =>
+          onChange={value => { setSearch({ asset: value }, { replace: true }); setAsset(value); setDate(''); setFrom('') }} style={{ width: 242, maxWidth: '100%' }} options={choices.map(a =>
             ({ value: a.windCode, label: a.displayName + ' · ' + a.windCode }))}/>}
+    {latest && <div className="fh-date-controls">
+      <label>起始日 <input type="date" value={from} min="1900-01-01" max={end}
+        onChange={event => setFrom(event.target.value)}/></label>
+      <label>{from ? '结束日' : '交易日'} <input type="date" value={date} min={from || '1900-01-01'}
+        max={latest.tradeDate} onChange={event => { setSearch({ asset }, { replace: true }); setDate(event.target.value) }}/></label>
+      {past && <Button onClick={() => { setDate(''); setFrom(''); setSearch({ asset }, { replace: true }) }} className="status-pill">{date ? `已锁定 ${date} ×` : '回到最新'}</Button>}
+    </div>}
         <Button onClick={() => { refresh(); history.reload() }}>刷新</Button>
         <Link to="/lineage#flink-features">数据血缘</Link>
       </div>
     </div>
-    {latest && <div className="fh-line fh-date-controls">
-      <label>起始日 <input type="date" value={from} min="1900-01-01" max={end}
-        onChange={event => setFrom(event.target.value)}/></label>
-      <label>{from ? '结束日' : '交易日'} <input type="date" value={date} min={from || '1900-01-01'}
-        max={latest.tradeDate} onChange={event => setDate(event.target.value)}/></label>
-      {past && <Button onClick={() => { setDate(''); setFrom('') }}>回到最新</Button>}
-    </div>}
     {snapshot.error ? <div role="alert" className="fh fh-placeholder">特征服务连接失败，请检查网关与任务二服务。<Button onClick={snapshot.reload}>重试</Button></div>
+      : missingAsset ? <p role="status">当前快照没有 {asset} 的观测。<Button onClick={() => setSearch({})}>返回默认资产</Button></p>
       : !validRange ? <div role="status" className="fh fh-placeholder">起始日须早于或等于结束日。</div>
       : past && history.error ? <div role="alert">历史特征查询失败 <Button onClick={history.reload}>重试</Button></div>
       : !row ? <div role="status" className="fh fh-placeholder">{past
@@ -82,15 +79,13 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
       : <>
         {history.error && <div role="alert">历史特征查询失败 <Button onClick={history.reload}>重试</Button></div>}
         <PanelRevision.Provider value={tick}>
-          <FeatureHub selected={row} rows={rows} read={read} rangeStart={from}
-            heatmap={<StateHeatmap key={row.batchId} assets={choices} batchId={row.batchId} read={read}/>}
-            shocks={<ShockPanel key={row.batchId + date} assets={choices} batchId={row.batchId} read={read} initialDate={date}/>}
-            timeline={
+          <div className="fh">
             <Timeline rows={rows} selected={row} read={read} key={`${row.batchId}/${row.assetId}/${from}/${end}`}
               onSource={day => setSource({ sourceId: day.sourceFileId, row: day.sourceLine, batchId: day.batchId,
                 label: '行情原件 · ' + day.tradeDate, dataset: 'dwd_asset_daily',
                 lineageUrl: lineageUrl('dws_asset_daily_feature') })}/>
-          }/>
+            <section className="terminal-panel"><h2>四指数动态配置回测</h2><AllocationResearch batch={row.batchId} read={read}/></section>
+          </div>
         </PanelRevision.Provider>
       </>}
     <SourceDrawer location={source} onClose={() => setSource(undefined)} token={token} onSessionExpired={onSessionExpired}/>

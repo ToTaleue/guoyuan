@@ -73,7 +73,7 @@ function FirstAlerts({ study: s }: { study: Discovery }) {
   </section>
 }
 
-export function Research({ batch, read }: { batch: string; read: Reader }) {
+export function AllocationResearch({ batch, read }: { batch: string; read: Reader }) {
   const { data, error, reload } = useQuery<Report>(read, 'research?batchId=' + batch)
   const [fee, setFee] = useState('5')
   const [split, setSplit] = useState('test')
@@ -81,17 +81,6 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
   if (!data) return <p className="fh-placeholder">正在读取回测结果…</p>
   if (!data.available) return <p className="fh-placeholder">本批次未挂载离线研究结果。</p>
   const period = data.allocation.results.equal[fee][split]
-  const { selected, test, persistentEnabled } = data.alerts
-  const study = test.onsetStudy
-  const profiles: [string, Score][] = [['原始上穿', test.legacy], ['均衡档', test.balanced]]
-  if (selected) profiles.push(['持续提醒', test.proposed])
-  if (study) profiles.push(['首发增强', study.combined])
-  const interval = test.monthBlockBootstrap?.delta95
-  const reminders = test.coverageStudy?.reminders
-  const entries = test.coverageStudy?.watchEntries
-  const diagnostic = test.coverageStudy?.diagnostics
-  const months = test.coverageStudy?.byMonth
-  const assets = test.coverageStudy?.byAsset
   return <>
     <div className="fh-line">
       <strong>四指数配置模拟</strong>
@@ -120,6 +109,28 @@ export function Research({ batch, read }: { batch: string; read: Reader }) {
     </div>
     <p className="fh-note">沪深300、中证500、中证1000、创业板指。逆波动按 60 期协方差矩阵的对角线计算，单指数上限 45%。
       四指数聚类投票偏多、震荡／分化、偏空时，风险资产分别占 100%、80%、50%，其余现金收益设为零。可在跨资产页查看投票。收益使用指数点位，未计跟踪误差和滑点。</p>
+    <details className="fh-source"><summary>研究范围和版本</summary>
+      源文件未提供实际发布时间。历史模拟仅用于赛题研究，不构成投资建议。<br/>{data.version} · {data.checksum}</details>
+  </>
+}
+
+export function AlertBacktestResearch({ batch, read }: { batch: string; read: Reader }) {
+  const { data, error, reload } = useQuery<Report>(read, 'research?batchId=' + batch)
+  if (error) return <p className="fh-placeholder">研究文件暂不可用 <button onClick={reload}>重试</button></p>
+  if (!data) return <p className="fh-placeholder">正在读取回测结果…</p>
+  if (!data.available) return <p className="fh-placeholder">本批次未挂载离线研究结果。</p>
+  const { selected, test, persistentEnabled } = data.alerts
+  const study = test.onsetStudy
+  const profiles: [string, Score][] = [['原始上穿', test.legacy], ['均衡档', test.balanced]]
+  if (selected) profiles.push(['持续提醒', test.proposed])
+  if (study) profiles.push(['首发增强', study.combined])
+  const interval = test.monthBlockBootstrap?.delta95
+  const reminders = test.coverageStudy?.reminders
+  const entries = test.coverageStudy?.watchEntries
+  const diagnostic = test.coverageStudy?.diagnostics
+  const months = test.coverageStudy?.byMonth
+  const assets = test.coverageStudy?.byAsset
+  return <>
     <div className="fh-line fh-research-title">
       <strong>高波动预警回测</strong>
       <small>{test.first} 至 {test.lastEligible} · 仅测试期</small>

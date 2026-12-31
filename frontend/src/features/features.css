@@ -99,9 +99,9 @@
 .fh-contrib i { position: absolute; height: 14px; top: 13px; border-radius: 2px }
 .fh-signals { margin-block: 12px; max-height: 450px; overflow: auto; padding-right: 4px }
 .fh-signal { border-top: 1px solid var(--fh-border); padding: 10px 0 5px }
-.fh-signal summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; width: 100%; line-height: 2 }
-.fh-signal summary:before { content: '›'; font-size: 18px; line-height: 1 }
-.fh-signal[open] summary:before { transform: rotate(90deg) }
+.fh-signal > summary { display: flex; flex-wrap: wrap; align-items: center; gap: 5px 12px; width: 100%; line-height: 2 }
+.fh-signal > summary:before { content: '›'; font-size: 18px; line-height: 1 }
+.fh-signal[open] > summary:before { transform: rotate(90deg) }
 .fh-signal b { color: var(--text, #172d3b); font-weight: 550 }
 .fh-signal em { display: inline-block; font-style: normal; color: var(--fh-accent); background: var(--fh-soft); margin-right: 5px; padding: 0 6px; border-radius: 4px }
 .fh-signal em[data-kind=shock_then_switch] { color: var(--fh-up); background: color-mix(in srgb, var(--fh-up) 10%, transparent) }

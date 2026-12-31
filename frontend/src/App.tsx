@@ -1,5 +1,5 @@
 import { ConfigProvider, Result, theme } from 'antd'
-import { Link, NavLink, Route, Routes, useLocation } from 'react-router'
+import { Navigate, Link, NavLink, Route, Routes, useLocation } from 'react-router'
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import type { Session } from './api'
 import { clearMarketCache, prefetchMarkets } from './history/market-data'
@@ -10,6 +10,8 @@ import { LoadingSpinner, LoadingText } from './Loading'
 import AccountModal from './AccountModal'
 import './history/market.css'
 import './workspace.css'
+import './features/features.css'
+import './features/regime.css'
 
 const loadCatalog = () => import('./DatasetCatalog')
 const loadHistory = () => import('./history/MarketHistory')
@@ -19,7 +21,6 @@ const loadMonitoring = () => import('./monitoring/MonitoringPage')
 const loadReplay = () => import('./ReplayPage')
 
 const LoginPage = lazy(() => import('./LoginPage'))
-const HomePage = lazy(() => loadCatalog().then(module => ({ default: module.HomePage })))
 const DatasetCatalog = lazy(() => loadCatalog().then(module => ({ default: module.DatasetCatalog })))
 const MarketHistory = lazy(() => loadHistory().then(module => ({ default: module.MarketHistory })))
 const LineagePage = lazy(() => loadLineage().then(module => ({ default: module.LineagePage })))
@@ -29,9 +30,9 @@ const ReplayPage = lazy(loadReplay)
 
 async function prefetchPage(path: string, token: string) {
   switch (path) {
-    case '/':
-      await Promise.allSettled([loadCatalog(), loadPageData(datasetPath, token)])
-      break
+    case '/regime': await loadRegime(); break
+    case '/alerts': await loadAlerts(); break
+    case '/features': await loadFeatures(); break
     case '/history':
       await Promise.allSettled([loadHistory(), import('./history/EconomicCalendar'), prefetchMarkets(token)])
       break
@@ -55,19 +56,24 @@ async function prefetchPage(path: string, token: string) {
 
 const sessionKey = 'guoyuan.auth.session'
 const featuresEnabled = import.meta.env.VITE_FEATURES_ENABLED === 'true'
-const FeaturePage = lazy(() => import('./FeaturePage').then(module => ({ default: module.FeaturePage })))
-const pages: { path: string; name: string; icon: IconName }[] = [
-  { path: '/', name: '主页', icon: 'home' },
-  { path: '/history', name: '行情指标', icon: 'chart' },
-  ...(featuresEnabled ? [
-    { path: '/features', name: '特征分析', icon: 'heart' as const },
-    { path: '/replay', name: '实时回放', icon: 'reset' as const },
-  ] : []),
-  { path: '/content', name: '资讯', icon: 'inbox' },
-  { path: '/catalog', name: '数据目录', icon: 'compass' },
+const loadRegime = () => import('./RegimePage')
+const loadAlerts = () => import('./AlertsPage')
+const loadFeatures = () => import('./FeaturePage')
+const RegimePage = lazy(loadRegime)
+const AlertsPage = lazy(loadAlerts)
+const FeaturePage = lazy(() => loadFeatures().then(module => ({ default: module.FeaturePage })))
+const pages: { path: string; name: string; icon: IconName; group?: string }[] = [
+  { path: '/history', name: '历史行情', icon: 'chart', group: '行情与态势' },
+  { path: '/regime', name: '市场态势', icon: 'radar' },
+  { path: '/content', name: '资讯研报', icon: 'inbox' },
+  { path: '/replay', name: '实时回放', icon: 'play', group: '量化与预警' },
+  { path: '/features', name: '特征与模型', icon: 'sliders' },
+  { path: '/alerts', name: '预警与事件', icon: 'bell' },
+  { path: '/catalog', name: '数据资产', icon: 'database', group: '数据与运维' },
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
   { path: '/monitoring', name: '运行监控', icon: 'heart' },
 ]
+const navigation = pages.filter(page => featuresEnabled || !['/regime','/alerts','/features','/replay'].includes(page.path))
 
 function readSession(): Session | null {
   try {
@@ -111,7 +117,7 @@ export function App() {
 
   useEffect(() => {
     if (!session) return
-    const pending = ['/history', '/content', '/catalog', '/lineage']
+    const pending = navigation.map(page => page.path).filter(path => path !== location.pathname)
     let cancelled = false
     let timer: number | undefined
     let idle: number | undefined
@@ -149,7 +155,7 @@ export function App() {
           <button className="workspace-icon-button" title={collapsed ? '展开导航' : '折叠导航'} aria-label={collapsed ? '展开导航' : '折叠导航'} onClick={() => setCollapsed(value => !value)}><Icon name="panel"/></button>
         </div>
         <nav className="workspace-nav" aria-label="主导航">
-          {pages.map(page => <NavLink end={page.path === '/'} to={page.path} key={page.path} title={page.name} onPointerEnter={() => void prefetchPage(page.path, session.accessToken)} onFocus={() => void prefetchPage(page.path, session.accessToken)}><Icon name={page.icon}/><span>{page.name}</span></NavLink>)}
+          {navigation.map(page => <div key={page.path}>{page.group && <span className="nav-group">{page.group}</span>}<NavLink end={page.path === '/'} to={page.path} key={page.path} title={page.name} onPointerEnter={() => void prefetchPage(page.path, session.accessToken)} onFocus={() => void prefetchPage(page.path, session.accessToken)}><Icon name={page.icon}/><span>{page.name}</span></NavLink></div>)}
         </nav>
         <section className="workspace-account-card">
           <button className="workspace-account" aria-expanded={accountOpen} aria-label="账户菜单" onClick={() => setAccountOpen(value => !value)}>
@@ -169,10 +175,12 @@ export function App() {
         </section>
       </aside>
       <main className="workspace-content">
-        <div className="workspace-page" key={location.pathname}>
+        <div className="workspace-page" key={location.pathname + (['/history','/features'].includes(location.pathname) ? location.search : '')}>
           <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
             <Routes>
-              <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route index element={<Navigate to={featuresEnabled ? '/regime' : '/history'} replace/>}/>
+              {featuresEnabled && <Route path="/regime" element={<RegimePage token={session.accessToken} onSessionExpired={logout}/>}/>}
+              {featuresEnabled && <Route path="/alerts" element={<AlertsPage token={session.accessToken} onSessionExpired={logout}/>}/>}
               <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
               {featuresEnabled && <Route path="/features" element={<FeaturePage token={session.accessToken} onSessionExpired={logout}/>}/>}
               {featuresEnabled && <Route path="/replay" element={<ReplayPage session={session} onSessionExpired={logout}/>}/>}
@@ -180,7 +188,7 @@ export function App() {
               <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
               <Route path="/monitoring" element={<MonitoringPage dark={dark}/>}/>
               <Route path="/lineage" element={<LineagePage token={session.accessToken} onSessionExpired={logout}/>}/>
-              <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回主页</Link>} />}/>
+              <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回首页</Link>} />}/>
             </Routes>
           </Suspense>
         </div>

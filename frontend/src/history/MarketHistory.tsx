@@ -271,9 +271,11 @@ function CalendarHistory({ token, onSessionExpired }: { token: string; onSession
 
 function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
   const [markets, setMarkets] = useState(() => sortMarkets(cachedMarkets(token) ?? []))
-  const [selectedCode, setSelectedCode] = useState(defaultMarketCode)
+  const [params] = useSearchParams()
+  const requestedDate = params.get('date') ?? ''
+  const [selectedCode, setSelectedCode] = useState(params.get('asset') || defaultMarketCode)
   const [range, setRange] = useState<ChartRange>({ days: 180 })
-  const [calendarDate, setCalendarDate] = useState('')
+  const [calendarDate, setCalendarDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && Number.isFinite(Date.parse(requestedDate)) && new Date(requestedDate).toISOString().slice(0,10) === requestedDate ? requestedDate : '')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>(() => {
