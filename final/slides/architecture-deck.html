@@ -1,0 +1,1537 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Guoyuan 多资产市场状态监控平台 · 架构与验证演示</title>
+<style>
+  :root {
+    --brand: #005bac;
+    --brand-deep: #0b4da2;
+    --brand-soft: #eef5fc;
+    --brand-border: #bdd4ec;
+    --amber: #d97706;
+    --amber-gold: #fdb811;
+    --amber-soft: #fffbeb;
+    --amber-border: #fcd34d;
+    --green: #059669;
+    --green-soft: #ecfdf5;
+    --green-border: #a7f3d0;
+    --red: #dc2626;
+    --red-soft: #fef2f2;
+    --red-border: #fecaca;
+    --purple: #6d28d9;
+    --purple-soft: #f5f3ff;
+    --purple-border: #ddd6fe;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --ink-3: #64748b;
+    --line: #cbd5e1;
+    --line-light: #e2e8f0;
+    --surface: #f8fafc;
+    --white: #ffffff;
+    --slide-w: 1920px;
+    --slide-h: 1080px;
+    --font: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --mono: "JetBrains Mono", "SF Mono", "Menlo", "Consolas", monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #0f172a;
+    font-family: var(--font);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .stage {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .deck {
+    position: relative;
+    width: var(--slide-w);
+    height: var(--slide-h);
+    transform-origin: center center;
+    background: var(--white);
+    box-shadow: 0 30px 90px rgba(0, 0, 0, 0.45);
+    overflow: hidden;
+  }
+
+  .slide {
+    position: absolute;
+    inset: 0;
+    width: var(--slide-w);
+    height: var(--slide-h);
+    padding: 58px 72px 48px;
+    background: var(--white);
+    display: none;
+    flex-direction: column;
+  }
+
+  .slide.active { display: flex; }
+
+  /* Export mode hides nav hints and shows target slide cleanly */
+  body.export-mode { background: var(--white); }
+  body.export-mode .deck { box-shadow: none; transform: none !important; }
+  body.export-mode .nav-bar { display: none !important; }
+
+  /* Top Header */
+  .slide-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    border-bottom: 2px solid var(--line-light);
+    padding-bottom: 22px;
+    margin-bottom: 30px;
+    flex-shrink: 0;
+  }
+
+  .header-left { max-width: 1480px; }
+
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-size: 18px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: var(--brand);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  .eyebrow::before {
+    content: "";
+    width: 28px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--brand);
+  }
+
+  h1.slide-title {
+    font-size: 40px;
+    line-height: 1.2;
+    font-weight: 800;
+    color: var(--ink);
+    letter-spacing: -0.015em;
+  }
+
+  .header-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--ink-2);
+    font-size: 18px;
+    font-weight: 700;
+    white-space: nowrap;
+    padding-top: 6px;
+  }
+
+  .header-brand svg { width: 38px; height: 38px; flex-shrink: 0; }
+
+  /* Body fill */
+  .slide-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  /* Footer */
+  .slide-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 18px;
+    margin-top: 22px;
+    border-top: 1px solid var(--line-light);
+    font-size: 16px;
+    color: var(--ink-3);
+    flex-shrink: 0;
+  }
+
+  .slide-footer .page-num {
+    font-family: var(--mono);
+    font-weight: 700;
+    color: var(--brand);
+    font-size: 17px;
+  }
+
+  /* Nav bar (interactive presentation only) */
+  .nav-bar {
+    position: fixed;
+    bottom: 16px;
+    right: 20px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(15, 23, 42, 0.82);
+    color: #e2e8f0;
+    padding: 8px 14px;
+    border-radius: 999px;
+    font-size: 13px;
+    backdrop-filter: blur(8px);
+    z-index: 999;
+    opacity: 0.35;
+    transition: opacity 0.2s;
+  }
+  .nav-bar:hover { opacity: 1; }
+  .nav-bar button {
+    background: rgba(255, 255, 255, 0.14);
+    border: none;
+    color: #fff;
+    padding: 4px 10px;
+    border-radius: 999px;
+    cursor: pointer;
+    font-size: 13px;
+  }
+  .nav-bar button:hover { background: var(--brand); }
+
+  /* Shared typography & utility */
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .num { font-variant-numeric: tabular-nums; }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 12px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .pill-green { background: var(--green-soft); color: var(--green); border: 1px solid var(--green-border); }
+  .pill-amber { background: var(--amber-soft); color: #b45309; border: 1px solid var(--amber-border); }
+  .pill-blue { background: var(--brand-soft); color: var(--brand); border: 1px solid var(--brand-border); }
+  .pill-red { background: var(--red-soft); color: var(--red); border: 1px solid var(--red-border); }
+  .pill-gray { background: var(--surface); color: var(--ink-2); border: 1px solid var(--line); }
+
+  /* ================= SLIDE 3 LAYOUT ================= */
+  .bonus-grid {
+    display: grid;
+    grid-template-columns: 1.78fr 1fr;
+    gap: 30px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .bonus-primary {
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  .card {
+    background: var(--white);
+    border: 1.5px solid var(--line-light);
+    border-radius: 16px;
+    padding: 26px 30px;
+    box-shadow: 0 4px 16px rgba(15, 23, 42, 0.03);
+  }
+
+  .card-featured {
+    border-color: var(--brand-border);
+    background: linear-gradient(180deg, #fafdff 0%, #ffffff 100%);
+  }
+
+  .card-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 18px;
+  }
+
+  .card-title {
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--ink);
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .card-title .badge-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: var(--brand);
+    color: var(--white);
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .charts-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+  }
+
+  .mini-chart-box {
+    background: var(--surface);
+    border: 1px solid var(--line-light);
+    border-radius: 12px;
+    padding: 18px 20px;
+  }
+
+  .mini-chart-label {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 10px;
+  }
+
+  .mini-chart-label strong { font-size: 19px; color: var(--ink); }
+  .mini-chart-label span { font-size: 15px; color: var(--ink-3); }
+
+  .gov-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 18px;
+  }
+
+  .gov-item {
+    background: var(--surface);
+    border: 1px solid var(--line-light);
+    border-radius: 12px;
+    padding: 18px 20px;
+    border-top: 4px solid var(--brand);
+  }
+  .gov-item.green { border-top-color: var(--green); }
+  .gov-item.amber { border-top-color: var(--amber); }
+
+  .gov-item h4 { font-size: 19px; font-weight: 800; color: var(--ink); margin-bottom: 8px; }
+  .gov-item p { font-size: 15.5px; line-height: 1.58; color: var(--ink-2); }
+  .gov-item .meta { margin-top: 10px; font-family: var(--mono); font-size: 13.5px; color: var(--brand); font-weight: 600; }
+  .gov-item.green .meta { color: var(--green); }
+  .gov-item.amber .meta { color: #b45309; }
+
+  .bonus-secondary {
+    display: flex;
+    flex-direction: column;
+    background: var(--surface);
+    border: 1.5px solid var(--line-light);
+    border-radius: 16px;
+    padding: 26px 26px;
+  }
+
+  .secondary-list {
+    display: flex;
+    flex-direction: column;
+    gap: 15px;
+    margin-top: 4px;
+    flex: 1;
+  }
+
+  .sec-row {
+    background: var(--white);
+    border: 1px solid var(--line-light);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+
+  .sec-row-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 6px;
+  }
+
+  .sec-row-head strong { font-size: 18.5px; color: var(--ink); }
+  .sec-row p { font-size: 15px; line-height: 1.52; color: var(--ink-2); }
+
+  .honest-note {
+    margin-top: 16px;
+    padding: 14px 16px;
+    background: #fff8e6;
+    border: 1px solid var(--amber-border);
+    border-left: 4px solid var(--amber);
+    border-radius: 10px;
+    font-size: 14.5px;
+    line-height: 1.5;
+    color: #78350f;
+  }
+
+  /* ================= SLIDE 4 LAYOUT ================= */
+  .verify-grid {
+    display: grid;
+    grid-template-columns: 1.62fr 1fr;
+    gap: 28px;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .metrics-table-wrap {
+    border: 1.5px solid var(--line-light);
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--white);
+    display: flex;
+    flex-direction: column;
+  }
+
+  table.metrics-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 17px;
+    flex: 1;
+  }
+
+  table.metrics-table thead th {
+    background: #f1f5f9;
+    color: var(--ink);
+    font-weight: 800;
+    text-align: left;
+    padding: 17px 20px;
+    border-bottom: 2px solid var(--line);
+    font-size: 16.5px;
+  }
+
+  table.metrics-table tbody td {
+    padding: 15px 20px;
+    border-bottom: 1px solid var(--line-light);
+    vertical-align: middle;
+    color: var(--ink-2);
+    line-height: 1.42;
+  }
+
+  table.metrics-table tbody tr:last-child td { border-bottom: none; }
+  table.metrics-table tbody tr:nth-child(even) { background: #fbfdff; }
+  table.metrics-table tbody td:first-child { font-weight: 700; color: var(--ink); white-space: nowrap; }
+  table.metrics-table tbody td.target { font-family: var(--mono); color: var(--ink-3); white-space: nowrap; font-size: 16px; }
+
+  .verify-side {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+
+  .kpi-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+  }
+
+  .kpi-box {
+    background: var(--brand-soft);
+    border: 1.5px solid var(--brand-border);
+    border-radius: 14px;
+    padding: 20px 22px;
+  }
+  .kpi-box.green { background: var(--green-soft); border-color: var(--green-border); }
+
+  .kpi-val {
+    font-family: var(--mono);
+    font-size: 38px;
+    font-weight: 800;
+    color: var(--brand);
+    line-height: 1.1;
+    margin-bottom: 6px;
+  }
+  .kpi-box.green .kpi-val { color: var(--green); }
+  .kpi-lbl { font-size: 15.5px; font-weight: 700; color: var(--ink-2); }
+  .kpi-sub { font-size: 13.5px; color: var(--ink-3); margin-top: 3px; }
+
+  .boundary-card {
+    background: var(--amber-soft);
+    border: 1.5px solid var(--amber-border);
+    border-left: 6px solid var(--amber);
+    border-radius: 14px;
+    padding: 22px 24px;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+  }
+
+  .boundary-card h3 {
+    font-size: 21px;
+    font-weight: 800;
+    color: #92400e;
+    margin-bottom: 14px;
+  }
+
+  .boundary-card ul {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+
+  .boundary-card li {
+    font-size: 16px;
+    line-height: 1.55;
+    color: #78350f;
+    padding-left: 20px;
+    position: relative;
+  }
+
+  .boundary-card li::before {
+    content: "";
+    position: absolute;
+    left: 0;
+    top: 10px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--amber);
+  }
+
+  .env-strip {
+    background: var(--surface);
+    border: 1px solid var(--line-light);
+    border-radius: 12px;
+    padding: 16px 20px;
+    font-size: 14.5px;
+    line-height: 1.55;
+    color: var(--ink-2);
+  }
+
+  /* ================= SLIDE 5 CLOSING ================= */
+  .slide-closing {
+    background:
+      radial-gradient(circle at 92% 14%, rgba(0, 91, 172, 0.10) 0%, rgba(0, 91, 172, 0) 42%),
+      radial-gradient(circle at 8% 88%, rgba(253, 184, 17, 0.14) 0%, rgba(253, 184, 17, 0) 38%),
+      #ffffff;
+    justify-content: space-between;
+    padding: 68px 88px 54px;
+  }
+
+  .closing-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .closing-brand {
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    font-size: 24px;
+    font-weight: 800;
+    color: var(--brand);
+  }
+  .closing-brand svg { width: 52px; height: 52px; }
+
+  .closing-center {
+    display: grid;
+    grid-template-columns: 1.25fr 1fr;
+    gap: 56px;
+    align-items: center;
+    margin: 24px 0;
+  }
+
+  .closing-hero h1 {
+    font-size: 62px;
+    line-height: 1.15;
+    font-weight: 900;
+    color: var(--ink);
+    letter-spacing: -0.02em;
+    margin-bottom: 22px;
+  }
+
+  .closing-hero h1 span { color: var(--brand); }
+
+  .closing-hero p {
+    font-size: 24px;
+    line-height: 1.58;
+    color: var(--ink-2);
+    max-width: 780px;
+    margin-bottom: 34px;
+  }
+
+  .closing-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+
+  .closing-tag {
+    padding: 9px 18px;
+    border-radius: 999px;
+    background: var(--brand-soft);
+    border: 1.5px solid var(--brand-border);
+    color: var(--brand);
+    font-size: 17px;
+    font-weight: 700;
+  }
+
+  .terminal-card {
+    background: #0f172a;
+    border-radius: 20px;
+    padding: 32px 34px;
+    color: #e2e8f0;
+    box-shadow: 0 22px 50px rgba(15, 23, 42, 0.22);
+  }
+
+  .terminal-dots {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 22px;
+    font-family: var(--mono);
+    font-size: 15px;
+    color: #94a3b8;
+  }
+
+  .dot { width: 12px; height: 12px; border-radius: 50%; }
+  .dot.r { background: #ef4444; }
+  .dot.y { background: #f59e0b; }
+  .dot.g { background: #10b981; }
+
+  .terminal-cmd {
+    font-family: var(--mono);
+    font-size: 19px;
+    line-height: 1.85;
+    color: #f8fafc;
+    background: rgba(255, 255, 255, 0.05);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 12px;
+    padding: 20px 22px;
+    margin-bottom: 22px;
+  }
+  .terminal-cmd .comment { color: #64748b; }
+  .terminal-cmd .prompt { color: #38bdf8; font-weight: 700; }
+
+  .terminal-note {
+    font-size: 16.5px;
+    line-height: 1.6;
+    color: #cbd5e1;
+  }
+  .terminal-note code {
+    font-family: var(--mono);
+    color: #fde68a;
+    background: rgba(253, 184, 17, 0.12);
+    padding: 2px 8px;
+    border-radius: 6px;
+  }
+
+  .meta-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 20px;
+    padding-top: 28px;
+    border-top: 2px solid var(--line-light);
+  }
+
+  .meta-box {
+    background: rgba(255, 255, 255, 0.9);
+    border: 1.5px solid var(--line-light);
+    border-radius: 14px;
+    padding: 20px 24px;
+  }
+
+  .meta-box .k {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink-3);
+    margin-bottom: 8px;
+    letter-spacing: 0.03em;
+  }
+
+  .meta-box .v {
+    font-size: 21px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .meta-box .v.mono { font-size: 18.5px; color: var(--brand); }
+
+  .closing-bottom {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 17px;
+    color: var(--ink-3);
+    padding-top: 16px;
+  }
+
+  .closing-bottom strong { color: var(--brand); font-size: 20px; }
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="deck" id="deck">
+
+    <!-- ==================== SLIDE 1: TECHNICAL ARCHITECTURE ==================== -->
+    <section class="slide active" data-slide="1">
+      <header class="slide-header">
+        <div class="header-left">
+          <div class="eyebrow">01 · Technical Architecture</div>
+          <h1 class="slide-title">统一网关、微服务解耦与五类存储协同支撑实时与历史链路</h1>
+        </div>
+        <div class="header-brand">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="23" fill="#fff"/>
+            <g transform="rotate(-36 24 24)">
+              <path fill="#005bac" d="M5 24a19 19 0 0 1 33-13C29 9 22 12 16 19L6 30Z"/>
+              <path fill="#0b4da2" d="M43 24a19 19 0 0 1-33 13c9 2 16-1 22-8l10-11Z"/>
+              <path fill="#fdb811" d="m23 15 4 6 7 2-6 4-3 6-4-6-7-2 6-4Z"/>
+            </g>
+          </svg>
+          <span>Guoyuan</span>
+        </div>
+      </header>
+
+      <div class="slide-body">
+        <svg viewBox="0 0 1776 770" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;">
+          <defs>
+            <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#005bac"/>
+            </marker>
+            <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#64748b"/>
+            </marker>
+            <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+            </marker>
+            <marker id="arr-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+            </marker>
+            <marker id="arr-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#6d28d9"/>
+            </marker>
+          </defs>
+
+          <!-- Background Swimlanes -->
+          <!-- Layer 1: Access -->
+          <rect x="0" y="6" width="1776" height="122" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+          <text x="24" y="34" font-size="14" font-weight="700" fill="#64748b" letter-spacing="1.2">接入与网关层</text>
+
+          <!-- Layer 2: Services & Stream -->
+          <rect x="0" y="156" width="1136" height="314" rx="14" fill="#fafdff" stroke="#dbeafe" stroke-width="1.5"/>
+          <text x="24" y="184" font-size="14" font-weight="700" fill="#005bac" letter-spacing="1.2">业务微服务层（Spring Boot 4.0.10 · Spring Cloud 2025.1.5）</text>
+
+          <rect x="1164" y="156" width="612" height="314" rx="14" fill="#fffdf5" stroke="#fde68a" stroke-width="1.5"/>
+          <text x="1188" y="184" font-size="14" font-weight="700" fill="#b45309" letter-spacing="1.2">消息总线与流式计算层</text>
+
+          <!-- Layer 3: Storage -->
+          <rect x="0" y="498" width="1440" height="174" rx="14" fill="#f8fafc" stroke="#e2e8f0" stroke-width="1.5"/>
+          <text x="24" y="526" font-size="14" font-weight="700" fill="#64748b" letter-spacing="1.2">统一存储与两级缓存层（按读写模式与冷热分工）</text>
+
+          <!-- Observability Panel -->
+          <rect x="1468" y="498" width="308" height="174" rx="14" fill="#f5f3ff" stroke="#ddd6fe" stroke-width="1.5"/>
+          <text x="1492" y="526" font-size="14" font-weight="700" fill="#6d28d9" letter-spacing="1.2">可观测与运维监控</text>
+
+          <!-- Bottom Architecture Choice Strip -->
+          <rect x="0" y="696" width="1776" height="62" rx="12" fill="#eef5fc" stroke="#bdd4ec" stroke-width="1.5"/>
+          <text x="28" y="734" font-size="17" font-weight="800" fill="#005bac">关键取舍</text>
+          <text x="132" y="734" font-size="16.5" fill="#1e293b">
+            <tspan font-weight="700">SeaweedFS 替代 MinIO</tspan>（单容器兼容 boto3 与 Flink S3）
+            <tspan dx="28" fill="#94a3b8">|</tspan>
+            <tspan dx="28" font-weight="700">Kafka KRaft 去掉 ZooKeeper</tspan>（缩短冷启动）
+            <tspan dx="28" fill="#94a3b8">|</tspan>
+            <tspan dx="28" font-weight="700">内建血缘替代独立 OpenMetadata</tspan>（免登录、零镜像膨胀）
+          </text>
+
+          <!-- ===== ACCESS NODES ===== -->
+          <rect x="138" y="46" width="290" height="64" rx="10" fill="#ffffff" stroke="#005bac" stroke-width="2"/>
+          <text x="283" y="74" text-anchor="middle" font-size="18.5" font-weight="800" fill="#0f172a">浏览器 · React 工作台</text>
+          <text x="283" y="96" text-anchor="middle" font-size="13.5" fill="#64748b">React 18 · AntD · Lightweight Charts</text>
+
+          <rect x="520" y="46" width="320" height="64" rx="10" fill="#ffffff" stroke="#005bac" stroke-width="2"/>
+          <text x="680" y="74" text-anchor="middle" font-size="18.5" font-weight="800" fill="#0f172a">Nginx 1.30.9（80 端口统一入口）</text>
+          <text x="680" y="96" text-anchor="middle" font-size="13.5" fill="#64748b">静态托管 · 反代 /api /ws /swagger /grafana</text>
+
+          <rect x="932" y="46" width="520" height="64" rx="10" fill="#005bac"/>
+          <text x="1192" y="74" text-anchor="middle" font-size="19" font-weight="800" fill="#ffffff">Spring Cloud API Gateway（2025.1.5）</text>
+          <text x="1192" y="96" text-anchor="middle" font-size="13.5" fill="#dbeafe">JWT / JWKS 鉴权 · Sentinel 限流（429）· WS 到期 4401 断连</text>
+
+          <rect x="1510" y="46" width="234" height="64" rx="10" fill="#ffffff" stroke="#6d28d9" stroke-width="1.8" stroke-dasharray="6,4"/>
+          <text x="1627" y="74" text-anchor="middle" font-size="17" font-weight="800" fill="#5b21b6">Sentinel 控制台 1.8.9</text>
+          <text x="1627" y="96" text-anchor="middle" font-size="13" fill="#64748b">登录 5 / 认证 20 / 数据 100 QPS</text>
+
+          <!-- Access Arrows -->
+          <line x1="428" y1="78" x2="516" y2="78" stroke="#005bac" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+          <text x="472" y="69" text-anchor="middle" font-size="12.5" font-weight="700" fill="#005bac">HTTP/WS</text>
+          <line x1="840" y1="78" x2="928" y2="78" stroke="#005bac" stroke-width="2.4" marker-end="url(#arr-blue)"/>
+          <text x="884" y="69" text-anchor="middle" font-size="12.5" font-weight="700" fill="#005bac">同源代理</text>
+          <line x1="1452" y1="78" x2="1506" y2="78" stroke="#6d28d9" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arr-purple)"/>
+
+          <!-- ===== MICROSERVICE NODES ===== -->
+          <!-- Nacos Sub-box -->
+          <rect x="24" y="206" width="676" height="240" rx="12" fill="#ffffff" stroke="#93c5fd" stroke-width="1.8" stroke-dasharray="7,4"/>
+          <rect x="44" y="194" width="292" height="26" rx="6" fill="#dbeafe"/>
+          <text x="190" y="212" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1d4ed8">Nacos v3.1.1 注册发现（lb:// 路由）</text>
+
+          <rect x="46" y="242" width="192" height="106" rx="10" fill="#f8fafc" stroke="#005bac" stroke-width="1.8"/>
+          <text x="142" y="274" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f172a">auth-service</text>
+          <text x="142" y="299" text-anchor="middle" font-size="13.5" fill="#475569">JWT / JWKS 签发</text>
+          <text x="142" y="320" text-anchor="middle" font-size="13.5" fill="#475569">RBAC · 账号管理</text>
+
+          <rect x="262" y="242" width="212" height="106" rx="10" fill="#eef5fc" stroke="#005bac" stroke-width="2.2"/>
+          <text x="368" y="274" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f172a">data-service</text>
+          <text x="368" y="299" text-anchor="middle" font-size="13.5" fill="#334155">REST · GraphQL · 目录</text>
+          <text x="368" y="320" text-anchor="middle" font-size="13.5" fill="#005bac" font-weight="700">内建数据血缘 · Caffeine</text>
+
+          <rect x="498" y="242" width="182" height="106" rx="10" fill="#f8fafc" stroke="#005bac" stroke-width="1.8"/>
+          <text x="589" y="274" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f172a">push-service</text>
+          <text x="589" y="299" text-anchor="middle" font-size="13.5" fill="#475569">WebSocket 推送</text>
+          <text x="589" y="320" text-anchor="middle" font-size="13.5" fill="#475569">/ws/push 通道</text>
+
+          <rect x="46" y="368" width="634" height="58" rx="8" fill="#f1f5f9" stroke="#cbd5e1" stroke-width="1"/>
+          <text x="363" y="395" text-anchor="middle" font-size="14.5" font-weight="700" fill="#334155">OpenAPI / Swagger UI · GraphiQL · 统一异常与参数化 SQL 白名单校验</text>
+          <text x="363" y="415" text-anchor="middle" font-size="12.5" fill="#64748b">下游剥离外部伪造鉴权头 · 凭据全部由 .env 随机注入</text>
+
+          <!-- Replay / Feature / Alert Sub-box (Compose direct DNS) -->
+          <rect x="722" y="206" width="390" height="240" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.8" stroke-dasharray="7,4"/>
+          <rect x="742" y="194" width="286" height="26" rx="6" fill="#e2e8f0"/>
+          <text x="885" y="212" text-anchor="middle" font-size="13.5" font-weight="800" fill="#334155">Compose 容器名直连（流式解耦）</text>
+
+          <rect x="744" y="242" width="166" height="90" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+          <text x="827" y="274" text-anchor="middle" font-size="17" font-weight="800" fill="#065f46">feature-service</text>
+          <text x="827" y="298" text-anchor="middle" font-size="13" fill="#047857">特征查询 · 链路健康</text>
+          <text x="827" y="317" text-anchor="middle" font-size="13" fill="#047857">50 条资讯缓冲 / WS</text>
+
+          <rect x="928" y="242" width="164" height="90" rx="10" fill="#fef2f2" stroke="#dc2626" stroke-width="2"/>
+          <text x="1010" y="274" text-anchor="middle" font-size="17" font-weight="800" fill="#991b1b">alert-service</text>
+          <text x="1010" y="298" text-anchor="middle" font-size="13" fill="#b91c1c">规则引擎 · 冷却控制</text>
+          <text x="1010" y="317" text-anchor="middle" font-size="13" fill="#b91c1c">Outbox 事务台账</text>
+
+          <rect x="744" y="352" width="348" height="74" rx="10" fill="#f8fafc" stroke="#475569" stroke-width="1.6"/>
+          <text x="918" y="384" text-anchor="middle" font-size="16.5" font-weight="800" fill="#0f172a">replay-control / Python 回放与清洗</text>
+          <text x="918" y="408" text-anchor="middle" font-size="13" fill="#64748b">Python 3.13 · PyArrow · Parquet/ZSTD · SHA-256 核验</text>
+
+          <!-- ===== STREAM & KAFKA NODES ===== -->
+          <rect x="1192" y="218" width="236" height="214" rx="12" fill="#fffbeb" stroke="#d97706" stroke-width="2.2"/>
+          <text x="1310" y="250" text-anchor="middle" font-size="19" font-weight="800" fill="#92400e">Apache Kafka</text>
+          <text x="1310" y="273" text-anchor="middle" font-size="13.5" font-weight="700" fill="#b45309">4.3.2 · KRaft 单节点</text>
+          <rect x="1210" y="292" width="200" height="28" rx="6" fill="#fef3c7"/>
+          <text x="1310" y="311" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#78350f">market.replay.v1</text>
+          <rect x="1210" y="326" width="200" height="28" rx="6" fill="#fef3c7"/>
+          <text x="1310" y="345" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#78350f">risk.features.v1</text>
+          <rect x="1210" y="360" width="200" height="28" rx="6" fill="#fee2e2"/>
+          <text x="1310" y="379" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#991b1b">alert.triggered</text>
+          <rect x="1210" y="394" width="200" height="28" rx="6" fill="#ede9fe"/>
+          <text x="1310" y="413" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#5b21b6">news.received（旁路）</text>
+
+          <rect x="1482" y="218" width="268" height="214" rx="12" fill="#0f172a"/>
+          <text x="1616" y="254" text-anchor="middle" font-size="19.5" font-weight="800" fill="#fde68a">Apache Flink</text>
+          <text x="1616" y="278" text-anchor="middle" font-size="13.5" font-weight="700" fill="#94a3b8">2.3.1-java17 · S3 插件</text>
+          <line x1="1510" y1="296" x2="1722" y2="296" stroke="#334155" stroke-width="1"/>
+          <text x="1508" y="324" font-size="14.5" fill="#f1f5f9">• 1d 事件时间窗口聚合</text>
+          <text x="1508" y="352" font-size="14.5" fill="#f1f5f9">• 冻结 PCA/K-means 推断</text>
+          <text x="1508" y="380" font-size="14.5" fill="#f1f5f9">• CEP 异常后切换核对</text>
+          <text x="1508" y="408" font-size="14.5" fill="#86efac">• Checkpoint / Savepoint</text>
+
+          <!-- Gateway -> Microservices Arrows (routed cleanly without crossing labels) -->
+          <!-- Blue bus to Nacos group (enters right of layer title text, zero overlap) -->
+          <path d="M 1020 110 L 1020 137 L 580 137 L 580 202" fill="none" stroke="#005bac" stroke-width="2.2" marker-end="url(#arr-blue)"/>
+          <rect x="652" y="124" width="118" height="24" rx="5" fill="#ffffff"/>
+          <text x="711" y="140" text-anchor="middle" font-size="12" font-weight="700" fill="#005bac">lb:// 动态路由</text>
+          <!-- Green route to feature-service (clears Compose pill) -->
+          <path d="M 1054 110 L 1054 202" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#arr-green)"/>
+          <rect x="794" y="124" width="218" height="24" rx="5" fill="#ffffff"/>
+          <text x="903" y="140" text-anchor="middle" font-size="11.5" font-weight="700" fill="#059669">/api/features · /api/replay · /ws</text>
+
+          <!-- Stream Arrows -->
+          <line x1="1092" y1="389" x2="1188" y2="389" stroke="#d97706" stroke-width="2.2" marker-end="url(#arr-amber)"/>
+          <text x="1140" y="380" text-anchor="middle" font-size="11.5" font-weight="700" fill="#b45309">生产</text>
+          <line x1="1192" y1="290" x2="1096" y2="290" stroke="#dc2626" stroke-width="2" marker-end="url(#arr-slate)"/>
+          <line x1="1428" y1="306" x2="1478" y2="306" stroke="#d97706" stroke-width="2.4" marker-end="url(#arr-amber)"/>
+          <line x1="1482" y1="342" x2="1432" y2="342" stroke="#d97706" stroke-width="2" marker-end="url(#arr-amber)"/>
+
+          <!-- ===== STORAGE NODES ===== -->
+          <rect x="28" y="544" width="256" height="106" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+          <text x="156" y="576" text-anchor="middle" font-size="19" font-weight="800" fill="#0369a1">MySQL 8.4</text>
+          <text x="156" y="601" text-anchor="middle" font-size="13.5" fill="#475569">ACID 事务 · 账号 · 字典</text>
+          <text x="156" y="623" text-anchor="middle" font-size="13.5" fill="#475569">批次台账 · 模型与预警</text>
+
+          <rect x="308" y="544" width="268" height="106" rx="10" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+          <text x="442" y="576" text-anchor="middle" font-size="19" font-weight="800" fill="#b45309">ClickHouse 26.8</text>
+          <text x="442" y="601" text-anchor="middle" font-size="13.5" fill="#475569">列式时序 · 按年分区</text>
+          <text x="442" y="623" text-anchor="middle" font-size="13.5" fill="#475569">DWD 明细 · 56 列特征宽表</text>
+
+          <rect x="600" y="544" width="252" height="106" rx="10" fill="#ffffff" stroke="#dc2626" stroke-width="2"/>
+          <text x="726" y="576" text-anchor="middle" font-size="19" font-weight="800" fill="#b91c1c">Redis 8.2 + Caffeine</text>
+          <text x="726" y="601" text-anchor="middle" font-size="13.5" fill="#475569">热特征快照（TTL 15s）</text>
+          <text x="726" y="623" text-anchor="middle" font-size="13.5" fill="#475569">进程内目录与血缘缓存</text>
+
+          <rect x="876" y="544" width="260" height="106" rx="10" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+          <text x="1006" y="576" text-anchor="middle" font-size="19" font-weight="800" fill="#047857">Elasticsearch 9.3</text>
+          <text x="1006" y="601" text-anchor="middle" font-size="13.5" fill="#475569">倒排索引 · 片段高亮</text>
+          <text x="1006" y="623" text-anchor="middle" font-size="13.5" fill="#475569">950,335 条资讯全文检索</text>
+
+          <rect x="1160" y="544" width="254" height="106" rx="10" fill="#ffffff" stroke="#475569" stroke-width="2"/>
+          <text x="1287" y="576" text-anchor="middle" font-size="19" font-weight="800" fill="#1e293b">SeaweedFS 4.57</text>
+          <text x="1287" y="601" text-anchor="middle" font-size="13.5" fill="#475569">S3 对象存储 · 三桶隔离</text>
+          <text x="1287" y="623" text-anchor="middle" font-size="13.5" fill="#475569">ODS 原件 · Flink 状态桶</text>
+
+          <!-- Observability Node -->
+          <rect x="1492" y="544" width="260" height="106" rx="10" fill="#ffffff" stroke="#6d28d9" stroke-width="2"/>
+          <text x="1622" y="575" text-anchor="middle" font-size="18.5" font-weight="800" fill="#5b21b6">Prometheus 3.5</text>
+          <text x="1622" y="597" text-anchor="middle" font-size="17" font-weight="800" fill="#6d28d9">+ Grafana 12.3</text>
+          <text x="1622" y="623" text-anchor="middle" font-size="13" fill="#475569">10s 抓取 6 服务 · 原生监控代理</text>
+
+          <!-- Vertical Service -> Storage Arrows -->
+          <line x1="156" y1="470" x2="156" y2="540" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-slate)"/>
+          <line x1="442" y1="470" x2="442" y2="540" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-slate)"/>
+          <line x1="726" y1="470" x2="726" y2="540" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-slate)"/>
+          <line x1="1006" y1="470" x2="1006" y2="540" stroke="#64748b" stroke-width="1.8" marker-end="url(#arr-slate)"/>
+          <!-- Flink -> S3 state bucket & ClickHouse -->
+          <path d="M 1616 432 L 1616 484 L 1287 484 L 1287 540" fill="none" stroke="#475569" stroke-width="1.8" stroke-dasharray="5,4" marker-end="url(#arr-slate)"/>
+          <text x="1456" y="478" text-anchor="middle" font-size="11.5" font-weight="700" fill="#475569">Checkpoint / Savepoint</text>
+          <line x1="1622" y1="470" x2="1622" y2="540" stroke="#6d28d9" stroke-width="1.8" stroke-dasharray="4,3" marker-end="url(#arr-purple)"/>
+        </svg>
+      </div>
+
+      <footer class="slide-footer">
+        <span>Guoyuan 多资产市场状态监控平台 · 技术架构总览（可导出替换方案第 3 节）</span>
+        <span class="page-num">01 / 05</span>
+      </footer>
+    </section>
+
+    <!-- ==================== SLIDE 2: DUAL-PIPELINE DATA FLOW ==================== -->
+    <section class="slide" data-slide="2">
+      <header class="slide-header">
+        <div class="header-left">
+          <div class="eyebrow">02 · Dual Data Pipelines</div>
+          <h1 class="slide-title">离线批处理与实时三路并行流共用契约，资讯旁路隔离避免干扰日窗口</h1>
+        </div>
+        <div class="header-brand">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="23" fill="#fff"/>
+            <g transform="rotate(-36 24 24)">
+              <path fill="#005bac" d="M5 24a19 19 0 0 1 33-13C29 9 22 12 16 19L6 30Z"/>
+              <path fill="#0b4da2" d="M43 24a19 19 0 0 1-33 13c9 2 16-1 22-8l10-11Z"/>
+              <path fill="#fdb811" d="m23 15 4 6 7 2-6 4-3 6-4-6-7-2 6-4Z"/>
+            </g>
+          </svg>
+          <span>Guoyuan</span>
+        </div>
+      </header>
+
+      <div class="slide-body">
+        <svg viewBox="0 0 1776 770" width="100%" height="100%" xmlns="http://www.w3.org/2000/svg" style="font-family: 'PingFang SC','Hiragino Sans GB','Microsoft YaHei',sans-serif;">
+          <defs>
+            <marker id="f-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#005bac"/>
+            </marker>
+            <marker id="f-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#d97706"/>
+            </marker>
+            <marker id="f-red" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#dc2626"/>
+            </marker>
+            <marker id="f-purple" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#6d28d9"/>
+            </marker>
+            <marker id="f-green" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+              <path d="M 0 1 L 10 5 L 0 9 z" fill="#059669"/>
+            </marker>
+          </defs>
+
+          <!-- ===== UPPER SECTION: OFFLINE BATCH PIPELINE ===== -->
+          <rect x="0" y="8" width="1776" height="270" rx="16" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.8"/>
+          <rect x="24" y="24" width="388" height="34" rx="8" fill="#005bac"/>
+          <text x="218" y="47" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff">链路 A · 离线批处理与分层入仓（随包一键启动）</text>
+          <text x="434" y="47" font-size="15.5" fill="#475569">全量五类官方数据 · SHA-256 校验 · Parquet + ZSTD · 幂等批次发布</text>
+
+          <!-- Stage Boxes -->
+          <rect x="28" y="82" width="244" height="170" rx="12" fill="#ffffff" stroke="#64748b" stroke-width="1.8"/>
+          <text x="150" y="112" text-anchor="middle" font-size="17.5" font-weight="800" fill="#0f172a">五类赛题原件</text>
+          <line x1="48" y1="124" x2="252" y2="124" stroke="#e2e8f0" stroke-width="1"/>
+          <text x="48" y="149" font-size="14" fill="#334155">• 行情：40 CSV（31.4 万条）</text>
+          <text x="48" y="172" font-size="14" fill="#334155">• 指标：32 表（28.3 万条）</text>
+          <text x="48" y="195" font-size="14" fill="#334155">• 日历：18.6 万条经济事件</text>
+          <text x="48" y="218" font-size="14" fill="#334155">• 舆情：94.9 万（新/科/公）</text>
+          <text x="48" y="241" font-size="14" fill="#334155">• 研报：1,000 篇 Markdown</text>
+
+          <rect x="314" y="102" width="208" height="130" rx="12" fill="#eef5fc" stroke="#005bac" stroke-width="2"/>
+          <text x="418" y="138" text-anchor="middle" font-size="17.5" font-weight="800" fill="#005bac">Python 清洗规范</text>
+          <text x="418" y="165" text-anchor="middle" font-size="14" fill="#334155">去重 · 口径对齐 · 拒收审计</text>
+          <text x="418" y="190" text-anchor="middle" font-size="14" fill="#334155">生成 Parquet + CSV 字典</text>
+          <text x="418" y="213" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#005bac">SHA-256 清单核验</text>
+
+          <rect x="564" y="92" width="204" height="150" rx="12" fill="#ffffff" stroke="#475569" stroke-width="2"/>
+          <rect x="564" y="92" width="204" height="36" rx="10" fill="#334155"/>
+          <text x="666" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff">ODS 原始归档</text>
+          <text x="666" y="156" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">SeaweedFS S3</text>
+          <text x="666" y="182" text-anchor="middle" font-size="13.5" fill="#475569">原件 / Parquet 包</text>
+          <text x="666" y="206" text-anchor="middle" font-size="13.5" fill="#475569">清单与拒收明细</text>
+          <text x="666" y="229" text-anchor="middle" font-size="12" font-family="monospace" fill="#64748b">guoyuan-ods / archive</text>
+
+          <rect x="810" y="92" width="224" height="150" rx="12" fill="#ffffff" stroke="#0284c7" stroke-width="2"/>
+          <rect x="810" y="92" width="224" height="36" rx="10" fill="#0284c7"/>
+          <text x="922" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff">DWD 明细事实</text>
+          <text x="922" y="155" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">ClickHouse + MySQL</text>
+          <text x="922" y="181" text-anchor="middle" font-size="13.5" fill="#475569">行情 / 指标 / 日历（年分区）</text>
+          <text x="922" y="205" text-anchor="middle" font-size="13.5" fill="#475569">DIM 维度与批次台账</text>
+          <text x="922" y="229" text-anchor="middle" font-size="12.5" font-weight="700" fill="#059669">+ ES 95 万全文索引</text>
+
+          <rect x="1076" y="92" width="212" height="150" rx="12" fill="#ffffff" stroke="#d97706" stroke-width="2"/>
+          <rect x="1076" y="92" width="212" height="36" rx="10" fill="#d97706"/>
+          <text x="1182" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff">DWS 特征宽表</text>
+          <text x="1182" y="155" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">ClickHouse + Redis</text>
+          <text x="1182" y="181" text-anchor="middle" font-size="13.5" fill="#475569">56 列资产特征宽表</text>
+          <text x="1182" y="205" text-anchor="middle" font-size="13.5" fill="#475569">25 列市场关联宽表</text>
+          <text x="1182" y="229" text-anchor="middle" font-size="12.5" fill="#b45309">离线预计算 · 冻结参数</text>
+
+          <rect x="1330" y="92" width="206" height="150" rx="12" fill="#ffffff" stroke="#059669" stroke-width="2"/>
+          <rect x="1330" y="92" width="206" height="36" rx="10" fill="#059669"/>
+          <text x="1433" y="116" text-anchor="middle" font-size="16" font-weight="800" fill="#ffffff">ADS 状态与预警</text>
+          <text x="1433" y="155" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">状态 · CEP · 规则</text>
+          <text x="1433" y="181" text-anchor="middle" font-size="13.5" fill="#475569">6 类市场状态（PCA+KM）</text>
+          <text x="1433" y="205" text-anchor="middle" font-size="13.5" fill="#475569">逐特征贡献分解</text>
+          <text x="1433" y="229" text-anchor="middle" font-size="12.5" fill="#047857">ReplacingMergeTree</text>
+
+          <rect x="1576" y="108" width="172" height="118" rx="12" fill="#0f172a"/>
+          <text x="1662" y="150" text-anchor="middle" font-size="17" font-weight="800" fill="#ffffff">查询 API &amp;</text>
+          <text x="1662" y="176" text-anchor="middle" font-size="17" font-weight="800" fill="#fde68a">Web 工作台</text>
+          <text x="1662" y="206" text-anchor="middle" font-size="12.5" fill="#cbd5e1">REST / GraphQL</text>
+
+          <!-- Batch Arrows -->
+          <line x1="272" y1="167" x2="310" y2="167" stroke="#005bac" stroke-width="2.4" marker-end="url(#f-blue)"/>
+          <line x1="522" y1="167" x2="560" y2="167" stroke="#005bac" stroke-width="2.4" marker-end="url(#f-blue)"/>
+          <line x1="768" y1="167" x2="806" y2="167" stroke="#005bac" stroke-width="2.4" marker-end="url(#f-blue)"/>
+          <line x1="1034" y1="167" x2="1072" y2="167" stroke="#005bac" stroke-width="2.4" marker-end="url(#f-blue)"/>
+          <line x1="1288" y1="167" x2="1326" y2="167" stroke="#005bac" stroke-width="2.4" marker-end="url(#f-blue)"/>
+          <line x1="1536" y1="167" x2="1572" y2="167" stroke="#059669" stroke-width="2.4" marker-end="url(#f-green)"/>
+
+          <!-- ===== LOWER SECTION: THREE PARALLEL REAL-TIME PATHS ===== -->
+          <text x="10" y="316" font-size="17" font-weight="800" fill="#0f172a">链路 B · 实时三路并行流（按延迟与一致性权衡拆分，推送统一经 /ws/replay）</text>
+
+          <!-- PATH 1: QUOTES (LOW LATENCY) -->
+          <rect x="0" y="334" width="1776" height="148" rx="14" fill="#fffdf5" stroke="#fcd34d" stroke-width="1.8"/>
+          <rect x="24" y="352" width="280" height="30" rx="6" fill="#d97706"/>
+          <text x="164" y="372" text-anchor="middle" font-size="14.5" font-weight="800" fill="#ffffff">路径 1 · 行情与特征（低延迟优先）</text>
+          <text x="322" y="373" font-size="14" font-weight="700" fill="#b45309">并行双写 · WebSocket 推送不等待 ClickHouse 落库</text>
+
+          <rect x="24" y="396" width="250" height="68" rx="9" fill="#ffffff" stroke="#d97706" stroke-width="1.8"/>
+          <text x="149" y="425" text-anchor="middle" font-size="15.5" font-weight="800" fill="#0f172a">回放源 / 采集适配器</text>
+          <text x="149" y="448" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#b45309">market.replay.v1</text>
+
+          <rect x="318" y="396" width="320" height="68" rx="9" fill="#0f172a"/>
+          <text x="478" y="425" text-anchor="middle" font-size="16" font-weight="800" fill="#fde68a">Flink 1d 窗口 + 冻结推断 + CEP</text>
+          <text x="478" y="448" text-anchor="middle" font-size="12.5" fill="#cbd5e1">Checkpoint / Savepoint → S3 状态桶</text>
+
+          <rect x="688" y="396" width="288" height="68" rx="9" fill="#ffffff" stroke="#d97706" stroke-width="1.8"/>
+          <text x="832" y="425" text-anchor="middle" font-size="15.5" font-weight="800" fill="#0f172a">QUOTES 侧输出</text>
+          <text x="832" y="448" text-anchor="middle" font-size="12.5" font-family="monospace" fill="#b45309">guoyuan.replay.quotes.v1</text>
+
+          <rect x="1026" y="396" width="320" height="68" rx="9" fill="#fef3c7" stroke="#d97706" stroke-width="1.8"/>
+          <text x="1186" y="425" text-anchor="middle" font-size="15.5" font-weight="800" fill="#78350f">内存 TreeMap · 25 / 100 ms 节流</text>
+          <text x="1186" y="448" text-anchor="middle" font-size="12.5" fill="#92400e">并行异步批量写 ClickHouse → Redis (15s)</text>
+
+          <rect x="1398" y="396" width="352" height="68" rx="9" fill="#059669"/>
+          <text x="1574" y="425" text-anchor="middle" font-size="16.5" font-weight="800" fill="#ffffff">/ws/replay → 实时行情与特征表</text>
+          <text x="1574" y="448" text-anchor="middle" font-size="12.5" fill="#d1fae5">JWT 到期主动以关闭码 4401 断连</text>
+
+          <line x1="274" y1="430" x2="314" y2="430" stroke="#d97706" stroke-width="2.2" marker-end="url(#f-amber)"/>
+          <line x1="638" y1="430" x2="684" y2="430" stroke="#d97706" stroke-width="2.2" marker-end="url(#f-amber)"/>
+          <line x1="976" y1="430" x2="1022" y2="430" stroke="#d97706" stroke-width="2.2" marker-end="url(#f-amber)"/>
+          <line x1="1346" y1="430" x2="1394" y2="430" stroke="#059669" stroke-width="2.2" marker-end="url(#f-green)"/>
+
+          <!-- PATH 2: ALERTS (CONSISTENCY / OUTBOX) -->
+          <rect x="0" y="502" width="1776" height="126" rx="14" fill="#fef2f2" stroke="#fecaca" stroke-width="1.8"/>
+          <rect x="24" y="518" width="302" height="30" rx="6" fill="#dc2626"/>
+          <text x="175" y="538" text-anchor="middle" font-size="14.5" font-weight="800" fill="#ffffff">路径 2 · 高波动预警（强一致性 Outbox）</text>
+          <text x="344" y="539" font-size="14" font-weight="700" fill="#b91c1c">先同事务落库再推 Kafka，宕机恢复自动补发 · 零丢失、零重复</text>
+
+          <rect x="24" y="558" width="290" height="54" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.6"/>
+          <text x="169" y="591" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">Flink RISK 输出 → <tspan font-family="monospace" font-size="13" fill="#b91c1c">risk.features.v1</tspan></text>
+
+          <rect x="360" y="558" width="340" height="54" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.8"/>
+          <text x="530" y="591" text-anchor="middle" font-size="15" font-weight="800" fill="#991b1b">alert-service 同事务写 MySQL 台账</text>
+
+          <rect x="748" y="558" width="330" height="54" rx="9" fill="#fee2e2" stroke="#dc2626" stroke-width="1.8"/>
+          <text x="913" y="591" text-anchor="middle" font-size="15" font-weight="700" fill="#7f1d1d">回填 published_at → <tspan font-family="monospace" font-size="13">alert.triggered</tspan></text>
+
+          <rect x="1126" y="558" width="224" height="54" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.6"/>
+          <text x="1238" y="591" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">AlertBridge 按 ID 去重</text>
+
+          <rect x="1398" y="558" width="352" height="54" rx="9" fill="#dc2626"/>
+          <text x="1574" y="591" text-anchor="middle" font-size="15.5" font-weight="800" fill="#ffffff">/ws/replay → 预警通知与规则详情</text>
+
+          <line x1="314" y1="585" x2="356" y2="585" stroke="#dc2626" stroke-width="2.2" marker-end="url(#f-red)"/>
+          <line x1="700" y1="585" x2="744" y2="585" stroke="#dc2626" stroke-width="2.2" marker-end="url(#f-red)"/>
+          <line x1="1078" y1="585" x2="1122" y2="585" stroke="#dc2626" stroke-width="2.2" marker-end="url(#f-red)"/>
+          <line x1="1350" y1="585" x2="1394" y2="585" stroke="#dc2626" stroke-width="2.2" marker-end="url(#f-red)"/>
+
+          <!-- PATH 3: NEWS BYPASS (NOISE ISOLATION) -->
+          <rect x="0" y="646" width="1776" height="114" rx="14" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="2"/>
+          <rect x="24" y="660" width="340" height="30" rx="6" fill="#6d28d9"/>
+          <text x="194" y="680" text-anchor="middle" font-size="14.5" font-weight="800" fill="#ffffff">路径 3 · 实时资讯流（旁路噪声隔离）</text>
+          <text x="384" y="681" font-size="14.5" font-weight="800" fill="#5b21b6">★ 不进入 Flink：物理隔离，零干扰行情日窗口与状态计算（主行情主题 6,001 条零混入）</text>
+
+          <rect x="24" y="700" width="330" height="46" rx="8" fill="#ffffff" stroke="#6d28d9" stroke-width="1.6"/>
+          <text x="189" y="729" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">历史 / 模拟资讯源（按交易日同步）</text>
+
+          <rect x="406" y="700" width="290" height="46" rx="8" fill="#ede9fe" stroke="#6d28d9" stroke-width="1.8"/>
+          <text x="551" y="729" text-anchor="middle" font-size="15" font-weight="700" fill="#5b21b6">Kafka <tspan font-family="monospace" font-size="14">news.received</tspan></text>
+
+          <rect x="748" y="700" width="602" height="46" rx="8" fill="#ffffff" stroke="#6d28d9" stroke-width="1.6"/>
+          <text x="1049" y="729" text-anchor="middle" font-size="15" font-weight="700" fill="#0f172a">NewsBridge 50 条内存环形缓冲 · 「仅资讯预警」筛选 · 重连走 HTTP 补读</text>
+
+          <rect x="1398" y="700" width="352" height="46" rx="8" fill="#6d28d9"/>
+          <text x="1574" y="729" text-anchor="middle" font-size="15.5" font-weight="800" fill="#ffffff">/ws/replay → 右侧实时资讯流</text>
+
+          <line x1="354" y1="723" x2="402" y2="723" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#f-purple)"/>
+          <line x1="696" y1="723" x2="744" y2="723" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#f-purple)"/>
+          <line x1="1350" y1="723" x2="1394" y2="723" stroke="#6d28d9" stroke-width="2.2" marker-end="url(#f-purple)"/>
+        </svg>
+      </div>
+
+      <footer class="slide-footer">
+        <span>Guoyuan 多资产市场状态监控平台 · 双链路数据流与三路推送时序（可导出替换方案第 4 节）</span>
+        <span class="page-num">02 / 05</span>
+      </footer>
+    </section>
+
+    <!-- ==================== SLIDE 3: BONUS HIGHLIGHTS ==================== -->
+    <section class="slide" data-slide="3">
+      <header class="slide-header">
+        <div class="header-left">
+          <div class="eyebrow">03 · Innovation &amp; Bonus Highlights</div>
+          <h1 class="slide-title">加分项聚焦「性能压测优化」与「内建治理可观测」，其余能力完整闭环</h1>
+        </div>
+        <div class="header-brand">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="23" fill="#fff"/>
+            <g transform="rotate(-36 24 24)">
+              <path fill="#005bac" d="M5 24a19 19 0 0 1 33-13C29 9 22 12 16 19L6 30Z"/>
+              <path fill="#0b4da2" d="M43 24a19 19 0 0 1-33 13c9 2 16-1 22-8l10-11Z"/>
+              <path fill="#fdb811" d="m23 15 4 6 7 2-6 4-3 6-4-6-7-2 6-4Z"/>
+            </g>
+          </svg>
+          <span>Guoyuan</span>
+        </div>
+      </header>
+
+      <div class="slide-body">
+        <div class="bonus-grid">
+          <!-- Left: Primary Focus (2 big cards) -->
+          <div class="bonus-primary">
+            <!-- Card 1: Performance & JMeter -->
+            <div class="card card-featured" style="flex: 1.15;">
+              <div class="card-head">
+                <div class="card-title"><span class="badge-num">1</span>性能优化与 Apache JMeter 5.6.3 压测</div>
+                <span class="pill pill-green">重点展开 · 实测对照</span>
+              </div>
+              <div class="charts-row">
+                <!-- Chart A: API p95 Optimization -->
+                <div class="mini-chart-box">
+                  <div class="mini-chart-label">
+                    <strong>17 接口等权稳态 API p95（ms）</strong>
+                    <span>越低越好 · 阈值 50 ms</span>
+                  </div>
+                  <svg viewBox="0 0 460 226" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'PingFang SC',sans-serif;">
+                    <!-- True linear scale: x=122 is 0ms, 452ms = 266px (0.5885 px/ms), 50ms = 29.4px -> x=151.4 -->
+                    <line x1="122" y1="36" x2="122" y2="196" stroke="#cbd5e1" stroke-width="1.5"/>
+                    <!-- 50ms target vertical dashed line -->
+                    <line x1="151.4" y1="34" x2="151.4" y2="196" stroke="#dc2626" stroke-width="1.7" stroke-dasharray="5,4"/>
+                    <text x="151.4" y="25" text-anchor="middle" font-size="11.5" font-weight="700" fill="#dc2626">目标 50 ms</text>
+                    <!-- Tick labels -->
+                    <text x="122" y="214" text-anchor="middle" font-size="11" fill="#94a3b8">0</text>
+                    <text x="240" y="214" text-anchor="middle" font-size="11" fill="#94a3b8">200</text>
+                    <text x="357" y="214" text-anchor="middle" font-size="11" fill="#94a3b8">400 ms</text>
+                    <line x1="240" y1="36" x2="240" y2="196" stroke="#e2e8f0" stroke-width="1"/>
+                    <line x1="357" y1="36" x2="357" y2="196" stroke="#e2e8f0" stroke-width="1"/>
+                    <!-- Row 1: 基线 452ms -->
+                    <text x="112" y="70" text-anchor="end" font-size="13.5" font-weight="700" fill="#334155">基线</text>
+                    <text x="112" y="86" text-anchor="end" font-size="11" fill="#94a3b8">150 线程</text>
+                    <rect x="122" y="54" width="266" height="32" rx="5" fill="#94a3b8"/>
+                    <text x="396" y="76" font-size="14.5" font-weight="800" fill="#475569">452 ms</text>
+                    <!-- Row 2: 优化一 86ms -->
+                    <text x="112" y="120" text-anchor="end" font-size="13.5" font-weight="700" fill="#334155">优化一</text>
+                    <text x="112" y="136" text-anchor="end" font-size="11" fill="#94a3b8">批次缓存</text>
+                    <rect x="122" y="104" width="51" height="32" rx="5" fill="#60a5fa"/>
+                    <text x="182" y="126" font-size="14.5" font-weight="800" fill="#1d4ed8">86 ms</text>
+                    <!-- Row 3: 优化二 16ms -->
+                    <text x="112" y="170" text-anchor="end" font-size="13.5" font-weight="800" fill="#0f172a">优化二</text>
+                    <text x="112" y="186" text-anchor="end" font-size="11" fill="#059669">150/200 线程</text>
+                    <rect x="122" y="154" width="10" height="32" rx="3" fill="#059669"/>
+                    <text x="142" y="176" font-size="16" font-weight="900" fill="#059669" style="paint-order:stroke fill;stroke:#f8fafc;stroke-width:5px;">16 ms</text>
+                    <!-- Drop badge -->
+                    <rect x="292" y="142" width="150" height="46" rx="10" fill="#ecfdf5" stroke="#a7f3d0" stroke-width="1.3"/>
+                    <text x="367" y="162" text-anchor="middle" font-size="16.5" font-weight="900" fill="#059669">降幅 -96%</text>
+                    <text x="367" y="179" text-anchor="middle" font-size="11.5" font-weight="700" fill="#047857">≥50 ms 请求: 0 次</text>
+                  </svg>
+                </div>
+
+                <!-- Chart B: Flink Throughput -->
+                <div class="mini-chart-box">
+                  <div class="mini-chart-label">
+                    <strong>独立 Flink 纯计算吞吐（日线 / 秒）</strong>
+                    <span>越高越好 · 目标 100k</span>
+                  </div>
+                  <svg viewBox="0 0 460 222" width="100%" xmlns="http://www.w3.org/2000/svg" style="font-family:'PingFang SC',sans-serif;">
+                    <!-- Target line at 100k (max 135k -> 148px) -->
+                    <line x1="40" y1="74" x2="442" y2="74" stroke="#059669" stroke-width="1.6" stroke-dasharray="5,4"/>
+                    <text x="42" y="66" font-size="11.5" font-weight="700" fill="#059669">目标 100,000 条/秒</text>
+                    <!-- Axis -->
+                    <line x1="40" y1="184" x2="442" y2="184" stroke="#cbd5e1" stroke-width="1.5"/>
+                    <!-- P=1: 75,733 -->
+                    <rect x="64" y="101" width="64" height="83" rx="6" fill="#94a3b8"/>
+                    <text x="96" y="93" text-anchor="middle" font-size="14" font-weight="800" fill="#475569">75.7k</text>
+                    <text x="96" y="206" text-anchor="middle" font-size="13" fill="#475569">P = 1</text>
+                    <!-- P=2: 100,881 -->
+                    <rect x="160" y="73" width="64" height="111" rx="6" fill="#60a5fa"/>
+                    <text x="192" y="65" text-anchor="middle" font-size="14" font-weight="800" fill="#1d4ed8">100.9k</text>
+                    <text x="192" y="206" text-anchor="middle" font-size="13" fill="#475569">P = 2</text>
+                    <!-- P=4: 112,645 -->
+                    <rect x="256" y="60" width="64" height="124" rx="6" fill="#005bac"/>
+                    <text x="288" y="52" text-anchor="middle" font-size="14.5" font-weight="800" fill="#005bac">112.6k</text>
+                    <text x="288" y="206" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">P = 4</text>
+                    <!-- P=8: 127,251 -->
+                    <rect x="352" y="44" width="64" height="140" rx="6" fill="#059669"/>
+                    <text x="384" y="36" text-anchor="middle" font-size="15" font-weight="900" fill="#059669">127.3k</text>
+                    <text x="384" y="206" text-anchor="middle" font-size="13" font-weight="700" fill="#0f172a">P = 8</text>
+                  </svg>
+                </div>
+              </div>
+              <p style="margin-top:14px; font-size:15px; color:var(--ink-2); line-height:1.5;">
+                热点接口 <span class="mono" style="color:var(--brand);font-weight:700;">/api/data/sources</span> 经异步刷新 Caffeine（30s 刷新 / 120s 过期）后 p95 由 <strong>1,568 ms → 7 ms</strong>；12 轮 Flink 吞吐消融输出 SHA-256 业务摘要完全一致。
+              </p>
+            </div>
+
+            <!-- Card 2: Built-in Lineage & Governance -->
+            <div class="card card-featured" style="flex: 0.9;">
+              <div class="card-head">
+                <div class="card-title"><span class="badge-num">2</span>内建数据血缘、自动质量建议与原生运维监控</div>
+                <span class="pill pill-blue">重点展开 · 工程特色</span>
+              </div>
+              <div class="gov-grid">
+                <div class="gov-item">
+                  <h4>参考 OpenMetadata 内建血缘</h4>
+                  <p>直读 MySQL / ClickHouse / SeaweedFS 构建实体、血缘边与字段级映射 DAG，工作台免登录直达。</p>
+                  <div class="meta">ODS → DWD → DWS → ADS</div>
+                </div>
+                <div class="gov-item amber">
+                  <h4>自动质量核查与修复建议</h4>
+                  <p>按完整性、一致性、时效性状态自动生成处置指引，并直链批次归档的拒收与修正 CSV 审计文件。</p>
+                  <div class="meta">quality-advice.ts · 5 类全覆盖</div>
+                </div>
+                <div class="gov-item green">
+                  <h4>6 服务原生监控页</h4>
+                  <p>经 Grafana 数据源代理查询 Prometheus，同屏观测请求量、延迟、错误率与 JVM，保留独立看板。</p>
+                  <div class="meta">10s 采集 · /grafana/ 代理</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right: Secondary Bonus Items (Concise) -->
+          <aside class="bonus-secondary">
+            <div class="card-head" style="margin-bottom:14px;">
+              <div class="card-title" style="font-size:21px;">其他已落地加分项</div>
+              <span class="pill pill-gray">简述</span>
+            </div>
+            <div class="secondary-list">
+              <div class="sec-row">
+                <div class="sec-row-head"><strong>特征管理与 Flink CEP</strong><span class="pill pill-blue" style="font-size:12.5px;padding:2px 9px;">任务二</span></div>
+                <p>内置特征字典（版本、校验值、上下架记录、导出）、单次/全局重要性可视化及「异常后切换」CEP 核对。</p>
+              </div>
+              <div class="sec-row">
+                <div class="sec-row-head"><strong>预警回测与配置模拟</strong><span class="pill pill-amber" style="font-size:12.5px;padding:2px 9px;">如实披露</span></div>
+                <p>同测试段基线命中 27/68 → 默认均衡档 <strong>94/194</strong>（精确率 48.45%，仍漏报 1,006），支持四指数配置模拟。</p>
+              </div>
+              <div class="sec-row">
+                <div class="sec-row-head"><strong>服务注册发现与 9 项 ADR</strong><span class="pill pill-blue" style="font-size:12.5px;padding:2px 9px;">架构</span></div>
+                <p>核心微服务接入 Nacos v3.1.1（<span class="mono">lb://</span>）；沉淀 SeaweedFS、KRaft、两级缓存等 9 项决策记录。</p>
+              </div>
+              <div class="sec-row">
+                <div class="sec-row-head"><strong>单测覆盖率与安全验收</strong><span class="pill pill-green" style="font-size:12.5px;padding:2px 9px;">合规</span></div>
+                <p>7 个 Java/Flink 模块加权行覆盖 <strong>57.41%</strong>（全部 &gt;30%）；Python 64 项全过；28 镜像凭据扫描零匹配。</p>
+              </div>
+            </div>
+            <div class="honest-note">
+              <strong>诚实声明：</strong>未使用外部另类数据，不申报「外部另类数据提升模型效果」加分；全部建模与复盘严格基于赛题官方五类数据。
+            </div>
+          </aside>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>Guoyuan 多资产市场状态监控平台 · 加分项总览（数据来自压测报告、测试摘要与 ADR）</span>
+        <span class="page-num">03 / 05</span>
+      </footer>
+    </section>
+
+    <!-- ==================== SLIDE 4: VERIFICATION & BOUNDARIES ==================== -->
+    <section class="slide" data-slide="4">
+      <header class="slide-header">
+        <div class="header-left">
+          <div class="eyebrow">04 · Verification &amp; Boundaries</div>
+          <h1 class="slide-title">核心平台指标全面达标，流式集成波动与推送打点缺口如实披露</h1>
+        </div>
+        <div class="header-brand">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="23" fill="#fff"/>
+            <g transform="rotate(-36 24 24)">
+              <path fill="#005bac" d="M5 24a19 19 0 0 1 33-13C29 9 22 12 16 19L6 30Z"/>
+              <path fill="#0b4da2" d="M43 24a19 19 0 0 1-33 13c9 2 16-1 22-8l10-11Z"/>
+              <path fill="#fdb811" d="m23 15 4 6 7 2-6 4-3 6-4-6-7-2 6-4Z"/>
+            </g>
+          </svg>
+          <span>Guoyuan</span>
+        </div>
+      </header>
+
+      <div class="slide-body">
+        <div class="verify-grid">
+          <!-- Left: Full 9-metric scorecard -->
+          <div class="metrics-table-wrap">
+            <table class="metrics-table">
+              <thead>
+                <tr>
+                  <th style="width:19%;">赛题指标</th>
+                  <th style="width:13%;">赛题目标</th>
+                  <th style="width:49%;">实测结果与口径</th>
+                  <th style="width:19%;">结论</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>API 响应时间</td>
+                  <td class="target">&lt; 50 ms</td>
+                  <td>150/200 线程预热稳态 p95 <strong class="mono" style="color:#059669;">16 ms</strong>（逐接口 3–22 ms，冷首轮 43 ms）</td>
+                  <td><span class="pill pill-green">达标</span></td>
+                </tr>
+                <tr>
+                  <td>并发用户数</td>
+                  <td class="target">&gt; 100</td>
+                  <td>200 线程 <strong class="mono">132.66 QPS</strong> 零错误；120 账号同时连 WS 均成功</td>
+                  <td><span class="pill pill-green">达标</span></td>
+                </tr>
+                <tr>
+                  <td>计算吞吐量</td>
+                  <td class="target">&gt; 100k/s</td>
+                  <td>独立 Flink P=4/P=8：<strong class="mono">112.6k / 127.3k</strong> 日线/秒（落库峰值 26.1k/s）</td>
+                  <td><span class="pill pill-green">纯计算达标</span></td>
+                </tr>
+                <tr>
+                  <td>特征计算延迟</td>
+                  <td class="target">&lt; 50 ms</td>
+                  <td>1,219 行算子 p95 <strong class="mono">114.7 µs</strong>（不含 1d 窗口等待）</td>
+                  <td><span class="pill pill-green">达标</span></td>
+                </tr>
+                <tr>
+                  <td>状态识别延迟</td>
+                  <td class="target">&lt; 1 s</td>
+                  <td>439 样本冻结模型推断 p95 <strong class="mono">35.2 µs</strong></td>
+                  <td><span class="pill pill-green">达标</span></td>
+                </tr>
+                <tr>
+                  <td>前端页面加载</td>
+                  <td class="target">&lt; 2 s</td>
+                  <td>首页 / 行情 / 回放 p95：<strong class="mono">153 / 204 / 129 ms</strong></td>
+                  <td><span class="pill pill-green">达标</span></td>
+                </tr>
+                <tr>
+                  <td>Redis 热访问</td>
+                  <td class="target">&lt; 10 ms</td>
+                  <td>128 并发 p95 <strong class="mono">7.609 ms</strong>（尾延迟 p99 <strong class="mono">10.913 ms</strong>）</td>
+                  <td><span class="pill pill-amber">p95 达标</span></td>
+                </tr>
+                <tr>
+                  <td>端到端计算延迟</td>
+                  <td class="target">&lt; 100 ms</td>
+                  <td>专项演示 Kafka→CH p95 <strong class="mono">60&nbsp;ms</strong>；集成复测波动至 <strong class="mono">652&nbsp;ms</strong></td>
+                  <td><span class="pill pill-amber">专项达标 · 波动</span></td>
+                </tr>
+                <tr>
+                  <td>WebSocket 推送</td>
+                  <td class="target">&lt; 100 ms</td>
+                  <td>写入→浏览器近似 <strong class="mono">65 ms</strong>；Kafka→浏览器 120 / 700 ms</td>
+                  <td><span class="pill pill-amber">缺独立打点</span></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <!-- Right: KPIs + Honest Boundary Disclosure -->
+          <div class="verify-side">
+            <div class="kpi-strip">
+              <div class="kpi-box green">
+                <div class="kpi-val">488k</div>
+                <div class="kpi-lbl">Sentinel 限流 429</div>
+                <div class="kpi-sub">突发压测零 5xx · 限流后恢复 200</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-val">57.41%</div>
+                <div class="kpi-lbl">Java 加权行覆盖率</div>
+                <div class="kpi-sub">7 模块全部 &gt;30% · 91 项通过</div>
+              </div>
+              <div class="kpi-box green">
+                <div class="kpi-val">4401</div>
+                <div class="kpi-lbl">WS 到期主动断连</div>
+                <div class="kpi-sub">5s JWT TTL 实测零帧泄漏</div>
+              </div>
+              <div class="kpi-box">
+                <div class="kpi-val">15 / 6</div>
+                <div class="kpi-lbl">空卷一键启动恢复</div>
+                <div class="kpi-sub">15 长驻就绪 · 6 初始化退出</div>
+              </div>
+            </div>
+
+            <div class="boundary-card">
+              <h3>如实披露的限制与待现场验证项</h3>
+              <ul>
+                <li><strong>单机资源争抢：</strong>全套集成容器共享宿主机 CPU/IO，导致流式集成复测 p95（652 ms / 700 ms）明显高于独立专项演示（60 ms / 120 ms）。</li>
+                <li><strong>推送段独立计时缺口：</strong>WebSocket 发送服务内部暂未埋设独立发送耗时打点，目前仅报告 Kafka→浏览器全链路与落库→浏览器近似值。</li>
+                <li><strong>离线环境待复验：</strong>比赛服务器 <span class="mono">linux/amd64</span>（麒麟 V10 SP3）离线镜像包与统一 80 端口授权代理须在 1 月部署日现场核验。</li>
+              </ul>
+            </div>
+
+            <div class="env-strip">
+              <strong>测试基线：</strong>Apple M4 (16 GiB) · Docker VM 10 vCPU / 7.85 GiB · 完整五类数据包（39 资产、31.4 万行情、95.0 万资讯）· JMeter 5.6.3 原始报告已归档。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <footer class="slide-footer">
+        <span>Guoyuan 多资产市场状态监控平台 · 关键验证结果与口径边界（详见 04-性能优化与压测报告）</span>
+        <span class="page-num">04 / 05</span>
+      </footer>
+    </section>
+
+    <!-- ==================== SLIDE 5: CLOSING ==================== -->
+    <section class="slide slide-closing" data-slide="5">
+      <div class="closing-top">
+        <div class="closing-brand">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="23" fill="#fff"/>
+            <g transform="rotate(-36 24 24)">
+              <path fill="#005bac" d="M5 24a19 19 0 0 1 33-13C29 9 22 12 16 19L6 30Z"/>
+              <path fill="#0b4da2" d="M43 24a19 19 0 0 1-33 13c9 2 16-1 22-8l10-11Z"/>
+              <path fill="#fdb811" d="m23 15 4 6 7 2-6 4-3 6-4-6-7-2 6-4Z"/>
+            </g>
+          </svg>
+          <span>Guoyuan · 上海科技大学金融科技竞赛</span>
+        </div>
+        <span class="pill pill-blue" style="font-size:16px;padding:7px 16px;">初赛演示与答辩摘要</span>
+      </div>
+
+      <div class="closing-center">
+        <div class="closing-hero">
+          <h1>多资产<span>市场状态监控</span><br/>可复核、可追溯、可复现</h1>
+          <p>从登录鉴权、行情与状态复核、实时预警推送，到数据治理与架构验证，全链路支持一条命令本地启动。</p>
+          <div class="closing-tags">
+            <span class="closing-tag">五类官方数据全量入库</span>
+            <span class="closing-tag">Flink 1d + 冻结推断</span>
+            <span class="closing-tag">内建数据血缘</span>
+            <span class="closing-tag">API p95 16 ms</span>
+          </div>
+        </div>
+
+        <div class="terminal-card">
+          <div class="terminal-dots">
+            <span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>
+            <span style="margin-left:10px;">一键启动 · Docker Compose v2</span>
+          </div>
+          <div class="terminal-cmd">
+            <div><span class="comment"># 1. 生成独立随机凭据（0600 权限）</span></div>
+            <div><span class="prompt">$</span> python deploy/hub/create_env.py</div>
+            <div style="margin-top:8px;"><span class="comment"># 2. 从空卷启动全量演示工作台</span></div>
+            <div><span class="prompt">$</span> docker compose up --build -d --wait \</div>
+            <div style="padding-left:22px;">--wait-timeout 1800</div>
+          </div>
+          <div class="terminal-note">
+            浏览器打开 <code>http://127.0.0.1/</code> 即可访问工作台（HTTP 同源 80 端口，支持只读免密体验或 <code>.env</code> 管理员登录）。详细步骤与 API 文档见仓库 <code>README.md</code>。
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <div class="meta-grid">
+          <div class="meta-box">
+            <div class="k">参赛队伍</div>
+            <div class="v">张江MIT</div>
+            <div style="font-size:13.5px;color:var(--ink-2);margin-top:4px;font-weight:600;">滕孜信（队长）· 葛俊辉 · 梁栋</div>
+          </div>
+          <div class="meta-box">
+            <div class="k">当前代码版本（提交前更新）</div>
+            <div class="v mono">chore/final-delivery · aa8d4f8</div>
+          </div>
+          <div class="meta-box">
+            <div class="k">复现与接口文档</div>
+            <div class="v mono">README.md · /swagger-ui.html</div>
+          </div>
+          <div class="meta-box">
+            <div class="k">初赛提交材料</div>
+            <div class="v">方案 PDF · 源码 · 演示视频</div>
+          </div>
+        </div>
+
+        <div class="closing-bottom">
+          <span>2026 年上海科技大学第一届金融科技竞赛 · 数据严格基于赛题官方提供数据包</span>
+          <strong>感谢各位评委审阅与指导！ · 05 / 05</strong>
+        </div>
+      </div>
+    </section>
+
+  </div>
+</div>
+
+<div class="nav-bar" id="navBar">
+  <button id="prevBtn" aria-label="上一页">←</button>
+  <span id="counter">1 / 5</span>
+  <button id="nextBtn" aria-label="下一页">→</button>
+  <button id="fsBtn" aria-label="全屏">全屏</button>
+</div>
+
+<script>
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const deck = document.getElementById('deck');
+  const counter = document.getElementById('counter');
+  const params = new URLSearchParams(location.search);
+  let index = 0;
+
+  function fitDeck() {
+    if (document.body.classList.contains('export-mode')) return;
+    const scale = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    deck.style.transform = `scale(${scale})`;
+  }
+
+  function showSlide(i) {
+    index = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((el, idx) => el.classList.toggle('active', idx === index));
+    counter.textContent = `${index + 1} / ${slides.length}`;
+    if (!document.body.classList.contains('export-mode')) {
+      history.replaceState(null, '', `#${index + 1}`);
+    }
+  }
+
+  if (params.has('export')) {
+    document.body.classList.add('export-mode');
+    const target = parseInt(params.get('slide') || '1', 10);
+    showSlide(target - 1);
+  } else {
+    const hashNum = parseInt(location.hash.replace('#', ''), 10);
+    showSlide(Number.isFinite(hashNum) && hashNum >= 1 ? hashNum - 1 : 0);
+    fitDeck();
+    window.addEventListener('resize', fitDeck);
+    document.getElementById('prevBtn').addEventListener('click', () => showSlide(index - 1));
+    document.getElementById('nextBtn').addEventListener('click', () => showSlide(index + 1));
+    document.getElementById('fsBtn').addEventListener('click', () => {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowRight' || e.key === ' ' || e.key === 'PageDown') { e.preventDefault(); showSlide(index + 1); }
+      else if (e.key === 'ArrowLeft' || e.key === 'PageUp') { e.preventDefault(); showSlide(index - 1); }
+      else if (e.key === 'Home') showSlide(0);
+      else if (e.key === 'End') showSlide(slides.length - 1);
+      else if (e.key.toLowerCase() === 'f') {
+        if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+        else document.exitFullscreen?.();
+      }
+    });
+  }
+</script>
+</body>
+</html>
