@@ -61,3 +61,12 @@ Prometheus 随工作台启动。管理员登录后可从「运行监控」查看
 在新检出的仓库根目录执行 `docker compose -f docker-compose.stream.yml --profile replay up --build -d`，通过 [回放流接口](http://127.0.0.1:18765/api/stream/health) 检查链路。默认生成 4 条模拟序列。运行 `python test/accept_stream.py --late 0` 核对消息、日线、状态与缓存。
 
 接入任务一行情、冻结状态模型与故障演练见[任务二流式联调](docs/09-任务二流式联调.md)。预警规则、历史效果及 SeaweedFS 恢复见[高波动预警与归档](docs/11-任务二高波动预警与归档.md)。
+
+## 交付文档与加分材料索引
+
+- [交付规则与核对清单](final/00-交付规则.md)
+- [产品及技术方案文档](final/01-交付文档.md)
+- [性能优化与 JMeter 压力测试报告](final/04-性能优化与压测报告.md)
+- [架构决策记录（ADR）](final/05-架构决策记录-ADR.md)
+- [单元测试覆盖率、安全验收与外部数据说明](final/06-单元测试覆盖率与安全验收摘要.md)
+- [架构与加分项 HTML 演示稿](final/slides/architecture-deck.html)
