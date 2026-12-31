@@ -250,8 +250,8 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const sort = params.get('sort') === 'recent' ? 'recent' : 'relevance'
   const assetId = params.get('assetId') ?? ''
   const assetName = params.get('assetName') ?? assetId
-  const hasDirection = params.get('hasDirection') === 'true'
-  const hasOtherFilters = Boolean(query || source || publisher || assetId || hasDirection)
+  const hasDirection = params.get('hasDirection') !== 'false'
+  const hasOtherFilters = Boolean(query || source || publisher || assetId || !hasDirection || preset !== 'all' || sort !== 'relevance')
   const filtersKey = JSON.stringify([query, source, publisher, from, through, sort, assetId, hasDirection])
   const pageParam = Number(params.get('page'))
   const pageNumber = Number.isInteger(pageParam) && pageParam >= 1 && pageParam <= 2147483647 ? pageParam : 1
@@ -375,7 +375,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
       <div className="cp-filters">
         <div className="cp-topics" aria-label="示例关键词">{topics.map(topic => <button type="button" key={topic} aria-pressed={query === topic} onClick={() => update({ q: query === topic ? '' : topic })}>{topic}</button>)}</div>
         <div className="cp-controls">
-          <button type="button" className="cp-direction-filter" aria-pressed={hasDirection} onClick={() => update({ hasDirection: hasDirection ? '' : 'true' })}>仅看利好利空</button>
+          <button type="button" className="cp-direction-filter" aria-pressed={hasDirection} onClick={() => update({ hasDirection: hasDirection ? 'false' : '' })}>仅看利好利空</button>
           <select aria-label="发布方" disabled={publisherFailed} value={publisher} onChange={event => update({ publisherId: event.target.value })}>
             <option value="">{publisherFailed ? '发布方暂不可用' : '全部发布方'}</option>
             {publishers.map(value => <option key={value.publisherId} value={value.publisherId}>{value.displayName}</option>)}
@@ -390,7 +390,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           : <span>按日期倒序</span>}</div>
     </div>
     {assetId && <div className="cp-active-asset"><span>关联标的 · {assetName}</span><button type="button" className="cp-icon" aria-label="移除标的筛选" onClick={() => update({ assetId: '', assetName: '' })}><Icon name="close" size={14}/></button></div>}
-    <div className={`cp-workspace${showInline ? ' cp-workspace-split' : ''}`}>
+    <div className={`cp-workspace${showInline && selected ? ' cp-workspace-split' : ''}`}>
       <section className="cp-results" aria-label="资讯结果">
         {invalidDates ? <div className="cp-empty" role="alert">请选择有效的日期范围</div>
           : error ? <div className="cp-empty" role="alert"><strong>{error}</strong><button type="button" className="cp-link" onClick={() => setAttempt(value => value + 1)}>重试</button></div>

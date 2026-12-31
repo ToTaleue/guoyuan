@@ -1,8 +1,14 @@
+import { triggerName, type Warning } from './replay-warning'
+import { useSearchParams } from 'react-router'
+import { loadMarkets } from './history/market-data'
 import { pillStyle, stateColor } from './features/data'
 import { Alert, Button, Descriptions, Drawer, Empty, Popconfirm, Select, Table, Tag } from 'antd'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Link } from 'react-router'
 import { ApiError, request, type Session } from './api'
 import { ReplayChart, type ReplayPoint } from './ReplayChart'
+import { Icon } from './WorkspaceIcon'
+import { LoadingText } from './Loading'
 import './replay.css'
 
 type ReplayStatus = { mode: 'file' | 'demo'; phase: 'READY' | 'RUNNING' | 'SENT' | 'RESETTING' | 'FAILED'; round?: number }
@@ -20,12 +26,7 @@ type Quote = {
   rsi_14: number | null; macd_hist_2x: number | null
   window_status: 'ok' | 'warmup' | 'nonpositive_price'; state_name: string | null
 }
-type Warning = {
-  replay_round?: number
-  event_id: string; display_name: string; wind_code: string; trade_date: string; rule_version: string
-  change_unit: 'bp' | 'ratio'; volatility_20: number; volatility_95: number; crossing: boolean
-  new_shock: boolean; score: number; score_threshold: number; shock: number; shock_gate: number
-}
+
 type News = {
   replay_round?: number
   event_id: string; trade_date: string; published_at: string; source: string; source_record_key: string
@@ -76,6 +77,24 @@ function formatIndicator(value: number | null, digits: number) {
   return value == null ? '—' : value.toFixed(digits)
 }
 
+function dailyChange(row: Quote) {
+  const value = row.measure === 'yield' ? row.yield_change_1d_bp : row.return_1d
+  const direction = value == null || value === 0 ? '' : value > 0 ? 'up' : 'down'
+  return <span className={`price-change ${direction}`}>{direction === 'up' ? '+' : ''}{formatChange(value, row.change_unit)}</span>
+}
+
+const metrics = [
+  { title: '20 日波动率', format: (row: Quote) => formatChange(row.volatility_20, row.change_unit) },
+  { title: '20 日回撤', format: (row: Quote) => formatChange(row.drawdown_20, row.change_unit) },
+  { title: '20 日动量', format: (row: Quote) => formatChange(row.momentum_20, row.change_unit) },
+  { title: '20 日趋势', format: (row: Quote) => formatChange(row.trend_20, 'ratio') },
+  { title: 'RSI (14)', format: (row: Quote) => formatIndicator(row.rsi_14, 2) },
+  { title: 'MACD 柱', format: (row: Quote) => formatIndicator(row.macd_hist_2x, 4) },
+]
+
+const DEFAULT_ASSET = 'B00.IPE'
+const FALLBACK_ASSETS = ['CL00.NYM', '000300.SH']
+
 function regime(row: Quote) {
   if (row.state_name) return <span className="status-pill" style={pillStyle(stateColor(row.state_name))}>{row.state_name}</span>
   if (row.window_status === 'warmup') return <Tag>窗口预热中</Tag>
@@ -119,11 +138,13 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const [status, setStatus] = useState<ReplayStatus | null>()
   const [connected, setConnected] = useState(false)
   const [health, setHealth] = useState<ChainHealth | null>(null)
-  const [tableOpen, setTableOpen] = useState(false)
+  const [params] = useSearchParams()
+  const requested = params.get('asset')
   const [chainOpen, setChainOpen] = useState(false)
   const [quotes, setQuotes] = useState<Quote[]>([])
   const [seriesMap, setSeriesMap] = useState<Map<string, ReplayPoint[]>>(() => new Map())
   const [selectedKey, setSelectedKey] = useState('')
+  const chartPanel = useRef<HTMLElement>(null)
   const [warnings, setWarnings] = useState<Warning[]>([])
   const [news, setNews] = useState<News[]>([])
   const [newsError, setNewsError] = useState(false)
@@ -365,25 +386,54 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const admin = session.roles?.includes('ADMIN') === true
   const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0 || news.length > 0)
   const displayedNews = alertsOnly ? news.filter(item => item.alert_level !== 'info') : news
+  const counts = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const warning of warnings) counts.set(warning.wind_code, (counts.get(warning.wind_code) ?? 0) + 1)
+    return counts
+  }, [warnings])
   const activeKey = useMemo(() => {
-    if (selectedKey && quotes.some(row => quoteKey(row) === selectedKey)) return selectedKey
-    const benchmark = quotes.find(row => row.wind_code === 'B00.IPE')
-      ?? quotes.find(row => row.wind_code === '000300.SH')
-    return benchmark ? quoteKey(benchmark) : (quotes[0] ? quoteKey(quotes[0]) : '')
-  }, [selectedKey, quotes])
+    const manual = quotes.find(row => quoteKey(row) === selectedKey)
+    const linked = quotes.find(row => row.wind_code === requested)
+    const preferred = [DEFAULT_ASSET, ...FALLBACK_ASSETS]
+      .map(code => quotes.find(row => row.wind_code === code))
+      .find(Boolean)
+    const chosen = manual ?? linked ?? preferred ?? quotes[0]
+    return chosen ? quoteKey(chosen) : ''
+  }, [selectedKey, requested, quotes])
+  useEffect(() => {
+    if (requested) setSelectedKey('')
+  }, [requested])
   const activeCard = useRef<HTMLButtonElement>(null)
   useEffect(() => {
-    activeCard.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
-  }, [activeKey, quotes.length])
+    if (activeKey) activeCard.current?.scrollIntoView({ inline: 'nearest', block: 'nearest' })
+  }, [activeKey])
   const activeQuote = useMemo(() => quotes.find(row => quoteKey(row) === activeKey), [quotes, activeKey])
   const activePoints = useMemo(() => activeKey ? (seriesMap.get(activeKey) ?? []) : [], [seriesMap, activeKey])
   const activeCode = activeQuote?.wind_code
+  const [history, setHistory] = useState<{ code: string; points: ReplayPoint[] }>()
+  const needsHistory = activePoints.length === 1
+  useEffect(() => {
+    if (!needsHistory || !activeCode) return
+    let active = true
+    loadMarkets(token).then(markets => {
+      const asset = markets.find(row => row.code === activeCode)
+      if (active) setHistory({ code: activeCode, points: (asset?.points ?? []).map(point => ({ time: point.date, value: point.value, revision: 'history' })) })
+    }).catch(error => {
+      if (active && error instanceof ApiError && error.status === 401) onSessionExpired()
+    })
+    return () => { active = false }
+  }, [activeCode, needsHistory, token, onSessionExpired])
+  const chartPoints = useMemo(() => {
+    if (!activePoints.length || !history || history.code !== activeCode) return activePoints
+    const lead = history.points.filter(point => point.time < activePoints[0].time).slice(-60)
+    return [...lead, ...activePoints]
+  }, [activePoints, activeCode, history])
   const activeAlertMarkers = useMemo(() => {
     if (!activeCode) return []
     const byDate = new Map<string, string>()
     for (const item of warnings) {
       if (item.wind_code !== activeCode) continue
-      const label = item.crossing && item.new_shock ? '波动/冲击' : item.crossing ? '波动预警' : '冲击预警'
+      const label = item.crossing && item.new_shock ? '波动/冲击' : item.new_shock ? '冲击预警' : '波动预警'
       byDate.set(item.trade_date, label)
     }
     return Array.from(byDate.entries())
@@ -399,7 +449,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   ]
   return <div className="market-page replay-page">
     {!status && <header className="market-page-heading"><h1>实时回放</h1></header>}
-    {status === undefined && <p role="status">正在连接回放服务…</p>}
+    {status === undefined && <LoadingText>正在连接回放服务…</LoadingText>}
     {status === null && <Alert type="info" showIcon message="回放服务未启动或暂时不可用"/>}
     {status && <>
       <section className="market-panel replay-controls">
@@ -410,14 +460,14 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
           {resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</p>
         <div className="replay-actions">
           {(status.phase === 'READY' || status.phase === 'FAILED') && admin &&
-            <Button type="primary" disabled={!connected || resetting} loading={starting} onClick={() => void start()}>
+            <Button type="primary" icon={<Icon name="replay" size={15}/>} disabled={!connected || resetting} loading={starting} onClick={() => void start()}>
               {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
             </Button>}
           {admin && status.round != null && status.phase !== 'RESETTING' &&
             <Popconfirm title="清空当前回放记录？" description="重置后可从头开始回放。" okText="重置" cancelText="取消" onConfirm={reset}>
               <Button danger loading={resetting} disabled={starting}>重置回放</Button>
             </Popconfirm>}
-          <Button size="small" className="replay-chain-button" onClick={() => setChainOpen(true)}
+          <Button className="replay-chain-button" onClick={() => setChainOpen(true)}
             aria-label={stages ? `链路状态，${stages.filter(stage => stage.ready).length} / 5 正常` : '链路状态暂不可用'}>
             链路状态 {stages ? <>{stages.filter(stage => stage.ready).length}/5 <span className="replay-chain-lights" aria-hidden="true">
               {stages.map(stage => <span key={stage.name} className={stage.ready ? 'is-ready' : ''}
@@ -430,35 +480,16 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         </Drawer>
         {startError && <p role="alert">{startError}</p>}
       </section>
-      <Drawer title="全部资产指标表" width="min(1420px, 98vw)" open={tableOpen} onClose={() => setTableOpen(false)}>
-      <section className="market-panel replay-quotes">
-        {quotes.length > 0 && <small>{quotes.length} 个资产 · 各自最新交易日</small>}
-        <h2>最新日行情</h2>
-        <Table size="small" rowKey={quoteKey} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
-          locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 1330 }} columns={[
-            { title: '资产', dataIndex: 'display_name' },
-            { title: '交易日', dataIndex: 'trade_date' },
-            { title: '收盘价或收益率', render: (_, row) => `${Number(row.value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })}${row.measure === 'yield' ? '%' : ''}` },
-            { title: '日变化', render: (_, row) => formatChange(row.measure === 'yield' ? row.yield_change_1d_bp : row.return_1d, row.change_unit) },
-            { title: '20 日波动率', render: (_, row) => formatChange(row.volatility_20, row.change_unit) },
-            { title: '20 日回撤', render: (_, row) => formatChange(row.drawdown_20, row.change_unit) },
-            { title: '20 日动量', render: (_, row) => formatChange(row.momentum_20, row.change_unit) },
-            { title: '20 日趋势', render: (_, row) => formatChange(row.trend_20, 'ratio') },
-            { title: 'RSI (14)', render: (_, row) => formatIndicator(row.rsi_14, 2) },
-            { title: 'MACD 柱', render: (_, row) => formatIndicator(row.macd_hist_2x, 4) },
-            { title: '市场状态', render: (_, row) => regime(row) },
-          ]}/>
-      </section>
-      </Drawer>
+
       <div className="replay-grid">
-      <section className="market-panel replay-chart-panel">
-        <div className="quote-heading"><b>资产行情 · {quotes.length}</b><Button size="small" onClick={() => setTableOpen(true)}>全部资产指标表</Button></div>
+      <section ref={chartPanel} className="market-panel replay-chart-panel" aria-labelledby="replay-chart-title">
+        <div className="quote-heading"><b>资产行情 · {quotes.length}</b></div>
         <div className="quote-strip">{quotes.map(row => {
           const bond = row.measure === 'yield'
           const change = bond ? row.yield_change_1d_bp : row.return_1d
           const direction = bond ? ['var(--state-rate-up)','var(--state-rate-down)'] : ['var(--market-up)','var(--market-down)']
           return <button ref={quoteKey(row) === activeKey ? activeCard : null} key={quoteKey(row)} aria-pressed={quoteKey(row) === activeKey} onClick={() => setSelectedKey(quoteKey(row))}>
-            <b>{row.display_name}</b><small>{row.wind_code}</small>
+            <b>{row.display_name}</b>{counts.has(row.wind_code) && <small className="warning-count">▲ {counts.get(row.wind_code)}</small>}<small>{row.wind_code}</small>
             <strong>{row.value == null ? '—' : `${Number(row.value).toLocaleString('zh-CN',{ maximumFractionDigits:bond ? 4 : 2 })}${bond ? '%' : ''}`}</strong>
             <span style={{color:change ? direction[change > 0 ? 0 : 1] : 'var(--muted)'}}>{formatChange(change, row.change_unit)}</span>
             <small>20D 波动 {formatChange(row.volatility_20, row.change_unit)}</small>{regime(row)}
@@ -466,7 +497,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         })}</div>
         <header>
           <div className="replay-chart-heading">
-            <h2>实时价格走势</h2>
+            <h2 id="replay-chart-title">实时价格走势</h2>
             {activeQuote && <>
               <strong>{Number(activeQuote.value).toLocaleString('zh-CN', { maximumFractionDigits: activeQuote.measure === 'yield' ? 4 : 2 })}{activeQuote.measure === 'yield' ? '%' : ''}</strong>
               <span>{formatChange(activeQuote.measure === 'yield' ? activeQuote.yield_change_1d_bp : activeQuote.return_1d, activeQuote.change_unit)}</span>
@@ -486,8 +517,10 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
           />}
         </header>
         {activeQuote && activePoints.length > 0
-          ? <ReplayChart assetKey={activeKey} name={activeQuote.display_name} measure={activeQuote.measure} points={activePoints} alertMarkers={activeAlertMarkers}/>
+          ? <ReplayChart assetKey={activeKey} name={activeQuote.display_name} measure={activeQuote.measure} points={chartPoints} alertMarkers={activeAlertMarkers}/>
           : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="点击「开始回放」后实时绘制价格曲线"/>}
+        {chartPoints.length > activePoints.length && <small className="lead-note">含近期历史引线 · 实时点位随回放追加</small>}
+        {activeQuote && <dl className="replay-kpis">{metrics.map(({ title, format }) => <div key={title}><dt>{title}</dt><dd>{format(activeQuote)}</dd></div>)}</dl>}
       </section>
       <aside className="replay-streams">
       <section className="market-panel replay-alerts">
@@ -496,7 +529,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         {!warnings.length && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无预警"/>}
         {warnings.length > 0 && <div className="replay-feed" role="region" aria-label="最近高波动预警" tabIndex={0}>
         {warnings.map(item => <details key={item.event_id} data-event-id={item.event_id}>
-          <summary><time>{item.trade_date}</time>　<strong>{item.display_name}</strong>　<span className="status-pill is-alert" style={pillStyle('var(--risk-high)')}>▲ {item.crossing ? '波动上穿' : '冲击触发'}{item.crossing && item.new_shock ? ' / 冲击触发' : ''}</span></summary>
+          <summary><time>{item.trade_date}</time>　<strong>{item.display_name}</strong>　<span className="status-pill is-alert" style={pillStyle('var(--risk-high)')}>▲ {triggerName(item)}</span></summary>
           <Button size="small" disabled={!quotes.some(row => row.wind_code === item.wind_code)} onClick={() => {
             const matched = quotes.find(row => row.wind_code === item.wind_code)
             if (matched) setSelectedKey(quoteKey(matched))
@@ -533,6 +566,23 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         </div>}
       </section>
       </aside></div>
+      <section className="market-panel replay-quotes">
+        {quotes.length > 0 && <small>{quotes.length} 个资产 · 各自最新交易日</small>}
+        <h2>最新日行情</h2>
+        <Table size="small" rowKey={quoteKey} dataSource={quotes} pagination={{ pageSize: 10, hideOnSinglePage: true }}
+          locale={{ emptyText: '等待 Flink 完成首个日窗口' }} scroll={{ x: 1330 }} columns={[
+            { title: '资产', render: (_, row: Quote) => <button className="source-link" onClick={() => {
+              setSelectedKey(quoteKey(row))
+              chartPanel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+            }}>{row.display_name}</button> },
+            { title: '交易日', dataIndex: 'trade_date' },
+            { title: '收盘价或收益率', render: (_, row) => `${Number(row.value).toLocaleString('zh-CN', { maximumFractionDigits: 4 })}${row.measure === 'yield' ? '%' : ''}` },
+            { title: '日变化', render: (_, row) => formatChange(row.measure === 'yield' ? row.yield_change_1d_bp : row.return_1d, row.change_unit) },
+            ...metrics.map(({ title, format }) => ({ title, render: (_: unknown, row: Quote) => format(row) })),
+            { title: '市场状态', render: (_, row) => regime(row) },
+          ]}/>
+      </section>
+
     </>}
   </div>
 }

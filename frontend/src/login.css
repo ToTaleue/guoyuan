@@ -1,0 +1,36 @@
+.login-page { min-height: 100dvh; display: grid; grid-template-columns: 54% 46%; background: var(--panel); }
+.login-brand {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; overflow: hidden;
+  padding: clamp(35px, 6vw, 94px); padding-top: clamp(40px, 7vh, 85px); color: white;
+  background: radial-gradient(ellipse at 79% 63%, #0a65bd, transparent 55%), linear-gradient(135deg, #071d43, #093b7b 68%, #032657);
+}
+.login-brand::before { content: ''; position: absolute; inset: 0; z-index: -1; background-image: linear-gradient(#92c4ff14 1px, transparent 1px), linear-gradient(90deg, #92c4ff14 1px, transparent 1px); background-size: 64px 64px; mask-image: linear-gradient(transparent 20%, #000 65%, transparent); }
+.login-wordmark { display: flex; align-items: center; gap: 12px; font-size: 23px; font-weight: 650; letter-spacing: .1em; }
+.login-title { margin-top: clamp(70px, 17vh, 225px); }
+.login-title::before { display: block; content: ''; width: 40px; height: 4px; border-radius: 2px; background: #ffbf2f; }
+.login-title h1 { font-size: clamp(36px, 4vw, 64px); font-weight: 650; letter-spacing: .055em; margin: 20px 0 14px; }
+.login-title p { display: flex; align-items: center; gap: 15px; margin: 0; color: #d9e9ff; font-size: clamp(14px, 1.2vw, 18px); letter-spacing: .05em; }
+.login-title p span { width: 3px; height: 3px; background: #ffcc62; border-radius: 50%; }
+.login-brand .market-backdrop { position: absolute; width: 102%; left: -1%; bottom: 0; height: 50%; z-index: -1; }
+.login-form { display: grid; place-items: center; padding: 45px clamp(28px, 5vw, 72px); }
+.login-form .login-card { width: 100%; max-width: 378px; background: transparent; border: none; box-shadow: none; }
+.login-card .ant-card-body { padding: 0; }
+.login-card h2 { color: var(--text); margin: 0 0 32px; font-size: 27px; font-weight: 650; }
+.login-card .ant-input-affix-wrapper, .login-card .ant-form-item-control-input-content > input.ant-input, .login-card button.ant-btn { height: 46px; border-radius: 8px; }
+.login-card .ant-form-item-label label { color: var(--text); font-weight: 500; }
+.login-card button.ant-btn { font-size: 15px; font-weight: 550; }
+.login-card button.ant-btn-primary { margin-top: 6px; }
+[data-theme='dark'] .login-card .ant-btn-primary:not(:disabled) { color: var(--bg); }
+.login-error { margin-bottom: 16px; }
+@media (max-width: 780px) {
+  .login-page { grid-template-columns: 100%; grid-template-rows: auto 1fr; }
+  .login-brand { padding: 26px 7vw 36px; }
+  .login-wordmark { font-size: 17px; gap: 8px; }
+  .login-wordmark img { width: 30px; height: 30px; }
+  .login-title { margin-top: 26px; }
+  .login-title h1 { margin: 0; font-size: 30px; }
+  .login-title::before, .login-title p { display: none; }
+  .login-brand .market-backdrop { left: 42%; width: 72%; height: 85%; opacity: .85; mask-image: linear-gradient(90deg, transparent, black 34%); }
+  .login-form { align-items: start; padding: 32px 7vw; }
+  .login-card h2 { font-size: 22px; margin-bottom: 21px; }
+}

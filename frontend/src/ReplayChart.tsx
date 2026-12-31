@@ -49,7 +49,7 @@ export const ReplayChart = memo(function ReplayChart({ assetKey, name, measure, 
     const colors = styles()
     const chart = createChart(element, {
       autoSize: true,
-      layout: { background: { type: ColorType.Solid, color: colors.background }, textColor: colors.text, fontFamily: 'Inter, sans-serif', attributionLogo: true },
+      layout: { background: { type: ColorType.Solid, color: colors.background }, textColor: colors.text, fontFamily: 'Inter, sans-serif', attributionLogo: false },
       grid: { vertLines: { visible: false }, horzLines: { color: colors.grid, style: LineStyle.Dashed } },
       rightPriceScale: { borderColor: colors.grid, scaleMargins: { top: 0.14, bottom: 0.12 } },
       timeScale: { borderColor: colors.grid, minBarSpacing: 0.25, rightOffset: 2, shiftVisibleRangeOnNewBar: false },

@@ -2,11 +2,12 @@ import {
   Bell, Radar, Play, SlidersHorizontal, Activity, ArrowDown, ArrowUp, ArrowUpRight, CalendarDays, ChartNoAxesCombined,
   Check, ChevronLeft, ChevronRight, ChevronsUpDown, Compass, Database, Download,
   GitFork, Globe, House, Inbox, Layers, LayoutGrid, List, LogOut, Moon, PanelLeft,
-  RotateCcw, Search, Sparkles, Star, Table2, UserPlus, X,
+  RotateCcw, Search, Sparkles, Star, Table2, UserPlus, X, Menu,
+  MonitorDot, Sun, PlayCircle, PanelLeftOpen,
 } from 'lucide-react'
 
 const icons = {
-  bell: Bell, radar: Radar, play: Play, sliders: SlidersHorizontal,
+  monitor: MonitorDot, sun: Sun, replay: PlayCircle, menu: Menu, expand: PanelLeftOpen, bell: Bell, radar: Radar, play: Play, sliders: SlidersHorizontal,
   home: House, chart: ChartNoAxesCombined, compass: Compass, lineage: GitFork,
   database: Database, table: Table2, inbox: Inbox, globe: Globe, moon: Moon, exit: LogOut,
   right: ChevronRight, left: ChevronLeft, both: ChevronsUpDown,

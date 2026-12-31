@@ -1,3 +1,4 @@
+import './catalog.css'
 import { Catalog } from './features/Catalog'
 import { useQuery, useReader, type Reader } from './features/data'
 import { useEffect, useState } from 'react'
@@ -12,13 +13,15 @@ import { QualityTable, type QualityReport } from './QualityTable'
 import { lineagePath } from './lineage/types'
 
 type Target = { table: string; rowCount: number; status: string }
-type Dataset = { name: string; batchId: string; targets: Target[]; lineageUrl: string }
+export type Dataset = { name: string; batchId: string; targets: Target[]; lineageUrl: string }
 type Quality = { rows: number; matched: number; unmatched: number; former: Record<string, number>; forecast: Record<string, number>; actual: Record<string, number> }
 type Props = { token: string; onSessionExpired: () => void }
-const datasetNames: Record<string, string> = { dwd_asset_daily: '日行情', dwd_indicator_value: '指标观测', dwd_calendar_release: '经济日历' }
+export const dimensionNames: Record<string, string> = { dim_asset: '资产', dim_indicator: '指标序列', dim_indicator_definition: '日历指标定义' }
+export const datasetNames: Record<string, string> = { dwd_asset_daily: '日行情', dwd_indicator_value: '指标观测', dwd_calendar_release: '经济日历' }
 const labels: Record<string, string> = { number: '单值', range: '区间', votes: '票数', blank: '空白', unpublished: '未公布', placeholder: '占位值', not_applicable: '不适用', review: '待核查' }
 const count = (value: number) => value.toLocaleString('zh-CN')
-function useData<T>(path: string | undefined, { token, onSessionExpired }: Props) {
+const sourcesPath = '/api/data/sources'
+export function useData<T>(path: string | undefined, { token, onSessionExpired }: Props) {
   const [data, setData] = useState(() => path ? readPageData<T>(path, token) : undefined)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(data === undefined)
@@ -30,17 +33,30 @@ function useData<T>(path: string | undefined, { token, onSessionExpired }: Props
     setData(cached)
     setLoading(cached === undefined)
     if (cached !== undefined) return
-    const controller = new AbortController()
-    loadPageData<T>(path, token).then(result => { if (!controller.signal.aborted) setData(result) }).catch(error => {
-      if (controller.signal.aborted) return
-      if (error instanceof ApiError && error.status === 401) onSessionExpired()
-      else setError(error instanceof Error ? error.message : '查询失败')
-    }).finally(() => { if (!controller.signal.aborted) setLoading(false) })
-    return () => controller.abort()
+    let cancelled = false
+    let timer: number | undefined
+    const load = async () => {
+      try {
+        const result = await loadPageData<T>(path, token)
+        if (cancelled) return
+        setData(result)
+      } catch (error) {
+        if (cancelled) return
+        if (path === sourcesPath && timer === undefined && error instanceof ApiError && error.status === 503) {
+          timer = window.setTimeout(load, 500)
+          return
+        }
+        if (error instanceof ApiError && error.status === 401) onSessionExpired()
+        else setError(error instanceof Error ? error.message : '查询失败')
+      }
+      setLoading(false)
+    }
+    void load()
+    return () => { cancelled = true; window.clearTimeout(timer) }
   }, [path, token, onSessionExpired, attempt])
   return { data, error, loading, retry: () => setAttempt(value => value + 1) }
 }
-function ResultsState({ loading, error, retry }: { loading: boolean; error: string; retry: () => void }) {
+export function ResultsState({ loading, error, retry }: { loading: boolean; error: string; retry: () => void }) {
   if (error) return <div className="event-empty">{error}<button className="retry-button" onClick={retry}>重试</button></div>
   return loading ? <div className="event-empty"><LoadingText>正在读取数据…</LoadingText></div> : null
 }
@@ -64,7 +80,7 @@ export function DatasetCatalog(props: Props) {
   const result = useData<Dataset[]>(datasetPath, props)
   const read = useReader(props)
   const enabled = import.meta.env.VITE_FEATURES_ENABLED === 'true'
-  const files = useData<SourceFile[]>('/api/data/sources', props)
+  const files = useData<SourceFile[]>(sourcesPath, props)
   // The file catalog and quality report both aggregate the content warehouse.
   const quality = useData<QualityReport>(files.loading ? undefined : '/api/data/quality', props)
   const [params, setParams] = useSearchParams()

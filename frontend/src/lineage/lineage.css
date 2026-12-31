@@ -766,18 +766,3 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
-
-@media (min-width:1200px) {
-  .lineage-shell { grid-template-columns:204px minmax(0,1fr) 330px; gap:10px; align-items:start }
-  .lineage-main:last-child { grid-column:2 / -1 }
-  .lineage-shell > .lineage-inspector { position:sticky; top:8px; max-height:calc(100dvh - 120px); overflow:auto; padding:12px; align-content:start; overflow-wrap:anywhere }
-  .lineage-inspector :is(.lineage-stats,.lineage-meta,.lineage-metrics) { grid-template-columns:repeat(2,minmax(0,1fr)) }
-}
-@media (max-width:1199px) { .lineage-shell { grid-template-columns:minmax(0,1fr) } }
-
-@media (min-width:1200px) {
-  .lineage-shell > .lineage-inspector :is(.lineage-schema-table,.lineage-edge-table) { min-width:0; width:100%; table-layout:fixed }
-  .lineage-shell > .lineage-inspector :is(.lineage-schema-table,.lineage-edge-table) :is(th,td) { width:auto; padding:5px 6px; font-size:11.5px; white-space:normal; overflow-wrap:anywhere }
-  .lineage-shell > .lineage-inspector td .lineage-code { white-space:normal; overflow-wrap:anywhere; max-width:100% }
-  .lineage-shell .lineage-canvas-scroll { padding-inline:12px; box-sizing:border-box }
-}

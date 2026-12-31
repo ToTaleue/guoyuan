@@ -7,8 +7,27 @@
   box-sizing: border-box;
   min-width: 0;
 }
-.feature-page { display: grid; gap: 16px; padding: clamp(14px, 2vw, 28px); max-width: 1520px; margin: auto; grid-template-columns: minmax(0,1fr) }
-.feature-page h1 { font-size: 24px; margin: 0; letter-spacing: .03em }
+.feature-page {
+  --fh-gold: color-mix(in srgb, var(--market-gold) 65%, var(--text));
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  container: feature-page / inline-size;
+  gap: 14px;
+  padding: 24px 28px 32px;
+  max-width: 1520px;
+  margin: auto;
+  font-size: 13px;
+}
+.feature-page *, .feature-page *::before, .feature-page *::after { box-sizing: border-box }
+.feature-page a { color: var(--fh-accent) }
+.feature-page a:hover { text-decoration: underline }
+.feature-page .fh-heading { margin: 0; gap: 8px; flex-wrap: wrap }
+.fh-actions, .fh-actions a { display: flex; align-items: center; gap: 14px }
+.fh-actions a { gap: 5px }
+.fh-actions .ant-btn { font-size: 13px; padding-inline: 11px; gap: 6px }
+.fh-actions .ant-btn-icon { display: inline-flex }
+.fh-message { display: flex; align-items: center; justify-content: center; text-align: center; gap: 12px; flex-wrap: wrap; padding: 44px 16px; color: var(--muted); background: var(--panel); border: 1px solid var(--fh-border); border-radius: 10px }
+.fh-message[role=alert] { color: var(--danger); padding-block: 20px }
 .fh-tools, .fh-line, .fh-pick, .fh-caption { display: flex; align-items: center; flex-wrap: wrap; gap: 8px }
 .fh-line, .fh-caption { justify-content: space-between }
 .fh { background: var(--panel, white); border-radius: 12px; box-shadow: var(--shadow, none); border: 1px solid var(--fh-border); padding: clamp(14px, 2vw, 24px); font: inherit; container-type: inline-size }
@@ -127,7 +146,6 @@
 }
 @media(max-width: 640px) {
   .fh-onset-metrics { grid-template-columns: 1fr 1fr }
-  .feature-page { padding: 12px }
   .fh-tools { width: 100% }
 }
 .fh-explain-options { margin-bottom: 16px; justify-content: space-between }
@@ -138,14 +156,79 @@
 .fh-global .fh-bar { background: var(--fh-soft); border-radius: 3px; height: 12px }
 .fh-global i { display: block; background: var(--fh-accent); height: 100%; border-radius: 3px }
 
-.fh-date-controls { justify-content: flex-start; flex-wrap: wrap; margin-bottom: 12px; }
-.fh-date-controls label { display: inline-flex; align-items: center; gap: 8px; }
-.fh-date-controls input { font: inherit; color: inherit; background: transparent; border: 1px solid #8795a5;
-  border-radius: 6px; padding: 4px 8px; }
+.fh-date-controls { display: flex; gap: 10px 18px; flex-wrap: wrap; align-items: center }
+.fh-date-controls .ant-select { width: 268px; max-width: 100%; min-width: 0; font-size: 13px }
+.fh-date-controls label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; min-width: 0 }
+.fh-date-controls input, .fh-date-controls .ant-select .ant-select-selector {
+  color: var(--text); background: var(--panel); border: 1px solid var(--fh-border); border-radius: 6px;
+}
+.fh-date-controls input { font: inherit; font-size: 13px; padding: 0 8px; height: 32px; outline-color: var(--fh-accent); min-width: 0 }
+.fh-date-controls input:hover { border-color: var(--fh-accent) }
+.fh-date-controls .ant-btn { font-size: 13px; padding-inline: 0 }
+.feature-page .fh { padding: 0 clamp(12px, 2.2cqi, 24px) 20px; border-radius: 10px; line-height: 1.5 }
+.feature-page .fh-tabs { gap: clamp(4px, 1.55cqi, 22px); margin-bottom: 16px; align-items: stretch }
+.feature-page .fh-tabs button {
+  font-size: clamp(13px, 1.5cqi, 14px); padding: 14px 4px 12px; margin-bottom: -1px;
+  color: var(--muted); white-space: nowrap;
+}
+.feature-page .fh-tabs button:hover { color: var(--fh-accent); background: transparent }
+.feature-page .fh-tabs button[aria-pressed=true] { color: var(--brand); border-color: var(--fh-accent) }
+.feature-page .fh-line > *, .feature-page .fh-tools > *, .feature-page .fh-pick { min-width: 0; max-width: 100% }
+.feature-page .fh-pick { flex-wrap: wrap }
+.feature-page .fh small, .feature-page .fh-note { overflow-wrap: anywhere }
+.feature-page .fh select { background-color: var(--panel) }
+.feature-page .fh-plot svg:focus-visible { outline: 2px solid var(--fh-accent); outline-offset: 2px }
+.feature-page .fh-legend { color: var(--muted) }
+.feature-page .fh-legend b { color: var(--text); margin-left: 4px }
+.feature-page .fh-plot .fh-legend i { width: 13px; height: 3px; border-radius: 2px; vertical-align: middle }
+.feature-page .fh-plot + .fh-plot, .feature-page .fh-state-legend + .fh-plot { border-top: 1px solid var(--fh-border); margin-top: 12px }
+.feature-page .fh-day.fh-timeline { border: 0; margin: 0; padding: 0 }
+.feature-page .fh-day .fh-reading {
+  background: color-mix(in srgb, var(--fh-soft) 52%, var(--panel));
+  padding: 13px 0; border-radius: 8px; gap: 12px 0; margin: 12px 0;
+}
+.feature-page .fh-day .fh-reading > div { padding: 0 clamp(9px, 1.8cqi, 22px); overflow-wrap: anywhere }
+.feature-page .fh-day .fh-reading > div + div { border-left: 1px solid var(--fh-border) }
+.feature-page .fh-day .fh-reading b { font-size: clamp(16px, 2.1cqi, 22px); line-height: 1.3 }
+.feature-page .fh-day .fh-reading > div:first-child b { color: var(--brand) }
+.fh-reading b i { display: inline-block; width: 8px; height: 8px; margin: 0 6px 2px 0; border-radius: 50% }
+.feature-page .fh-timeline-heading .fh-day-picker { align-items: center; gap: 9px; font-size: 14px; font-weight: 600 }
+.feature-page .fh-day-picker button { display: grid; place-items: center; padding: 6px }
+.fh-provenance { border-block: 1px solid var(--fh-border); margin: 16px 0; padding: 9px 0 14px }
+.fh-provenance .fh-day-source { margin: 8px 0 0 }
+.fh-provenance .fh-day-source small { margin-left: 0 }
+@media (max-width: 780px) {
+  .feature-page { padding: 16px 12px 24px; gap: 10px }
+}
+@container feature-page (max-width: 755px) {
+  .fh-date-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px }
+  .fh-date-controls .ant-select { grid-column: 1 / -1; width: 100% }
+  .fh-date-controls input { flex: 1; width: 100% }
+  .fh-date-controls .ant-btn { justify-self: start }
+}
+@container feature-page (max-width: 405px) {
+  .fh-actions { gap: 8px }
+  .fh-actions .ant-btn { padding-inline: 7px }
+  .fh-actions a svg { display: none }
+  .fh-date-controls label { display: grid; gap: 4px; grid-template-columns: minmax(0, 1fr) }
+  .fh-date-controls input { padding-inline: 3px; font-size: 12px }
+}
+@container feature-page (max-width: 278px) {
+  .fh-date-controls label { display: flex; gap: 12px; grid-column: 1 / -1 }
+  .fh-actions, .fh-actions .ant-btn { font-size: 12px }
+  .fh-actions .ant-btn-icon { display: none }
+}
+@container (max-width: 660px) {
+  .feature-page .fh-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 3px; padding: 9px 0; margin-bottom: 12px }
+  .feature-page .fh-tabs button { padding: 8px 0; margin: 0; border: 0; border-radius: 5px; font-size: clamp(12px, 3.5cqi, 13px) }
+  .feature-page .fh-tabs button[aria-pressed=true] { background: var(--fh-soft) }
+  .feature-page .fh-day .fh-reading { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .feature-page .fh-day .fh-reading > div:nth-child(3) { border-left: 0 }
+}
 .fh-timeline-heading h2, .fh-day h3 { font-size: 17px; margin: 0; }
 .fh-timeline-heading > div { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
 .fh-state-legend { margin: 0 0 16px; }
-.fh-day { border-top: 1px solid var(--fh-border); margin-top: 12px; padding-top: 16px; }
+
 .fh-day h3 time { color: var(--fh-accent); font-size: 14px; margin-left: 8px; }
 .fh-day .fh-reading { margin-top: 16px; margin-bottom: 8px; }
 .fh-day-source { margin: 12px 0 20px; }

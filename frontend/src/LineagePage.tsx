@@ -273,7 +273,6 @@ export function LineagePage({ token, onSessionExpired }: Props) {
               onSelectEdge={handleSelectEdge}/>}
         </section>
 
-      </div>
         {graph && (selectedNode || selectedEdge) && (
           <LineageInspector
             inspectorRef={inspectorRef}
@@ -287,6 +286,7 @@ export function LineagePage({ token, onSessionExpired }: Props) {
             onSelectEdge={handleSelectEdge}
             onFocusTable={selectTable}/>
         )}
+      </div>
     </div>
   </div>
 }

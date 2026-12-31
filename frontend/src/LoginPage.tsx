@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { ApiError, fetchLoginOptions, login, loginDemo, type Session } from './api'
 import { MarketBackdrop } from './MarketBrand'
 import { LoadingSpinner } from './Loading'
+import './login.css'
 
 export default function LoginPage({ onLogin }: { onLogin: (session: Session) => void }) {
   const [pending, setPending] = useState<'password' | 'demo'>()
@@ -34,17 +35,22 @@ export default function LoginPage({ onLogin }: { onLogin: (session: Session) => 
   }
 
   return <main className="login-page">
-    <MarketBackdrop/>
+    <section className="login-brand">
+      <div className="login-wordmark"><img src="/mark.svg" alt="" width="40" height="40"/> 国元</div>
+      <div className="login-title"><h1>市场状态监控</h1><p>多资产行情 <span/> 市场特征 <span/> 风险预警</p></div>
+      <MarketBackdrop/>
+    </section>
+    <section className="login-form">
     <Card className="login-card" variant="outlined">
-      <h1>市场状态监控</h1>
+      <h2>登录工作台</h2>
       {error && <Alert type="error" message={error} showIcon className="login-error"/>}
       <Form layout="vertical" onFinish={(values: { username: string; password: string }) =>
         submit('password', () => login(values.username, values.password))} requiredMark={false}>
         <Form.Item name="username" label="用户名" rules={[{ required: true, message: '请输入用户名' }]}>
-          <Input autoComplete="username" autoFocus />
+          <Input autoComplete="username" placeholder="请输入用户名" autoFocus />
         </Form.Item>
         <Form.Item name="password" label="密码" rules={[{ required: true, message: '请输入密码' }]}>
-          <Input.Password autoComplete="current-password" />
+          <Input.Password autoComplete="current-password" placeholder="请输入密码" />
         </Form.Item>
         <Button htmlType="submit" type="primary" block disabled={pending !== undefined}
           loading={pending === 'password' && { icon: <LoadingSpinner/> }}>登录</Button>
@@ -56,6 +62,7 @@ export default function LoginPage({ onLogin }: { onLogin: (session: Session) => 
         <p>可查看全部行情、特征、资讯、血缘与监控。启动回放与创建账号需管理员登录。</p>
       </div>}
     </Card>
+    </section>
   </main>
 }
 

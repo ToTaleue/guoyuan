@@ -1,3 +1,4 @@
+import { Sparkline, changeClass, dailyChange, isYield, last, number, priceText, signed } from './quote'
 import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { cachedMarket, cachedMarkets, clearMarketCache, defaultMarketCode, loadEarlierMarket, loadMarket, loadMarkets, sortMarkets } from './market-data'
@@ -18,21 +19,9 @@ const defaultFavorites = ['000300.SH', 'SPX.GI', 'NDX.GI', 'HSI.HI']
 const largeScreen = '(min-width: 1600px) and (min-height: 950px)'
 
 const ranges = [ ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365] ] as const
-const number = (value: number, decimals = 2) => value.toLocaleString('en-US', { minimumFractionDigits: decimals, maximumFractionDigits: decimals })
-const signed = (value: number, digits = 2) => `${value >= 0 ? '+' : ''}${number(value, digits)}`
-const isYield = (market: MarketSummary) => market.measure === 'yield'
-const last = <T extends { date: string; value: number }>(market: { points: T[] }) => market.points[market.points.length - 1]
-const previous = (market: MarketSummary) => market.points[market.points.length - 2]
-const dailyChange = (market: MarketSummary, point = last(market)) => {
-  const prior = point === last(market) ? previous(market) : market.points[market.points.indexOf(point) - 1]
-  if (!prior) return 0
-  return isYield(market) ? (point.value - prior.value) * 100 : (point.value / prior.value - 1) * 100
-}
-const priceText = (market: MarketSummary) => number(last(market).value, isYield(market) ? 4 : 2) + (isYield(market) ? '%' : '')
-const changeClass = (value: number) => value > 0 ? 'up' : value < 0 ? 'down' : ''
-
 function PriceChange({ market, point }: { market: MarketSummary; point?: Point }) {
   const change = dailyChange(market, point)
+  if (change === null) return <span className="price-change">—</span>
   return <span className={`price-change ${changeClass(change)}`}>
     {change !== 0 && <Icon name={change > 0 ? 'rise' : 'fall'} size={13}/>}
     {signed(change)}{isYield(market) ? ' bp' : '%'}
@@ -186,26 +175,6 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
   </section>
 }
 
-function Sparkline({ market }: { market: MarketSummary }) {
-  const id = useId()
-  const values = market.points.slice(-35).map(point => point.value)
-  const low = Math.min(...values), high = Math.max(...values)
-  const path = values.map((value, index) => {
-    const x = 3 + index / Math.max(1, values.length - 1) * 144
-    const y = 39 - (value - low) / (high - low || 1) * 36
-    return `${index === 0 ? 'M' : 'L'}${x},${y}`
-  }).join(' ')
-  return <svg className={`sparkline ${changeClass(dailyChange(market))}`} viewBox="0 0 150 42" preserveAspectRatio="none" role="img" aria-label={`${market.name}近35个观测日走势`}>
-    <defs><linearGradient id={id} x1="0" x2="0" y1="0" y2="1">
-      <stop offset="0%" stopColor="currentColor" stopOpacity=".21"/>
-      <stop offset="100%" stopColor="currentColor" stopOpacity="0"/>
-    </linearGradient></defs>
-    <path d={`${path} L${values.length > 1 ? 147 : 3},42 L3,42 Z`} fill={`url(#${id})`}/>
-    <path d={path} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke"/>
-  </svg>
-}
-
-
 function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: {
   markets: MarketSummary[]
   selected: MarketSummary
@@ -353,9 +322,9 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
         </aside>
       </div>
       <Suspense fallback={<div className="market-panel event-empty"><LoadingText>正在加载经济日历…</LoadingText></div>}>
-        <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
-        <div className="market-content-link">
-          <Link to={`/content?${new URLSearchParams({ assetId: selected.assetId, assetName: selected.name, from: calendarDate || last(selected).date, through: calendarDate || last(selected).date })}`} className="source-link">查看{selected.name}当日资讯 <Icon name="arrow" size={14}/></Link>
+        <EconomicCalendar compact date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
+        <div className="market-content-link"><Link to="/history?tab=calendar">打开完整日历</Link>
+          <Link to={`/content?${new URLSearchParams({ assetId: selected.assetId, assetName: selected.name, from: calendarDate || last(selected).date, through: calendarDate || last(selected).date })}`} className="source-link">查看 {selected.name} 当日资讯 <Icon name="arrow" size={14}/></Link>
         </div>
       </Suspense>
     </>}

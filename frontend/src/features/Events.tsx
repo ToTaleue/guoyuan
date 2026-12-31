@@ -1,12 +1,9 @@
+import { names } from './event-names'
 import { pillStyle } from './data'
 import { Link } from 'react-router'
 import { useState } from 'react'
 import { dateAfter, fmt, pct, useQuery, type FeatureRow, type Reader } from './data'
 
-const names: Record<string, string> = {
-  macd_bullish: '金叉', macd_bearish: '死叉', shock_up: '向上异常', shock_down: '向下异常',
-  regime_switch: '状态切换', shock_then_switch: '异常后切换 · CEP',
-}
 const eventColors: Record<string,string> = {
   shock_then_switch: 'var(--risk-high)', regime_switch: 'var(--accent)',
   macd_bullish: 'var(--market-up)', shock_up: 'var(--market-up)',

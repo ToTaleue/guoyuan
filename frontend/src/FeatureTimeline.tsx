@@ -1,3 +1,4 @@
+import { Icon } from './WorkspaceIcon'
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { pillStyle, stateColor, fmt, pct, type FeatureRow, type Reader } from './features/data'
@@ -48,16 +49,13 @@ export function Timeline({ rows, selected, read, onSource }: {
     ...volatility.slice(1).map(line => ({ ...line, name: bond ? '下行波动 (bp)' : '下行波动' })),
   ]
   return <div className="analysis-grid"><section className="terminal-panel">
-    <div className="fh-line fh-timeline-heading">
-      <div><h2>{day.displayName}</h2><small>{day.windCode}</small></div>
-      <small>{rows.length > 0 && `${rows[0].tradeDate} 至 ${rows.at(-1)?.tradeDate} · ${rows.length.toLocaleString('zh-CN')} 个交易日`}</small>
-    </div>
     <section className="fh-day" aria-label="交易日快照">
-      <div className="fh-line">
-        <h3>交易日快照 <time>{day.tradeDate}</time></h3>
-        <div className="fh-tools">
-          <button onClick={() => move(cursor - 1)} disabled={cursor < 1}>前一交易日</button>
-          <button onClick={() => move(cursor + 1)} disabled={cursor >= rows.length - 1}>后一交易日</button>
+      <div className="fh-line fh-timeline-heading">
+        <div><h2>{day.displayName}</h2><small>{day.windCode}</small></div>
+        <div className="fh-day-picker">
+          <button aria-label="前一交易日" title="前一交易日" onClick={() => move(cursor - 1)} disabled={cursor < 1}><Icon name="left" size={16}/></button>
+          <time dateTime={day.tradeDate}>{day.tradeDate}</time>
+          <button aria-label="后一交易日" title="后一交易日" onClick={() => move(cursor + 1)} disabled={cursor >= rows.length - 1}><Icon name="right" size={16}/></button>
         </div>
       </div>
       <div className="fh-values fh-reading">
@@ -78,7 +76,7 @@ export function Timeline({ rows, selected, read, onSource }: {
       {bond ? <p className="fh-note">收益率变动以基点计，下行波动衡量利率下降幅度。</p> : <div className="seg-tabs">
         <button aria-pressed={!showMacd} onClick={() => setMacd(false)}>波动与动量</button>
         <button aria-pressed={showMacd} onClick={() => setMacd(true)}>MACD</button></div>}
-      <Plot rows={rows} lines={showMacd ? macd : momentum} histogram={showMacd} label={showMacd ? 'MACD' : '波动与动量'} cursor={cursor} move={move} clickToSelect/>
+      <Plot rows={rows} lines={showMacd ? macd : momentum} formatValue={bond || showMacd ? undefined : pct} histogram={showMacd} label={showMacd ? 'MACD' : '波动与动量'} cursor={cursor} move={move} clickToSelect/>
       {showMacd && <div className="fh-line fh-cross">窗口内 {crosses.length} 次交叉
         {crosses.slice(0,5).map(row => <button key={row.tradeDate} onClick={() => setDate(row.tradeDate)}>{row.tradeDate} {row.macdCross === 1 ? '金叉' : '死叉'}</button>)}
       </div>}
