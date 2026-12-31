@@ -1,4 +1,4 @@
-export const grafanaBase = (import.meta.env.VITE_GRAFANA_URL || '/grafana').replace(/\/+$/, '')
+import { ApiError, request } from '../api'
 export const ranges = {
   '15m': { label: '15 分钟', durationSec: 900, stepSec: 15 },
   '1h': { label: '1 小时', durationSec: 3600, stepSec: 60 },
@@ -63,13 +63,11 @@ function sample(raw: unknown): Value {
   return Number.isFinite(value) ? value : null
 }
 
-async function query<T>(expression: string, signal: AbortSignal, parse: (row: Row) => T, range?: URLSearchParams) {
+async function query<T>(expression: string, token: string, signal: AbortSignal, parse: (row: Row) => T, range?: URLSearchParams) {
   const params = new URLSearchParams(range)
   params.set('query', expression)
   const endpoint = range ? 'query_range' : 'query'
-  const response = await fetch(`${grafanaBase}/api/datasources/proxy/uid/prometheus/api/v1/${endpoint}?${params}`, { signal })
-  if (!response.ok) throw Error(`HTTP ${response.status}`)
-  const result = await response.json()
+  const result = await request<{ status: string; data?: { result: (Row & { metric?: { service?: string } })[] } }>(`/api/monitoring/prometheus/${endpoint}?${params}`, { signal }, token)
   if (result.status !== 'success' || !Array.isArray(result.data?.result)) throw Error('Prometheus 查询失败')
   const values = new Map<string, T>()
   for (const row of result.data.result) {
@@ -87,26 +85,27 @@ async function collect<K extends string, T>(expressions: Record<K, string>, fetc
   const metrics: Partial<Record<K, Map<string, T>>> = {}
   results.forEach((result, i) => {
     if (result.status === 'fulfilled') metrics[keys[i]] = result.value
+    else if (result.reason instanceof ApiError && [401, 403].includes(result.reason.status)) throw result.reason
   })
   return metrics
 }
 
-export async function loadMetrics(range: RangeKey, signal: AbortSignal) {
+export async function loadMetrics(range: RangeKey, token: string, signal: AbortSignal) {
   const { durationSec, stepSec } = ranges[range]
   const end = Math.floor(Date.now() / 1000)
   const start = end - durationSec
   const params = new URLSearchParams({ start: String(start), end: String(end), step: String(stepSec) })
   const times = Array.from({ length: durationSec / stepSec + 1 }, (_, i) => start + i * stepSec)
   const [instant, history] = await Promise.all([
-    collect(queries, expression => query(expression, signal, row => sample(row.value?.[1]))),
-    collect(trends, expression => query(expression, signal, row => {
+    collect(queries, expression => query(expression, token, signal, row => sample(row.value?.[1]))),
+    collect(trends, expression => query(expression, token, signal, row => {
       const points = new Map(row.values ?? [])
       return times.map(time => sample(points.get(time)))
     }, params)),
   ])
   signal.throwIfAborted()
   const metrics = [...Object.values(instant), ...Object.values(history)]
-  if (!metrics.length) throw Error('无法连接 Prometheus，请检查 Grafana 数据源')
+  if (!metrics.length) throw Error('无法连接监控数据源（Prometheus），请检查监控服务状态')
   if (metrics.every(metric => metric.size === 0)) throw Error('Prometheus 暂无工作台服务数据')
   const ids = new Set(services.keys())
   for (const metric of metrics) for (const id of metric.keys()) ids.add(id)

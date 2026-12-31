@@ -58,8 +58,8 @@ export default function LoginPage({ onLogin }: { onLogin: (session: Session) => 
       {demoEnabled && <div className="login-demo">
         <Divider plain>或</Divider>
         <Button block disabled={pending !== undefined} loading={pending === 'demo' && { icon: <LoadingSpinner/> }}
-          onClick={() => void submit('demo', loginDemo)}>只读体验登录（免密浏览）</Button>
-        <p>可查看全部行情、特征、资讯、血缘与监控。启动回放与创建账号需管理员登录。</p>
+          onClick={() => void submit('demo', loginDemo)}>体验登录（免密浏览）</Button>
+        <p>与普通用户权限一致，可查看行情、态势、资讯、特征与预警并体验实时回放；数据与运维及创建账号需管理员登录。</p>
       </div>}
     </Card>
     </section>
@@ -69,7 +69,7 @@ export default function LoginPage({ onLogin }: { onLogin: (session: Session) => 
 function loginErrorMessage(error: unknown, demo: boolean) {
   if (error instanceof ApiError) {
     if (error.status === 429) return '登录请求过于频繁，请稍后重试'
-    if (demo && error.status === 403) return '只读体验登录暂不可用，请使用账号登录'
+    if (demo && error.status === 403) return '体验登录暂不可用，请使用账号登录'
     if (!demo && error.status === 401) return '用户名或密码错误'
   }
   return '暂时无法登录，请检查网关或重试'

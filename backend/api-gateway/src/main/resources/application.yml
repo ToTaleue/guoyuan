@@ -28,6 +28,15 @@ spring:
             websocket:
               proxy-ping: true
           routes:
+            - id: monitoring-prometheus
+              uri: ${GUOYUAN_PROMETHEUS_URL:http://127.0.0.1:9090}
+              predicates:
+                - Path=/api/monitoring/prometheus/**
+                - Method=GET
+              filters:
+                - RewritePath=/api/monitoring/prometheus/(?<endpoint>.*), /api/v1/$\{endpoint}
+                - RemoveRequestHeader=Authorization
+                - RemoveRequestHeader=Cookie
             - id: feature-service
               uri: ${GUOYUAN_FEATURE_URL:http://127.0.0.1:18765}
               predicates:
@@ -85,7 +94,7 @@ spring:
                 - RemoveRequestHeader=Cookie
                 - RemoveRequestHeader=Authorization
             - id: replay-control
-              uri: http://workbench-replay-control:8080
+              uri: ${guoyuan.replay.control-url:http://workbench-replay-control:8080}
               predicates:
                 - Path=/api/replay/status,/api/replay/start,/api/replay/reset
               filters:

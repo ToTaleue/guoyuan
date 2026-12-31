@@ -46,6 +46,12 @@ class GatewayAuthenticationTest {
     private static final Instant EXPIRES_AT = Instant.parse("2030-01-01T00:00:00Z");
     private static final String ACCESS_TOKEN = "fixture-access-token";
     private static final String DEMO_TOKEN = "fixture-demo-token";
+    private static final String ADMIN_TOKEN = "fixture-admin-token";
+    private static final List<String> ADMIN_PATHS = List.of(
+            "/api/data/datasets", "/api/data/sources", "/api/data/sources/s1", "/api/data/sources/s1/preview",
+            "/api/data/sources/s1/download", "/api/data/quality", "/api/data/calendar/quality",
+            "/api/data/calendar/r1/source", "/api/data/lineage/status", "/api/replay/health",
+            "/api/monitoring/prometheus/query");
 
     @LocalServerPort
     private int port;
@@ -59,10 +65,15 @@ class GatewayAuthenticationTest {
                 return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("demo-viewer")
                         .claim("roles", List.of("USER")).claim("permissions", List.of()).expiresAt(EXPIRES_AT).build());
             }
+            if (ADMIN_TOKEN.equals(token)) {
+                return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("fixture-admin")
+                        .claim("roles", List.of("ADMIN")).claim("permissions", List.of("alert:write", "account:manage"))
+                        .expiresAt(EXPIRES_AT).build());
+            }
             if (!ACCESS_TOKEN.equals(token)) {
                 return Mono.error(new BadJwtException("Unknown fixture token"));
             }
-            return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("fixture-user").expiresAt(EXPIRES_AT).build());
+            return Mono.just(Jwt.withTokenValue(token).header("alg", "RS256").subject("fixture-user").claim("roles", List.of("USER")).expiresAt(EXPIRES_AT).build());
         };
     }
 
@@ -91,7 +102,7 @@ class GatewayAuthenticationTest {
     }
 
     @Test
-    void publicDemoLoginLetsTheViewerReadAssetsButCannotStartReplay() {
+    void publicDemoLoginLetsTheViewerReadAssetsAndStartReplay() {
         gateway.get().uri("/api/auth/login-options").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.demoLoginEnabled").isEqualTo(true);
         LoginResponse login = gateway.post().uri("/api/auth/demo")
@@ -101,7 +112,7 @@ class GatewayAuthenticationTest {
         gateway.get().uri("/api/data/assets").headers(headers -> headers.setBearerAuth(login.accessToken()))
                 .exchange().expectStatus().isOk().expectBody().jsonPath("$[0].assetId").isEqualTo("1");
         gateway.post().uri("/api/replay/start").headers(headers -> headers.setBearerAuth(login.accessToken()))
-                .exchange().expectStatus().isForbidden();
+                .exchange().expectStatus().isOk();
     }
 
     @Test
@@ -112,9 +123,9 @@ class GatewayAuthenticationTest {
     }
 
     @Test
-    void replayHealthRequiresAuthenticationAndRewritesTheUpstreamPath() {
+    void replayHealthRequiresAdministratorAndRewritesTheUpstreamPath() {
         gateway.get().uri("/api/replay/health").exchange().expectStatus().isUnauthorized();
-        gateway.get().uri("/api/replay/health").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
+        gateway.get().uri("/api/replay/health").headers(headers -> headers.setBearerAuth(ADMIN_TOKEN))
                 .cookie("fixture", "cookie").exchange().expectStatus().isOk()
                 .expectBody().jsonPath("$.kafka.reachable").isEqualTo(true);
     }
@@ -134,13 +145,46 @@ class GatewayAuthenticationTest {
     }
 
     @Test
-    void replayStartRequiresAdministrator() {
-        gateway.post().uri("/api/replay/start").exchange().expectStatus().isUnauthorized();
-        gateway.post().uri("/api/replay/start").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
-                .exchange().expectStatus().isForbidden();
-        gateway.post().uri("/api/replay/reset").exchange().expectStatus().isUnauthorized();
-        gateway.post().uri("/api/replay/reset").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
-                .exchange().expectStatus().isForbidden();
+    void replayControlRequiresAuthentication() {
+        for (String path : List.of("/api/replay/start", "/api/replay/reset")) {
+            gateway.post().uri(path).exchange().expectStatus().isUnauthorized();
+            for (String token : List.of(ACCESS_TOKEN, DEMO_TOKEN, ADMIN_TOKEN)) {
+                gateway.post().uri(path).headers(headers -> headers.setBearerAuth(token))
+                        .exchange().expectStatus().isOk();
+            }
+        }
+    }
+
+    @Test
+    void dataAndOperationsRoutesRequireAdministrator() {
+        for (String path : ADMIN_PATHS) {
+            gateway.get().uri(path).exchange().expectStatus().isUnauthorized();
+            for (String token : List.of(ACCESS_TOKEN, DEMO_TOKEN)) {
+                gateway.get().uri(path).headers(headers -> headers.setBearerAuth(token))
+                        .exchange().expectStatus().isForbidden();
+            }
+            gateway.get().uri(path).headers(headers -> headers.setBearerAuth(ADMIN_TOKEN))
+                    .cookie("fixture", "cookie").exchange().expectStatus().isOk();
+        }
+    }
+
+    @Test
+    void prometheusQueryPreservesParametersAndStripsCredentials() {
+        gateway.get().uri("/api/monitoring/prometheus/query?query=up")
+                .headers(headers -> headers.setBearerAuth(ADMIN_TOKEN)).cookie("fixture", "cookie")
+                .exchange().expectStatus().isOk().expectBody().jsonPath("$.query").isEqualTo("query=up");
+    }
+
+    @Test
+    void graphqlUpstreamReceivesOnlyTheVerifiedRole() {
+        for (String token : List.of(ACCESS_TOKEN, DEMO_TOKEN, ADMIN_TOKEN)) {
+            gateway.post().uri("/api/data/graphql").headers(headers -> {
+                        headers.setBearerAuth(token);
+                        headers.add("X-Guoyuan-Administrator", "true");
+                        headers.add("X-Guoyuan-Administrator", "false");
+                    }).bodyValue("{}").exchange().expectStatus().isOk()
+                    .expectBody().jsonPath("$.administrator").isEqualTo(String.valueOf(ADMIN_TOKEN.equals(token)));
+        }
     }
 
     @Test
@@ -175,6 +219,11 @@ class GatewayAuthenticationTest {
             server.createContext("/api/auth/demo", request ->
                     respond(request, "{\"accessToken\":\"" + DEMO_TOKEN + "\"}"));
             server.createContext("/api/auth/login-options", request -> respond(request, "{\"demoLoginEnabled\":true}"));
+            server.createContext("/api/data/graphql", request -> {
+                var role = request.getRequestHeaders().get("X-Guoyuan-Administrator");
+                assertThat(role).hasSize(1);
+                respond(request, "{\"administrator\":\"" + role.getFirst() + "\"}");
+            });
             server.createContext("/api/data/assets", request -> respond(request, "[{\"assetId\":\"1\"}]"));
             server.createContext("/api/stream/news/recent", request -> {
                 assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
@@ -186,6 +235,25 @@ class GatewayAuthenticationTest {
                 assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
                 assertThat(request.getRequestHeaders().getFirst("Cookie")).isNull();
                 respond(request, "{\"kafka\":{\"reachable\":true}}");
+            });
+            for (String path : ADMIN_PATHS) {
+                if (path.startsWith("/api/data/")) {
+                    server.createContext(path, request -> respond(request, "{}"));
+                }
+            }
+            for (String path : List.of("/start", "/reset")) {
+                server.createContext(path, request -> {
+                    assertThat(request.getRequestMethod()).isEqualTo("POST");
+                    assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
+                    respond(request, "{}");
+                });
+            }
+            server.createContext("/api/v1/query", request -> {
+                assertThat(request.getRequestURI().getPath()).isEqualTo("/api/v1/query");
+                assertThat(request.getRequestMethod()).isEqualTo("GET");
+                assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
+                assertThat(request.getRequestHeaders().getFirst("Cookie")).isNull();
+                respond(request, "{\"query\":\"" + request.getRequestURI().getQuery() + "\"}");
             });
             server.start();
             return new Upstream(server);
@@ -206,6 +274,8 @@ class GatewayAuthenticationTest {
             return registry -> {
                 registry.add("spring.cloud.discovery.client.simple.instances.auth-service[0].uri", upstream::url);
                 registry.add("guoyuan.replay.feed-url", upstream::url);
+                registry.add("guoyuan.replay.control-url", upstream::url);
+                registry.add("GUOYUAN_PROMETHEUS_URL", upstream::url);
                 registry.add("guoyuan.replay.socket-url", () -> "ws://127.0.0.1:" + replaySocket.port());
                 registry.add("spring.cloud.discovery.client.simple.instances.data-service[0].uri", upstream::url);
             };

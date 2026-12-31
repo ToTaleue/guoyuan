@@ -10,7 +10,7 @@ import { changeClass, dailyChange, isYield, last, priceText, signed, Sparkline }
 import { ComparisonChart } from './ComparisonChart'
 import './home.css'
 
-type Props = { token: string; onSessionExpired: () => void }
+type Props = { isAdmin: boolean; token: string; onSessionExpired: () => void }
 const datasetLinks: Record<string, [IconName, string]> = {
   dwd_asset_daily: ['chart', '/history'],
   dwd_indicator_value: ['layers', '/history?tab=indicators'],
@@ -129,6 +129,6 @@ export default function HomePage(props: Props) {
         <Movers markets={prices} date={date}/>
       </div>
     </>}
-    <Coverage {...props}/>
+    {props.isAdmin && <Coverage {...props}/>}
   </div>
 }

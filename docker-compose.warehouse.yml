@@ -277,6 +277,7 @@ services:
     environment:
       NACOS_SERVER_ADDR: nacos:8848
       GUOYUAN_GATEWAY_BIND_ADDRESS: 0.0.0.0
+      GUOYUAN_PROMETHEUS_URL: http://prometheus:9090
       MANAGEMENT_SERVER_PORT: 19090
       MANAGEMENT_ENDPOINTS_WEB_EXPOSURE_INCLUDE: health,metrics,prometheus
       MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: ${GUOYUAN_LOAD_HISTOGRAMS:-false}
@@ -322,10 +323,7 @@ services:
   frontend:
     build:
       context: ./frontend
-      args:
-        VITE_GRAFANA_URL: ${GUOYUAN_GRAFANA_URL:-/grafana}
     depends_on:
-      grafana: {condition: service_started}
       api-gateway:
         condition: service_healthy
       push-service:

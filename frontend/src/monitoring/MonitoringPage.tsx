@@ -1,10 +1,11 @@
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
-import { ExternalLink, RefreshCw, X } from 'lucide-react'
-import { format, grafanaBase, loadMetrics, percent, ranges, serviceInfo, type RangeKey, type Service, type Value } from './prometheus'
+import { RefreshCw, X } from 'lucide-react'
+import { format, loadMetrics, percent, ranges, serviceInfo, type RangeKey, type Service, type Value } from './prometheus'
 import MetricChart, { clock, Sparkline } from './MetricChart'
 import './monitoring.css'
+import { ApiError } from '../api'
 
-function useMetrics(range: RangeKey) {
+function useMetrics(range: RangeKey, token: string, onSessionExpired: () => void) {
   const [data, setData] = useState<Awaited<ReturnType<typeof loadMetrics>>>()
   const [error, setError] = useState('')
   const [refreshing, setRefreshing] = useState(false)
@@ -17,13 +18,18 @@ function useMetrics(range: RangeKey) {
       pending = controller
       setRefreshing(true)
       try {
-        const next = await loadMetrics(range, controller.signal)
+        const next = await loadMetrics(range, token, controller.signal)
         if (!controller.signal.aborted) {
           setData(next)
           setError('')
         }
       } catch (reason) {
-        if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : '指标查询失败')
+        if (controller.signal.aborted) return
+        if (reason instanceof ApiError && reason.status === 401) onSessionExpired()
+        else if (reason instanceof ApiError && reason.status === 403) {
+          setData(undefined)
+          setError('无权访问监控数据，仅管理员可查看。')
+        } else setError(reason instanceof Error ? reason.message : '指标查询失败')
       } finally {
         if (pending === controller) {
           setRefreshing(false)
@@ -47,7 +53,7 @@ function useMetrics(range: RangeKey) {
       document.removeEventListener('visibilitychange', visibility)
       cancel()
     }
-  }, [range, revision])
+  }, [range, revision, token, onSessionExpired])
   return { data, error, refreshing, refresh: () => setRevision(value => value + 1) }
 }
 
@@ -152,18 +158,17 @@ function Infrastructure({ rows }: { rows: Service[] }) {
   </>
 }
 
-export default function MonitoringPage({ dark }: { dark: boolean }) {
+export default function MonitoringPage({ dark, token, onSessionExpired }: { dark: boolean; token: string; onSessionExpired: () => void }) {
   const [range, setRange] = useState<RangeKey>('15m')
   const [focus, setFocus] = useState('')
   const [infra, setInfra] = useState(false)
   const [ratio, setRatio] = useState(false)
-  const { data, error, refreshing, refresh } = useMetrics(range)
+  const { data, error, refreshing, refresh } = useMetrics(range, token, onSessionExpired)
   const rows = data?.rows.map(row => ({ ...row, ...serviceInfo(row.id, dark) })) ?? []
   const healthy = rows.filter(row => row.up === 1).length
   const selected = rows.find(row => row.id === focus)
   const visible = selected ? [selected] : rows
   const toggle = (id: string) => setFocus(current => current === id ? '' : id)
-  const dashboard = `${grafanaBase}/d/guoyuan/services?refresh=10s&theme=${dark ? 'dark' : 'light'}`
   const chart = { rows: visible, times: data?.times ?? [], toggle }
   return <section className="monitoring">
     <header className="mon-header">
@@ -178,7 +183,6 @@ export default function MonitoringPage({ dark }: { dark: boolean }) {
         </div>
         <button className="mon-refresh" aria-label="手动刷新" title="手动刷新（北京时间）" onClick={refresh} disabled={refreshing}>
           <RefreshCw size={14}/>{data ? clock(data.end) : '刷新'}</button>
-        <a href={dashboard} target="_blank" rel="noreferrer">打开 Grafana <ExternalLink size={14}/></a>
       </div>
     </header>
     <div className="mon-tabs">

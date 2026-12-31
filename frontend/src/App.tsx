@@ -31,9 +31,12 @@ const ContentWorkspace = lazy(loadContent)
 const MonitoringPage = lazy(loadMonitoring)
 const ReplayPage = lazy(loadReplay)
 
-async function prefetchPage(path: string, token: string) {
+const adminPaths = ['/catalog', '/lineage', '/monitoring']
+
+async function prefetchPage(path: string, token: string, isAdmin: boolean) {
+  if (!isAdmin && adminPaths.includes(path)) return
   switch (path) {
-    case '/': await Promise.allSettled([loadHome(), loadPageData(datasetPath, token), prefetchMarkets(token)]); break
+    case '/': await Promise.allSettled([loadHome(), ...(isAdmin ? [loadPageData(datasetPath, token)] : []), prefetchMarkets(token)]); break
     case '/regime': await loadRegime(); break
     case '/alerts': await loadAlerts(); break
     case '/features': await loadFeatures(); break
@@ -78,7 +81,10 @@ const pages: { path: string; name: string; icon: IconName; group?: string }[] = 
   { path: '/lineage', name: '数据血缘', icon: 'lineage' },
   { path: '/monitoring', name: '运行监控', icon: 'monitor' },
 ]
-const navigation = pages.filter(page => featuresEnabled || !['/regime','/alerts','/features','/replay'].includes(page.path))
+function navigationFor(isAdmin: boolean) {
+  return pages.filter(page => (isAdmin || !adminPaths.includes(page.path)) &&
+    (featuresEnabled || !['/regime','/alerts','/features','/replay'].includes(page.path)))
+}
 
 function readSession(): Session | null {
   try {
@@ -117,6 +123,9 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [navOpen, accountOpen, alertsOpen])
   const [session, setSession] = useState<Session | null>(readSession)
+  const isAdmin = session?.roles?.includes('ADMIN') === true
+  const navigation = navigationFor(isAdmin)
+  const forbidden = <Result status="403" title="无权访问" subTitle="该页面仅对管理员开放。" extra={<Link to="/">返回首页</Link>} />
   const logout = useCallback(() => {
     sessionStorage.removeItem(sessionKey)
     clearMarketCache()
@@ -138,14 +147,14 @@ export function App() {
 
   useEffect(() => {
     if (!session) return
-    const pending = navigation.map(page => page.path).filter(path => path !== location.pathname)
+    const pending = navigationFor(isAdmin).map(page => page.path).filter(path => path !== location.pathname)
     let cancelled = false
     let timer: number | undefined
     let idle: number | undefined
     async function preloadNext() {
       const path = pending.shift()
       if (cancelled || !path || !session) return
-      await prefetchPage(path, session.accessToken)
+      await prefetchPage(path, session.accessToken, isAdmin)
       if (!cancelled) schedule()
     }
     function schedule() {
@@ -164,7 +173,7 @@ export function App() {
       window.clearTimeout(timer)
       if (idle !== undefined) window.cancelIdleCallback(idle)
     }
-  }, [session])
+  }, [session, isAdmin])
 
   return <ConfigProvider spin={{ indicator: <LoadingSpinner/>}} theme={{ algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm, token: { colorPrimary: dark ? '#82baff' : '#005bac', borderRadius: 6 } }}>
     {!session ? <Suspense fallback={<div className="event-empty"><LoadingText>正在加载登录页…</LoadingText></div>}>
@@ -185,14 +194,14 @@ export function App() {
         </div>
         {navOpen && <div className="nav-dismiss" onClick={() => setNavOpen(false)}/>}
         <nav id="main-nav" className="workspace-nav" aria-label="主导航">
-          {navigation.map(page => <div key={page.path}>{page.group && <span className="nav-group">{page.group}</span>}<NavLink end={page.path === '/'} aria-label={page.name} onClick={() => setNavOpen(false)} to={page.path} key={page.path} title={collapsed ? undefined : page.name} onPointerEnter={() => void prefetchPage(page.path, session.accessToken)} onFocus={() => void prefetchPage(page.path, session.accessToken)}><Icon name={page.icon}/><span>{page.name}</span></NavLink></div>)}
+          {navigation.map(page => <div key={page.path}>{page.group && <span className="nav-group">{page.group}</span>}<NavLink end={page.path === '/'} aria-label={page.name} onClick={() => setNavOpen(false)} to={page.path} key={page.path} title={collapsed ? undefined : page.name} onPointerEnter={() => void prefetchPage(page.path, session.accessToken, isAdmin)} onFocus={() => void prefetchPage(page.path, session.accessToken, isAdmin)}><Icon name={page.icon}/><span>{page.name}</span></NavLink></div>)}
         </nav>
         {featuresEnabled && <SidebarAlerts token={session.accessToken} onSessionExpired={logout} open={alertsOpen}
           toggle={() => { setAccountOpen(false); setAlertsOpen(value => !value) }}/>}
         <section className="workspace-account-card">
           <button id="account-toggle" className="workspace-account" aria-expanded={accountOpen} aria-label="账户菜单" onClick={() => { setAlertsOpen(false); setNavOpen(false); setAccountOpen(value => !value) }}>
             <span className="workspace-avatar">{session.username.slice(0, 1).toUpperCase()}</span>
-            <span className="workspace-account-name"><strong>{session.username}</strong><small>{session.roles?.includes('ADMIN') ? '管理员' : '市场数据工作台'}</small></span><Icon name="both" size={15}/>
+            <span className="workspace-account-name"><strong>{session.username}</strong><small>{isAdmin ? '管理员' : '市场数据工作台'}</small></span><Icon name="both" size={15}/>
           </button>
           {accountOpen && <>
             <div className="workspace-dismiss" onClick={() => setAccountOpen(false)}/>
@@ -200,7 +209,7 @@ export function App() {
               <div className="workspace-profile"><span className="workspace-avatar">{session.username.slice(0, 1).toUpperCase()}</span><div><strong>{session.username}</strong><small>当前账户</small></div></div>
               <Link to="/history" onClick={() => setAccountOpen(false)}><Icon name="star"/> 我的关注</Link>
               <button onClick={() => setDark(value => !value)}><Icon name={dark ? 'sun' : 'moon'}/> 外观 <span>{dark ? '深色' : '浅色'}</span></button>
-              {session.roles?.includes('ADMIN') && <button onClick={() => { setAccountOpen(false); setCreateAccountOpen(true) }}><Icon name="addUser"/> 创建账号</button>}
+              {isAdmin && <button onClick={() => { setAccountOpen(false); setCreateAccountOpen(true) }}><Icon name="addUser"/> 创建账号</button>}
               <button className="workspace-logout" onClick={logout}><Icon name="exit"/> 退出登录</button>
               <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer"><small>图表引擎：TradingView Lightweight Charts</small></a>
             </div>
@@ -211,22 +220,22 @@ export function App() {
         <div className="workspace-page" key={location.pathname + (['/history','/features'].includes(location.pathname) ? location.search : '')}>
           <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
             <Routes>
-              <Route index element={<HomePage token={session.accessToken} onSessionExpired={logout}/>}/>
-              {featuresEnabled && <Route path="/regime" element={<RegimePage token={session.accessToken} onSessionExpired={logout}/>}/>}
+              <Route index element={<HomePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
+              {featuresEnabled && <Route path="/regime" element={<RegimePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>}
               {featuresEnabled && <Route path="/alerts" element={<AlertsPage token={session.accessToken} onSessionExpired={logout}/>}/>}
-              <Route path="/history" element={<MarketHistory token={session.accessToken} onSessionExpired={logout}/>}/>
-              {featuresEnabled && <Route path="/features" element={<FeaturePage token={session.accessToken} onSessionExpired={logout}/>}/>}
+              <Route path="/history" element={<MarketHistory isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
+              {featuresEnabled && <Route path="/features" element={<FeaturePage isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>}
               {featuresEnabled && <Route path="/replay" element={<ReplayPage session={session} onSessionExpired={logout}/>}/>}
-              <Route path="/content" element={<ContentWorkspace token={session.accessToken} onSessionExpired={logout}/>}/>
-              <Route path="/catalog" element={<DatasetCatalog token={session.accessToken} onSessionExpired={logout}/>}/>
-              <Route path="/monitoring" element={<MonitoringPage dark={dark}/>}/>
-              <Route path="/lineage" element={<LineagePage token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/content" element={<ContentWorkspace isAdmin={isAdmin} token={session.accessToken} onSessionExpired={logout}/>}/>
+              <Route path="/catalog" element={isAdmin ? <DatasetCatalog token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
+              <Route path="/monitoring" element={isAdmin ? <MonitoringPage dark={dark} token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
+              <Route path="/lineage" element={isAdmin ? <LineagePage token={session.accessToken} onSessionExpired={logout}/> : forbidden}/>
               <Route path="*" element={<Result status="404" title="找不到页面" extra={<Link to="/">返回首页</Link>} />}/>
             </Routes>
           </Suspense>
         </div>
       </main>
-      {createAccountOpen && session.roles?.includes('ADMIN') && <Suspense fallback={null}>
+      {createAccountOpen && isAdmin && <Suspense fallback={null}>
         <AccountModal token={session.accessToken} onClose={() => setCreateAccountOpen(false)} onSessionExpired={logout}/>
       </Suspense>}
     </div>}

@@ -28,7 +28,7 @@ const volatility: Trace[] = [
 ]
 
 export function Timeline({ rows, selected, read, onSource }: {
-  rows: FeatureRow[]; selected: FeatureRow; read: Reader; onSource: (day: FeatureRow) => void
+  rows: FeatureRow[]; selected: FeatureRow; read: Reader; onSource?: (day: FeatureRow) => void
 }) {
   const [date, setDate] = useState('')
   const [overlay, setOverlay] = useState('EMA')
@@ -89,8 +89,8 @@ export function Timeline({ rows, selected, read, onSource }: {
         <small>{day.assetId && <>资产 ID {day.assetId} · </>}<span title={day.batchId}>行情批次 {day.batchId.slice(0, 10)}</span>
           {' · '}{day.featureVersion}{day.modelVersion && <span title={day.modelVersion}> · 模型 {day.modelVersion.slice(0, 10)}</span>}</small>
         <div className="fh-tools">
-          {day.sourceFileId && day.sourceLine > 0 && <button onClick={() => onSource(day)}>行情来源 · 第 {day.sourceLine} 行</button>}
-          <Link to="/lineage#flink-features">特征血缘</Link>
+          {onSource && day.sourceFileId && day.sourceLine > 0 && <button onClick={() => onSource(day)}>行情来源 · 第 {day.sourceLine} 行</button>}
+          {onSource && <Link to="/lineage#flink-features">特征血缘</Link>}
         </div>
       </div>
     </footer>

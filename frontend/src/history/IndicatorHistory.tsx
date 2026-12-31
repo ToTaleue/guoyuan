@@ -58,7 +58,7 @@ function ObservationChart({ points, unit }: { points: Observation[]; unit: strin
     </svg>
   </div>
 }
-export function IndicatorHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+export function IndicatorHistory({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const [indicators, setIndicators] = useState<Indicator[]>([])
   const [selected, setSelected] = useState<Indicator>()
   const [query, setQuery] = useState('')
@@ -151,15 +151,15 @@ export function IndicatorHistory({ token, onSessionExpired }: { token: string; o
         <details><summary>自定义区间</summary><div className="dataset-filters"><span>观测区间</span><input type="date" aria-label="开始日期" value={range.from} min={selected.coverage.startDate} max={selected.coverage.endDate} onChange={event => setRange(old => ({ ...old, from: event.target.value }))}/><span>至</span><input type="date" aria-label="截止日期" value={range.through} min={selected.coverage.startDate} max={selected.coverage.endDate} onChange={event => setRange(old => ({ ...old, through: event.target.value }))}/><button className="dataset-button" disabled={!valid} onClick={() => { setPresetYears(null); setSubmitted({ ...range }) }}>查询</button><span className="data-status">最多十年</span></div></details>
         <div className="indicator-coverage">源数据覆盖 {selected.coverage.startDate} 至 {selected.coverage.endDate}</div></>}
         {error ? <div className="event-empty">{error}<button className="retry-button" onClick={() => selected ? setSubmitted({ ...submitted }) : setAttempt(value => value + 1)}>重试</button></div> : loading ? <div className="event-empty"><LoadingText>正在读取观测…</LoadingText></div> : <ObservationChart key={`${selected?.indicatorId}/${series?.from}/${series?.to}`} points={points} unit={selected?.unit ?? null}/>}
-        {series && <div className="chart-footer"><span>{points.length} 条原始观测</span><Link to={lineagePath('dwd_indicator_value')}>查看数据血缘 <Icon name="right" size={13}/></Link></div>}
+        {series && <div className="chart-footer"><span>{points.length} 条原始观测</span>{isAdmin && <Link to={lineagePath('dwd_indicator_value')}>查看数据血缘 <Icon name="right" size={13}/></Link>}</div>}
       </section>
       <details className="market-panel"><summary>观测明细 · {points.length} 条</summary><Table<Observation> size="small" loading={loading} dataSource={[...points].reverse()} rowKey="date" pagination={{ pageSize: 10, showSizeChanger: false }} scroll={{ x: 510 }} columns={[
         { title: '观测日期', dataIndex: 'date' },
         { title: '观测值', render: (_, point) => formatValue(point.value) },
-        { title: '工作表', dataIndex: 'sourceSheet' },
-        { title: '源行列', render: (_, point) => <button className="source-link" onClick={() => setLocation({ sourceId: point.sourceFileId, row: point.sourceRow, sheet: point.sourceSheet, column: point.sourceColumn, label: `${selected?.name} · ${point.date} · ${point.value}`, batchId: series?.batchId, dataset: 'dwd_indicator_value', lineageUrl: series?.lineageUrl })}>{point.sourceColumn}{point.sourceRow} <Icon name="arrow" size={13}/></button> },
+        { title: '工作表', hidden: !isAdmin, dataIndex: 'sourceSheet' },
+        { title: '源行列', hidden: !isAdmin, render: (_, point) => <button className="source-link" onClick={() => setLocation({ sourceId: point.sourceFileId, row: point.sourceRow, sheet: point.sourceSheet, column: point.sourceColumn, label: `${selected?.name} · ${point.date} · ${point.value}`, batchId: series?.batchId, dataset: 'dwd_indicator_value', lineageUrl: series?.lineageUrl })}>{point.sourceColumn}{point.sourceRow} <Icon name="arrow" size={13}/></button> },
       ]}/></details>
     </div>
-    <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
+    {isAdmin && <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
   </div>
 }

@@ -5,7 +5,7 @@ import { ShockPanel, phase, verifiedReport, type Report } from './features/Shock
 import { Groups } from './features/Groups'
 import { PanelRevision, dateAfter, fmt, pct, pillStyle, stateColor, useQuery, useReader, useRefresh, type AuthProps, type Snapshot, type Group } from './features/data'
 
-export default function RegimePage(props: AuthProps) {
+export default function RegimePage(props: AuthProps & { isAdmin: boolean }) {
   const read = useReader(props)
   const { tick, refresh } = useRefresh()
   const [date, setDate] = useState('')
@@ -27,7 +27,7 @@ export default function RegimePage(props: AuthProps) {
     <header className="fh-line"><h1>市场态势</h1>
       <div className="fh-tools"><label>截至 <input type="date" min="1900-01-01" max={latest} value={to} onChange={e => setDate(e.target.value)}/></label>
         <div className="seg-tabs">{[10,20,30,60].map(n => <button key={n} aria-pressed={n === period} onClick={() => setPeriod(n)}>{n} 自然日</button>)}</div>
-        <button onClick={refresh}>刷新</button><Link to="/lineage#flink-features">数据血缘 →</Link>
+        <button onClick={refresh}>刷新</button>{props.isAdmin && <Link to="/lineage#flink-features">数据血缘 →</Link>}
       </div>
     </header>
     {snapshot.error ? <p role="alert">市场快照加载失败 <button onClick={snapshot.reload}>重试</button></p>

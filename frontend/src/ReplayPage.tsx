@@ -157,6 +157,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
   const [startError, setStartError] = useState('')
   const mode = status?.mode
   const token = session.accessToken
+  const admin = session.roles?.includes('ADMIN') === true
 
   useEffect(() => {
     const controller = new AbortController()
@@ -179,7 +180,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
 
   useEffect(() => {
     setHealth(null)
-    if (!mode) return
+    if (!admin || !mode) return
     const controller = new AbortController()
     let polling = false
     async function checkHealth() {
@@ -199,7 +200,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
     void checkHealth()
     const poll = window.setInterval(() => void checkHealth(), 5000)
     return () => { controller.abort(); window.clearInterval(poll) }
-  }, [mode, token, onSessionExpired])
+  }, [admin, mode, token, onSessionExpired])
 
   useEffect(() => {
     if (!mode) return
@@ -362,7 +363,7 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       setStatus(next)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
-      else setStartError(error instanceof ApiError && error.status === 403 ? '仅管理员可以启动回放。' : '启动回放失败，请重试。')
+      else setStartError(error instanceof ApiError && error.status === 403 ? '当前账号无权启动回放。' : '启动回放失败，请重试。')
     } finally {
       setStarting(false)
     }
@@ -377,13 +378,12 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
       setStatus(next)
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) onSessionExpired()
-      else setStartError('重置回放失败，请重试。')
+      else setStartError(error instanceof ApiError && error.status === 403 ? '当前账号无权重置回放。' : '重置回放失败，请重试。')
     } finally {
       setResetting(false)
     }
   }
 
-  const admin = session.roles?.includes('ADMIN') === true
   const resuming = status?.phase === 'READY' && (quotes.length > 0 || warnings.length > 0 || news.length > 0)
   const displayedNews = alertsOnly ? news.filter(item => item.alert_level !== 'info') : news
   const counts = useMemo(() => {
@@ -459,25 +459,25 @@ export default function ReplayPage({ session, onSessionExpired }: { session: Ses
         <p role="status"><Tag style={{color:connected ? 'var(--health-ok)' : 'var(--health-err)'}}>{connected ? '推送已连接' : '正在重连'}</Tag>
           {resuming ? '已读取上次回放记录，继续时只发送未完成的交易日' : phaseLabel[status.phase]}</p>
         <div className="replay-actions">
-          {(status.phase === 'READY' || status.phase === 'FAILED') && admin &&
+          {(status.phase === 'READY' || status.phase === 'FAILED') &&
             <Button type="primary" icon={<Icon name="replay" size={15}/>} disabled={!connected || resetting} loading={starting} onClick={() => void start()}>
               {resuming || status.phase === 'FAILED' ? '继续回放' : '开始回放'}
             </Button>}
-          {admin && status.round != null && status.phase !== 'RESETTING' &&
+          {status.round != null && status.phase !== 'RESETTING' &&
             <Popconfirm title="清空当前回放记录？" description="重置后可从头开始回放。" okText="重置" cancelText="取消" onConfirm={reset}>
               <Button danger loading={resetting} disabled={starting}>重置回放</Button>
             </Popconfirm>}
-          <Button className="replay-chain-button" onClick={() => setChainOpen(true)}
+          {admin && <Button className="replay-chain-button" onClick={() => setChainOpen(true)}
             aria-label={stages ? `链路状态，${stages.filter(stage => stage.ready).length} / 5 正常` : '链路状态暂不可用'}>
             链路状态 {stages ? <>{stages.filter(stage => stage.ready).length}/5 <span className="replay-chain-lights" aria-hidden="true">
               {stages.map(stage => <span key={stage.name} className={stage.ready ? 'is-ready' : ''}
                 title={`${stage.name} · ${stage.ready ? '正常' : '待检查'}`}/>)}
             </span></> : <small>暂不可用</small>}
-          </Button>
+          </Button>}
         </div>
-        <Drawer title="实时计算链路状态" width="min(480px, 100vw)" open={chainOpen} onClose={() => setChainOpen(false)}>
+        {admin && <Drawer title="实时计算链路状态" width="min(480px, 100vw)" open={chainOpen} onClose={() => setChainOpen(false)}>
           <ChainDetails health={health} connected={connected}/>
-        </Drawer>
+        </Drawer>}
         {startError && <p role="alert">{startError}</p>}
       </section>
 

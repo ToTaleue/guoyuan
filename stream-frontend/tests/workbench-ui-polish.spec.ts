@@ -177,12 +177,100 @@ for (const roles of [['USER'], undefined]) {
   })
 }
 
+for (const roles of [['USER'], undefined]) {
+  test(`limits data and operations to administrators for ${roles ? 'ordinary users' : 'sessions without roles'}`, async ({ page }) => {
+    const blocked: string[] = []
+    await page.route('**/api/{data/datasets,data/sources**,data/quality,data/calendar/quality,data/lineage/**,replay/health,monitoring/**}', r => {
+      blocked.push(r.request().url())
+      return r.fulfill({ status: 403, json: {} })
+    })
+    const asset = { assetId: '1', windCode: '000300.SH', name: '沪深300', startDate: '2025-10-31', measure: 'close', unit: 'index_points', assetClass: '指数' }
+    const point = { tradeDate: '2025-10-31', value: 3000, sourceFileId: 'fixture-source', sourceLine: 2 }
+    await page.route('**/api/data/assets/summary', r => r.fulfill({ json: { batchId: 'fixture', assets: [{ asset, points: [point] }] } }))
+    await page.route('**/api/data/assets/1/daily**', r => r.fulfill({ json: { batchId: 'fixture', from: asset.startDate, points: [point] } }))
+    await page.route('**/api/data/calendar**', r => r.fulfill({ json: { date: '2025-10-31', events: [], batchId: 'fixture' } }))
+    await page.route('**/api/data/indicators', r => r.fulfill({ json: [{ indicatorId: '1', code: 'fixture', name: '测试指标', frequency: 'daily', unit: '点', coverage: { startDate: '2025-10-31', endDate: '2025-10-31', rowCount: 1 } }] }))
+    await page.route('**/api/data/indicators/1/observations?*', r => r.fulfill({ json: { indicatorId: '1', from: '2025-10-31', to: '2025-11-01', batchId: 'fixture', points: [{ date: '2025-10-31', value: 10, sourceFileId: 'fixture-source', sourceSheet: 'X01', sourceRow: 2, sourceColumn: 'A' }] } }))
+    let phase = 'READY'
+    let round = 1
+    const controls: string[] = []
+    const status = () => ({ mode: 'file', phase, round })
+    await page.route('**/api/replay/status', r => r.fulfill({ json: status() }))
+    await page.route('**/api/replay/latest', r => r.fulfill({ json: { assets: [], round } }))
+    await page.route('**/api/replay/{news,alerts}/recent', r => r.fulfill({ json: [] }))
+    await page.route('**/api/replay/{start,reset}', r => {
+      expect(r.request().method()).toBe('POST')
+      expect(r.request().headers().authorization).toBe('Bearer fixture-token')
+      const action = new URL(r.request().url()).pathname.split('/').at(-1)!
+      controls.push(action)
+      phase = action === 'start' ? 'RUNNING' : 'READY'
+      if (action === 'reset') round++
+      return r.fulfill({ json: status() })
+    })
+    await page.routeWebSocket('**/ws/replay', socket => socket.send(JSON.stringify({ type: 'ready' })))
+    await login(page, '/', roles)
+    const nav = page.getByRole('navigation', { name: '主导航' })
+    for (const name of ['数据资产', '数据血缘', '运行监控']) await expect(nav.getByRole('link', { name })).toHaveCount(0)
+    await expect(nav.getByText('数据与运维')).toHaveCount(0)
+    await expect(page.getByRole('heading', { name: '市场概况' })).toBeVisible()
+    await expect(page.getByText('数据概况')).toHaveCount(0)
+    for (const path of ['/catalog', '/lineage', '/monitoring']) {
+      await page.goto(url! + path)
+      await expect(page.getByText('无权访问')).toBeVisible()
+      await expect(page.getByRole('link', { name: '返回首页' })).toBeVisible()
+    }
+    await nav.getByRole('link', { name: '行情指标' }).click()
+    await expect(page.locator('.price-header h2')).toContainText(asset.name)
+    await expect(page.getByRole('button', { name: /源文件/ })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
+    await page.getByRole('tab', { name: '指标观测' }).click()
+    await expect(page.getByRole('img', { name: '指标历史观测折线图' })).toBeVisible()
+    await page.getByText('观测明细 · 1 条').click()
+    await expect(page.getByRole('columnheader', { name: '观测日期' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: '源行列' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
+    await page.getByRole('tab', { name: '经济日历' }).click()
+    await expect(page.getByRole('columnheader', { name: '实际值' })).toBeVisible()
+    await expect(page.getByRole('columnheader', { name: '来源' })).toHaveCount(0)
+    await expect(page.getByRole('link', { name: '查看数据血缘' })).toHaveCount(0)
+    await nav.getByRole('link', { name: '实时回放' }).click()
+    const start = page.getByRole('button', { name: '开始回放' })
+    await expect(start).toBeEnabled()
+    await expect(page.getByRole('button', { name: /链路状态/ })).toHaveCount(0)
+    await start.click()
+    await expect.poll(() => controls).toEqual(['start'])
+    await page.getByRole('button', { name: '重置回放' }).click()
+    await page.getByRole('button', { name: /^重\s*置$/ }).click()
+    await expect.poll(() => controls).toEqual(['start', 'reset'])
+    await expect(start).toBeEnabled()
+    expect(blocked).toEqual([])
+  })
+}
+
+test('monitoring requires admin credentials and distinguishes expired sessions from forbidden requests', async ({ page }) => {
+  let forbidden = true
+  let calls = 0
+  await page.route('**/api/monitoring/prometheus/*?*', r => {
+    expect(r.request().headers().authorization).toBe('Bearer fixture-token')
+    expect(new URL(r.request().url()).pathname).toMatch(/\/api\/monitoring\/prometheus\/query(?:_range)?$/)
+    calls++
+    return r.fulfill({ status: forbidden ? 403 : 401, json: {} })
+  })
+  await login(page, '/monitoring', ['ADMIN'])
+  await expect(page.getByRole('alert')).toContainText('无权访问监控数据')
+  await expect(page.getByRole('link', { name: '打开 Grafana' })).toHaveCount(0)
+  expect(calls).toBeGreaterThan(0)
+  forbidden = false
+  await page.getByRole('button', { name: '手动刷新' }).click()
+  await expect(page.getByLabel('用户名')).toBeVisible()
+})
+
 test('retries a 503 on the source list once and keeps manual retry available', async ({ page }) => {
   let calls = 0
   await page.route('**/api/data/sources', r => ++calls <= 2
     ? r.fulfill({ status: 503, json: { detail: 'Source catalog is unavailable' } })
     : r.fulfill({ json: [] }))
-  await login(page, '/catalog')
+  await login(page, '/catalog', ['ADMIN'])
   await page.getByRole('button', { name: '逐文件核对' }).click()
   const files = page.locator('.catalog-panel').filter({ hasText: '逐文件核对' })
   const retry = files.getByRole('button', { name: '重试' })
@@ -212,7 +300,7 @@ test('renders quality advice alongside the seven data sources', async ({ page })
     source('wechat', [check('warehouse_rows', 1, 2, 'REVIEW', 'COMPLETENESS')]),
     source('research_report', [], false),
   ] } }))
-  await login(page, '/catalog', ['USER'])
+  await login(page, '/catalog', ['ADMIN'])
   const table = page.getByRole('region', { name: '数据质量监控' }).getByRole('table')
   await expect(table.getByRole('row')).toHaveCount(8)
   await expect(table.getByRole('columnheader', { name: '核查与修复建议' })).toBeVisible()

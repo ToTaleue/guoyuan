@@ -38,7 +38,7 @@ rtk proxy docker compose -f docker-compose.warehouse.yml --profile content up -d
 
 ## GraphQL
 
-通过网关访问 `POST /api/data/graphql`，沿用 JWT 认证及数据服务限流规则。打开 `http://127.0.0.1:18080/api/data/graphiql` 可交互查询，在 Headers 中设置 `Authorization: Bearer <accessToken>`。
+通过网关访问 `POST /api/data/graphql`，沿用 JWT 认证及数据服务限流规则。`datasets` 和 `dataQuality` 字段仅管理员可查询。打开 `http://127.0.0.1:18080/api/data/graphiql` 可交互查询，在 Headers 中设置 `Authorization: Bearer <accessToken>`。
 
 | 查询 | 用途 |
 | --- | --- |

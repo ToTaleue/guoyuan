@@ -36,8 +36,8 @@ function valueText(value: number | null, status: string, detail: Detail) {
 function clockText(seconds: number) {
   return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60].map(value => String(value).padStart(2, '0')).join(':')
 }
-export function EconomicCalendar({ compact, date, setDate, token, onSessionExpired }: {
-  compact?: boolean; date: string; setDate: (date: string) => void; token: string; onSessionExpired: () => void
+export function EconomicCalendar({ compact, date, setDate, token, isAdmin, onSessionExpired }: {
+  compact?: boolean; date: string; setDate: (date: string) => void; token: string; isAdmin: boolean; onSessionExpired: () => void
 }) {
   const [data, setData] = useState(() => readPageData<Day>(calendarPath(date), token))
   const [error, setError] = useState('')
@@ -118,10 +118,10 @@ export function EconomicCalendar({ compact, date, setDate, token, onSessionExpir
       { title: '预测值', align: 'right', className: 'calendar-number', render: (_, { release }) => valueText(release.forecastValue, release.forecastStatus, release.forecastDetail) },
       { title: '实际值', align: 'right', className: 'calendar-number', render: (_, { release }) => <span style={{ color: release.actualValue != null && release.forecastValue != null && release.actualValue !== release.forecastValue ? (release.actualValue > release.forecastValue ? 'var(--market-up)' : 'var(--market-down)') : undefined }}>{valueText(release.actualValue, release.actualStatus, release.actualDetail)}</span> },
       { title: '单位', render: (_, event) => event.definition?.unit ?? '—' },
-      { title: '来源', render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? <LoadingText>读取中…</LoadingText> : <>查看 <Icon name="arrow" size={13}/></>}</button> },
+      { title: '来源', hidden: !isAdmin, render: (_, event) => <button className="source-link" disabled={!!sourceLoading} onClick={() => void viewSource(event)}>{sourceLoading === event.release.releaseId ? <LoadingText>读取中…</LoadingText> : <>查看 <Icon name="arrow" size={13}/></>}</button> },
     ]}/>}
     {sourceError && <div role="alert" className="event-empty">{sourceError}</div>}
-    <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
-    {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span><Link to={lineagePath('dwd_calendar_release')}>查看数据血缘 <Icon name="right" size={13}/></Link></div>}
+    {isAdmin && <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
+    {data && <div className="chart-footer"><span>ClickHouse · DWD 经济日历</span>{isAdmin && <Link to={lineagePath('dwd_calendar_release')}>查看数据血缘 <Icon name="right" size={13}/></Link>}</div>}
   </section>
 }

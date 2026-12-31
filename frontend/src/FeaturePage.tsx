@@ -7,7 +7,7 @@ import { Timeline } from './FeatureTimeline'
 import { AllocationResearch } from './features/Research'
 import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, useReader } from './features/data'
 
-export function FeaturePage({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+export function FeaturePage({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const read = useReader({ token, onSessionExpired })
   const [search, setSearch] = useSearchParams()
   const [asset, setAsset] = useState(search.get('asset') || '000300.SH')
@@ -66,7 +66,7 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
       {past && <Button onClick={() => { setDate(''); setFrom(''); setSearch({ asset }, { replace: true }) }} className="status-pill">{date ? `已锁定 ${date} ×` : '回到最新'}</Button>}
     </div>}
         <Button onClick={() => { refresh(); history.reload() }}>刷新</Button>
-        <Link to="/lineage#flink-features">数据血缘</Link>
+        {isAdmin && <Link to="/lineage#flink-features">数据血缘</Link>}
       </div>
     </div>
     {snapshot.error ? <div role="alert" className="fh fh-placeholder">特征服务连接失败，请检查网关与任务二服务。<Button onClick={snapshot.reload}>重试</Button></div>
@@ -81,13 +81,13 @@ export function FeaturePage({ token, onSessionExpired }: { token: string; onSess
         <PanelRevision.Provider value={tick}>
           <div className="fh">
             <Timeline rows={rows} selected={row} read={read} key={`${row.batchId}/${row.assetId}/${from}/${end}`}
-              onSource={day => setSource({ sourceId: day.sourceFileId, row: day.sourceLine, batchId: day.batchId,
+              onSource={isAdmin ? day => setSource({ sourceId: day.sourceFileId, row: day.sourceLine, batchId: day.batchId,
                 label: '行情原件 · ' + day.tradeDate, dataset: 'dwd_asset_daily',
-                lineageUrl: lineageUrl('dws_asset_daily_feature') })}/>
+                lineageUrl: lineageUrl('dws_asset_daily_feature') }) : undefined}/>
             <section className="terminal-panel"><h2>四指数动态配置回测</h2><AllocationResearch batch={row.batchId} read={read}/></section>
           </div>
         </PanelRevision.Provider>
       </>}
-    <SourceDrawer location={source} onClose={() => setSource(undefined)} token={token} onSessionExpired={onSessionExpired}/>
+    {isAdmin && <SourceDrawer location={source} onClose={() => setSource(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
   </div>
 }

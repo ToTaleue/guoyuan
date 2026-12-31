@@ -97,7 +97,7 @@ export function SourceFileCatalog({ files, ...props }: SourceProps & { files: So
     <SourceDrawer location={location} onClose={() => setLocation(undefined)} {...props}/>
     <Drawer className="cp-drawer" title="入库记录" open={!!content} onClose={() => setContent(undefined)} width="min(760px, 100vw)">
       {content?.contentId && <Suspense fallback={<LoadingText>正在读取资讯详情…</LoadingText>}>
-        <ContentDetail key={content.contentId} contentId={content.contentId} initialTab="source" {...props}/>
+        <ContentDetail isAdmin key={content.contentId} contentId={content.contentId} initialTab="source" {...props}/>
       </Suspense>}
     </Drawer>
   </>

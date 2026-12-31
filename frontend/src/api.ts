@@ -44,5 +44,5 @@ export async function fetchLoginOptions(signal?: AbortSignal): Promise<LoginOpti
 
 export async function loginDemo(): Promise<Session> {
   const result = await request<LoginResponse>('/api/auth/demo', { method: 'POST' })
-  return createSession(result, '只读体验')
+  return createSession(result, '体验账号')
 }

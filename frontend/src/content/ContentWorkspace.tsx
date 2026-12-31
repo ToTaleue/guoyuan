@@ -126,7 +126,7 @@ function ContentImage({ image, token, impact, onSessionExpired }: { image: Detai
   </figure>
 }
 
-function DetailReader({ detail, token, onSessionExpired, initialTab }: { detail: Detail; token: string; onSessionExpired: () => void; initialTab?: 'source' }) {
+function DetailReader({ detail, token, isAdmin, onSessionExpired, initialTab }: { detail: Detail; token: string; isAdmin: boolean; onSessionExpired: () => void; initialTab?: 'source' }) {
   const { item, source } = detail
   const visibleImpacts = detail.impacts.filter(entry => entry.direction !== 'unknown')
   const [tab, setTab] = useState<'brief' | 'source'>(initialTab ?? (detail.summary ? 'brief' : 'source'))
@@ -203,24 +203,24 @@ function DetailReader({ detail, token, onSessionExpired, initialTab }: { detail:
         })}
         {detail.images.map(image => <ContentImage key={image.imageId} image={image} token={token} impact={impact} onSessionExpired={onSessionExpired}/>)}
       </>}
-      <section className="cp-provenance">
+      {(isAdmin || source.originalUrl) && <section className="cp-provenance">
         <h3><Icon name="database" size={15}/>来源</h3>
-        {detail.contextStatus === 'partial' && <p className="cp-coverage">来源上下文部分可用</p>}
-        {detail.contextStatus === 'missing_context' && <p className="cp-coverage">来源上下文缺失</p>}
-        <dl><div><dt>原件</dt><dd>{source.fileName}</dd></div>{source.locator !== source.fileName && <div><dt>定位</dt><dd>{source.locator.startsWith('csv:') ? `CSV 记录 ${source.locator.slice(4)}` : source.locator}</dd></div>}</dl>
+        {isAdmin && detail.contextStatus === 'partial' && <p className="cp-coverage">来源上下文部分可用</p>}
+        {isAdmin && detail.contextStatus === 'missing_context' && <p className="cp-coverage">来源上下文缺失</p>}
+        {isAdmin && <dl><div><dt>原件</dt><dd>{source.fileName}</dd></div>{source.locator !== source.fileName && <div><dt>定位</dt><dd>{source.locator.startsWith('csv:') ? `CSV 记录 ${source.locator.slice(4)}` : source.locator}</dd></div>}</dl>}
         <div className="cp-provenance-actions">
           {source.originalUrl && <a className="cp-link" href={source.originalUrl} target="_blank" rel="noreferrer">打开原文<Icon name="arrow" size={14}/></a>}
-          {worksheet && <button type="button" className="cp-link" onClick={() => setSourceLocation({ sourceId: source.sourceId, sheet: worksheet[1], row: Number(worksheet[2]) })}>查看来源行<Icon name="arrow" size={14}/></button>}
-          {item.sourceType === 'research_report' && <button type="button" className="cp-link" disabled={downloading} onClick={() => void download()}>{downloading ? <LoadingText>下载中…</LoadingText> : <>下载原件<Icon name="download" size={14}/></>}</button>}
+          {isAdmin && worksheet && <button type="button" className="cp-link" onClick={() => setSourceLocation({ sourceId: source.sourceId, sheet: worksheet[1], row: Number(worksheet[2]) })}>查看来源行<Icon name="arrow" size={14}/></button>}
+          {isAdmin && item.sourceType === 'research_report' && <button type="button" className="cp-link" disabled={downloading} onClick={() => void download()}>{downloading ? <LoadingText>下载中…</LoadingText> : <>下载原件<Icon name="download" size={14}/></>}</button>}
         </div>
-        {downloadError && <p role="alert" className="cp-coverage">{downloadError}</p>}
-      </section>
+        {isAdmin && downloadError && <p role="alert" className="cp-coverage">{downloadError}</p>}
+      </section>}
     </div>
-    {sourceLocation && <SourceDrawer location={sourceLocation} onClose={() => setSourceLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
+    {isAdmin && sourceLocation && <SourceDrawer location={sourceLocation} onClose={() => setSourceLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
   </article>
 }
 
-export function DetailPanel({ contentId, token, onSessionExpired, initialTab }: { contentId: string; token: string; onSessionExpired: () => void; initialTab?: 'source' }) {
+export function DetailPanel({ contentId, token, isAdmin, onSessionExpired, initialTab }: { contentId: string; token: string; isAdmin: boolean; onSessionExpired: () => void; initialTab?: 'source' }) {
   const [state, setState] = useState<Detail | 'error' | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -234,10 +234,10 @@ export function DetailPanel({ contentId, token, onSessionExpired, initialTab }: 
   }, [attempt, contentId, onSessionExpired, token])
   if (state === 'error') return <div className="cp-empty" role="alert">资讯详情暂不可用<button type="button" className="cp-link" onClick={() => { setState(null); setAttempt(value => value + 1) }}>重试</button></div>
   if (!state) return <div className="cp-empty"><LoadingText>正在读取资讯详情…</LoadingText></div>
-  return <DetailReader detail={state} token={token} onSessionExpired={onSessionExpired} initialTab={initialTab}/>
+  return <DetailReader isAdmin={isAdmin} detail={state} token={token} onSessionExpired={onSessionExpired} initialTab={initialTab}/>
 }
 
-export default function ContentWorkspace({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+export default function ContentWorkspace({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams()
   const variant = layouts.find(layout => layout.key === params.get('variant')) ?? layouts[0]
   const query = params.get('q') ?? ''
@@ -410,10 +410,10 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           </form>
         </nav>}
       </section>
-      {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/></div>}
+      {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel isAdmin={isAdmin} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/></div>}
     </div>
     {!showInline && selected && <Drawer title="资讯详情" width="min(680px, 100vw)" open={drawerOpen} onClose={() => setDrawerOpen(false)} className="cp-drawer" styles={{ body: { padding: 0 } }}>
-      {drawerOpen && <DetailPanel key={selected.contentId} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/>}
+      {drawerOpen && <DetailPanel isAdmin={isAdmin} key={selected.contentId} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/>}
     </Drawer>}
   </section>
 }
