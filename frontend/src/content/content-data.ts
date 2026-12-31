@@ -65,7 +65,7 @@ export function contentDates(params: URLSearchParams, now = new Date()) {
   const through = params.get('through') ?? ''
   if (from || through) return { preset: '', from, through }
   const key = params.get('dateRange')
-  if (key === 'all') return { preset: key, from: '', through: '' }
+  if (!key || key === 'all') return { preset: 'all', from: '', through: '' }
   const preset = contentDateRanges.find(range => range.key === key) ?? defaultDateRange
   // Read the local calendar day, then use UTC for arithmetic across daylight-saving changes.
   const start = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
@@ -75,8 +75,7 @@ export function contentDates(params: URLSearchParams, now = new Date()) {
 }
 
 function firstContentPath() {
-  const { from, through } = contentDates(new URLSearchParams())
-  return `/api/data/content?${new URLSearchParams({ limit: String(contentPageSize), page: '1', from, to: exclusiveEnd(through) })}`
+  return `/api/data/content?${new URLSearchParams({ limit: String(contentPageSize), page: '1', hasDirection: 'true' })}`
 }
 
 export function loadFirstContent(token: string) {

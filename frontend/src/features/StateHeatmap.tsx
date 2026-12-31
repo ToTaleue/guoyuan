@@ -1,17 +1,19 @@
+import { Link } from 'react-router'
+import { pillStyle, stateColor } from './data'
 import { useState, type CSSProperties } from 'react'
 import { Explanation } from './Explanation'
 import { fmt, pct, useQuery, type FeatureRow, type Reader } from './data'
 import './state-heatmap.css'
 
-type Asset = Pick<FeatureRow, 'displayName' | 'windCode' | 'tradeDate'> & { assetId: string }
+type Asset = Pick<FeatureRow, 'displayName' | 'windCode' | 'tradeDate' | 'measure'> & { assetId: string }
 type StatePoint = { assetId: string; tradeDate: string; measure: FeatureRow['measure']; stateName: string | null }
 
 const legend = [
-  { name: '进攻', color: '#cd5a60' }, { name: '震荡', color: '#a58b52' }, { name: '防御', color: '#329180' },
-  { name: '利率上行', color: '#aa71bf' }, { name: '区间震荡', color: '#7c86a1' }, { name: '利率下行', color: '#4e8ac5' },
-  { name: '未推断', color: '#aeb9c1' }, { name: '无观测', color: 'transparent' },
+  { name: '进攻', color: stateColor('进攻') }, { name: '震荡', color: stateColor('震荡') }, { name: '防御', color: stateColor('防御') },
+  { name: '利率上行', color: stateColor('利率上行') }, { name: '区间震荡', color: stateColor('区间震荡') }, { name: '利率下行', color: stateColor('利率下行') },
+  { name: '未推断', color: stateColor('未推断') }, { name: '无观测', color: stateColor('无观测') },
 ]
-export const marketStateColors = new Map(legend.map(({ name, color }) => [name, color]))
+
 const firstDate = '1900-01-01'
 
 function shiftDate(day: string, days: number) {
@@ -44,13 +46,15 @@ export function DayDetail({ point, batchId, read, label = '热力图交易日详
       <div><small>20 日动量</small><b>{change(row.momentum20)}</b></div>
       <div><small>市场状态</small><b>{row.stateName ?? '未推断'}</b></div>
     </div>
+    <div className="fh-tools">{['features','history'].map(path => <Link key={path} to={`/${path}?${new URLSearchParams({ asset: row.windCode, date: row.tradeDate })}`}>
+      {path === 'features' ? '单资产特征与归因' : '历史行情'} →</Link>)}</div>
     <details className="fh-day-model"><summary>模型解释</summary><Explanation row={row} read={read}/></details>
   </section>
 }
 
-export function StateHeatmap({ assets, batchId, read }: { assets: Asset[]; batchId: string; read: Reader }) {
-  const [period, setPeriod] = useState(20)
-  const [asOf, setAsOf] = useState('')
+export function StateHeatmap({ assets, batchId, read, asOf, period }: {
+  assets: Asset[]; batchId: string; read: Reader; asOf: string; period: number
+}) {
   const [selected, setSelected] = useState('')
   const latest = assets.reduce((max, asset) => asset.tradeDate > max ? asset.tradeDate : max, '')
   const to = asOf || latest
@@ -63,20 +67,18 @@ export function StateHeatmap({ assets, batchId, read }: { assets: Asset[]; batch
     .filter(day => day >= from) : []
   const points = new Map(data?.map(point => [`${point.assetId}/${point.tradeDate}`, point]))
   const detail = points.get(selected)
+  const lastStates = new Map<string, StatePoint>()
+  for (const point of data ?? []) {
+    if (point.tradeDate <= to && point.tradeDate > (lastStates.get(point.assetId)?.tradeDate ?? '')) lastStates.set(point.assetId, point)
+  }
+  const ranked = [...assets].sort((a,b) => a.measure.localeCompare(b.measure))
 
   return <section aria-label="跨资产市场状态热力图">
     <div className="fh-line fh-timeline-heading">
       <h2>跨资产市场状态热力图</h2>
-      <div className="fh-tools">
-        <label>截至 <input type="date" value={to} min={firstDate} max={latest}
-          onChange={event => { setAsOf(event.target.value); setSelected('') }}/></label>
-        <select aria-label="热力图区间" value={period} onChange={event => { setPeriod(Number(event.target.value)); setSelected('') }}>
-          {[10, 20, 30, 60].map(days => <option key={days} value={days}>近 {days} 个自然日</option>)}
-        </select>
-      </div>
     </div>
     <div className="fh-legend fh-heatmap-legend">
-      {legend.map(({ name, color }) => <span key={name}><i style={{ backgroundColor: color }}/>{name}</span>)}
+      {legend.map(({ name, color }) => <span key={name}><i style={{ background: color }}/>{name}</span>)}
     </div>
     {!valid ? <p className="fh-placeholder" role="status">请选择有效的截止日期。</p>
       : error ? <p className="fh-placeholder" role="alert">市场状态读取失败 <button onClick={reload}>重试</button></p>
@@ -86,20 +88,22 @@ export function StateHeatmap({ assets, batchId, read }: { assets: Asset[]; batch
         <table className="fh-heatmap">
           <thead><tr><th scope="col">资产</th>{dates.map(day => <th key={day} scope="col">
             <time dateTime={day} title={day}>{day.slice(5)}</time>
-          </th>)}</tr></thead>
-          <tbody>{assets.map(asset => <tr key={asset.assetId}>
-            <th scope="row">{asset.displayName}<small>{asset.windCode}</small></th>
+          </th>)}<th>期末状态</th></tr></thead>
+          <tbody>{ranked.map(asset => <tr key={asset.assetId}>
+            <th scope="row">{asset.displayName}<small>{asset.measure === 'yield' ? '债券' : '价格'} · {asset.windCode}</small></th>
             {dates.map(day => {
               const key = `${asset.assetId}/${day}`
               const point = points.get(key)
               const state = point ? (point.stateName ?? '未推断') : '无观测'
               const label = `${asset.displayName} · ${day} · ${state}`
-              const style = { '--state-color': marketStateColors.get(state) ?? marketStateColors.get('未推断') } as CSSProperties
+              const style = { '--state-color': stateColor(state) } as CSSProperties
               return <td key={day}>{point
                 ? <button className="fh-heatmap-cell" style={style} title={label} aria-label={label}
                   aria-pressed={selected === key} onClick={() => setSelected(selected === key ? '' : key)}/>
                 : <span className="fh-heatmap-gap" title={label} aria-label="无观测"/>}</td>
             })}
+            <td><span title={lastStates.get(asset.assetId)?.tradeDate} className="status-pill" style={pillStyle(stateColor(lastStates.get(asset.assetId)?.stateName ?? '未推断'))}>
+              {lastStates.get(asset.assetId)?.stateName ?? (lastStates.has(asset.assetId) ? '未推断' : '无观测')}</span></td>
           </tr>)}</tbody>
         </table>
       </div>}

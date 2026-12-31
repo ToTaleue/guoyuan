@@ -126,7 +126,7 @@ function ContentImage({ image, token, impact, onSessionExpired }: { image: Detai
   </figure>
 }
 
-function DetailReader({ detail, token, onSessionExpired, initialTab }: { detail: Detail; token: string; onSessionExpired: () => void; initialTab?: 'source' }) {
+function DetailReader({ detail, token, isAdmin, onSessionExpired, initialTab }: { detail: Detail; token: string; isAdmin: boolean; onSessionExpired: () => void; initialTab?: 'source' }) {
   const { item, source } = detail
   const visibleImpacts = detail.impacts.filter(entry => entry.direction !== 'unknown')
   const [tab, setTab] = useState<'brief' | 'source'>(initialTab ?? (detail.summary ? 'brief' : 'source'))
@@ -187,7 +187,7 @@ function DetailReader({ detail, token, onSessionExpired, initialTab }: { detail:
             </div>
             <p>{entry.evidence.replaceAll('**', '')}</p>
             {(entry.horizonText || entry.conditionText || entry.attribution) && <small>{[entry.attribution, entry.horizonText, entry.conditionText].filter(Boolean).join(' · ')}</small>}
-            <button type="button" className="cp-link" onClick={() => showEvidence(entry)}>{entry.evidenceRef.sectionId.startsWith('image:') ? '查看图片证据' : '查看原句'}<Icon name="arrow" size={13}/></button>
+            <button type="button" className="cp-link" onClick={() => showEvidence(entry)}>[{index + 1}] {entry.evidenceRef.sectionId.startsWith('image:') ? '查看图片证据' : '查看原句'}<Icon name="arrow" size={13}/></button>
           </div>)}
         </section>}
       </> : <>
@@ -203,24 +203,24 @@ function DetailReader({ detail, token, onSessionExpired, initialTab }: { detail:
         })}
         {detail.images.map(image => <ContentImage key={image.imageId} image={image} token={token} impact={impact} onSessionExpired={onSessionExpired}/>)}
       </>}
-      <section className="cp-provenance">
+      {(isAdmin || source.originalUrl) && <section className="cp-provenance">
         <h3><Icon name="database" size={15}/>来源</h3>
-        {detail.contextStatus === 'partial' && <p className="cp-coverage">来源上下文部分可用</p>}
-        {detail.contextStatus === 'missing_context' && <p className="cp-coverage">来源上下文缺失</p>}
-        <dl><div><dt>原件</dt><dd>{source.fileName}</dd></div>{source.locator !== source.fileName && <div><dt>定位</dt><dd>{source.locator.startsWith('csv:') ? `CSV 记录 ${source.locator.slice(4)}` : source.locator}</dd></div>}</dl>
+        {isAdmin && detail.contextStatus === 'partial' && <p className="cp-coverage">来源上下文部分可用</p>}
+        {isAdmin && detail.contextStatus === 'missing_context' && <p className="cp-coverage">来源上下文缺失</p>}
+        {isAdmin && <dl><div><dt>原件</dt><dd>{source.fileName}</dd></div>{source.locator !== source.fileName && <div><dt>定位</dt><dd>{source.locator.startsWith('csv:') ? `CSV 记录 ${source.locator.slice(4)}` : source.locator}</dd></div>}</dl>}
         <div className="cp-provenance-actions">
           {source.originalUrl && <a className="cp-link" href={source.originalUrl} target="_blank" rel="noreferrer">打开原文<Icon name="arrow" size={14}/></a>}
-          {worksheet && <button type="button" className="cp-link" onClick={() => setSourceLocation({ sourceId: source.sourceId, sheet: worksheet[1], row: Number(worksheet[2]) })}>查看来源行<Icon name="arrow" size={14}/></button>}
-          {item.sourceType === 'research_report' && <button type="button" className="cp-link" disabled={downloading} onClick={() => void download()}>{downloading ? <LoadingText>下载中…</LoadingText> : <>下载原件<Icon name="download" size={14}/></>}</button>}
+          {isAdmin && worksheet && <button type="button" className="cp-link" onClick={() => setSourceLocation({ sourceId: source.sourceId, sheet: worksheet[1], row: Number(worksheet[2]) })}>查看来源行<Icon name="arrow" size={14}/></button>}
+          {isAdmin && item.sourceType === 'research_report' && <button type="button" className="cp-link" disabled={downloading} onClick={() => void download()}>{downloading ? <LoadingText>下载中…</LoadingText> : <>下载原件<Icon name="download" size={14}/></>}</button>}
         </div>
-        {downloadError && <p role="alert" className="cp-coverage">{downloadError}</p>}
-      </section>
+        {isAdmin && downloadError && <p role="alert" className="cp-coverage">{downloadError}</p>}
+      </section>}
     </div>
-    {sourceLocation && <SourceDrawer location={sourceLocation} onClose={() => setSourceLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
+    {isAdmin && sourceLocation && <SourceDrawer location={sourceLocation} onClose={() => setSourceLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
   </article>
 }
 
-export function DetailPanel({ contentId, token, onSessionExpired, initialTab }: { contentId: string; token: string; onSessionExpired: () => void; initialTab?: 'source' }) {
+export function DetailPanel({ contentId, token, isAdmin, onSessionExpired, initialTab }: { contentId: string; token: string; isAdmin: boolean; onSessionExpired: () => void; initialTab?: 'source' }) {
   const [state, setState] = useState<Detail | 'error' | null>(null)
   const [attempt, setAttempt] = useState(0)
   useEffect(() => {
@@ -234,10 +234,10 @@ export function DetailPanel({ contentId, token, onSessionExpired, initialTab }: 
   }, [attempt, contentId, onSessionExpired, token])
   if (state === 'error') return <div className="cp-empty" role="alert">资讯详情暂不可用<button type="button" className="cp-link" onClick={() => { setState(null); setAttempt(value => value + 1) }}>重试</button></div>
   if (!state) return <div className="cp-empty"><LoadingText>正在读取资讯详情…</LoadingText></div>
-  return <DetailReader detail={state} token={token} onSessionExpired={onSessionExpired} initialTab={initialTab}/>
+  return <DetailReader isAdmin={isAdmin} detail={state} token={token} onSessionExpired={onSessionExpired} initialTab={initialTab}/>
 }
 
-export default function ContentWorkspace({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+export default function ContentWorkspace({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams()
   const variant = layouts.find(layout => layout.key === params.get('variant')) ?? layouts[0]
   const query = params.get('q') ?? ''
@@ -250,8 +250,8 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const sort = params.get('sort') === 'recent' ? 'recent' : 'relevance'
   const assetId = params.get('assetId') ?? ''
   const assetName = params.get('assetName') ?? assetId
-  const hasDirection = params.get('hasDirection') === 'true'
-  const hasOtherFilters = Boolean(query || source || publisher || assetId || hasDirection)
+  const hasDirection = params.get('hasDirection') !== 'false'
+  const hasOtherFilters = Boolean(query || source || publisher || assetId || !hasDirection || preset !== 'all' || sort !== 'relevance')
   const filtersKey = JSON.stringify([query, source, publisher, from, through, sort, assetId, hasDirection])
   const pageParam = Number(params.get('page'))
   const pageNumber = Number.isInteger(pageParam) && pageParam >= 1 && pageParam <= 2147483647 ? pageParam : 1
@@ -344,10 +344,7 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
   const clear = () => { setDraft(''); update({ q: '', sourceType: '', publisherId: '', dateRange: '', from: '', through: '', assetId: '', assetName: '', sort: '', hasDirection: '' }) }
 
   return <section className="content-workspace">
-    <header className="cp-heading"><h1>资讯</h1>
-      <div className="cp-layouts" role="group" aria-label="资讯布局">
-        {layouts.map(layout => <button type="button" key={layout.key} title={layout.label} aria-label={layout.label} aria-pressed={variant.key === layout.key} onClick={() => update({ variant: layout.key }, true)}><Icon name={layout.icon} size={16}/></button>)}
-      </div>
+    <header className="cp-heading"><h1>资讯研报</h1>
     </header>
     <div className="cp-toolbar">
       <form className="cp-search" onSubmit={submit}>
@@ -356,49 +353,52 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
         {(draft || query) && <button type="button" className="cp-icon" aria-label="清空关键词" onClick={() => { setDraft(''); update({ q: '' }) }}><Icon name="close" size={16}/></button>}
         <button type="submit" className="cp-submit">搜索</button>
       </form>
+    <div className="cp-categories" role="group" aria-label="来源类型">
+      <button type="button" aria-pressed={!source} onClick={() => update({ sourceType: '' })}>全部</button>
+      {Object.entries(sources).map(([key, data]) => <button type="button" key={key} aria-pressed={source === key} onClick={() => update({ sourceType: key })}>{data.name}</button>)}
+    </div>
+      <div className="cp-date-filter" role="group" aria-label="时间筛选">
+        <div className="cp-date-presets">
+
+          {contentDateRanges.filter(range => ['7d','30d','90d'].includes(range.key)).map(range => <button type="button" key={range.key} aria-pressed={preset === range.key} onClick={() => selectDateRange(range.key)}>{range.label}</button>)}
+          <button type="button" aria-pressed={preset === 'all'} onClick={() => selectDateRange('all')}>全部</button>
+        </div>
+        <details className="cp-custom"><summary>自定义</summary><div className="cp-dates">
+          <input type="date" aria-label="起始日期" value={from} max={through || undefined} onChange={event => updateDates(event.target.value, through)}/>
+          <span>至</span>
+          <input type="date" aria-label="结束日期" value={through} min={from || undefined} onChange={event => updateDates(from, event.target.value)}/>
+        </div></details>
+      </div>
+      <div className="cp-layouts" role="group" aria-label="资讯布局">
+        {layouts.map(layout => <button type="button" key={layout.key} title={layout.label} aria-label={layout.label} aria-pressed={variant.key === layout.key} onClick={() => update({ variant: layout.key }, true)}><Icon name={layout.icon} size={16}/></button>)}
+      </div>
       <div className="cp-filters">
         <div className="cp-topics" aria-label="示例关键词">{topics.map(topic => <button type="button" key={topic} aria-pressed={query === topic} onClick={() => update({ q: query === topic ? '' : topic })}>{topic}</button>)}</div>
         <div className="cp-controls">
-          <button type="button" className="cp-direction-filter" aria-pressed={hasDirection} onClick={() => update({ hasDirection: hasDirection ? '' : 'true' })}>仅看利多利空</button>
+          <button type="button" className="cp-direction-filter" aria-pressed={hasDirection} onClick={() => update({ hasDirection: hasDirection ? 'false' : '' })}>仅看利好利空</button>
           <select aria-label="发布方" disabled={publisherFailed} value={publisher} onChange={event => update({ publisherId: event.target.value })}>
             <option value="">{publisherFailed ? '发布方暂不可用' : '全部发布方'}</option>
             {publishers.map(value => <option key={value.publisherId} value={value.publisherId}>{value.displayName}</option>)}
           </select>
         </div>
       </div>
-      <div className="cp-date-filter" role="group" aria-label="时间筛选">
-        <div className="cp-date-presets">
-          <span>时间</span>
-          {contentDateRanges.map(range => <button type="button" key={range.key} aria-pressed={preset === range.key} onClick={() => selectDateRange(range.key)}>{range.label}</button>)}
-          <button type="button" aria-pressed={preset === 'all'} onClick={() => selectDateRange('all')}>全部时间</button>
-        </div>
-        <div className="cp-dates">
-          <input type="date" aria-label="起始日期" value={from} max={through || undefined} onChange={event => updateDates(event.target.value, through)}/>
-          <span>至</span>
-          <input type="date" aria-label="结束日期" value={through} min={from || undefined} onChange={event => updateDates(from, event.target.value)}/>
-        </div>
-      </div>
-    </div>
-    {assetId && <div className="cp-active-asset"><span>关联标的 · {assetName}</span><button type="button" className="cp-icon" aria-label="移除标的筛选" onClick={() => update({ assetId: '', assetName: '' })}><Icon name="close" size={14}/></button></div>}
-    <div className="cp-categories" role="group" aria-label="来源类型">
-      <button type="button" aria-pressed={!source} onClick={() => update({ sourceType: '' })}>全部</button>
-      {Object.entries(sources).map(([key, data]) => <button type="button" key={key} aria-pressed={source === key} onClick={() => update({ sourceType: key })}>{data.name}</button>)}
-    </div>
-    <div className={`cp-workspace${showInline && selected ? ' cp-workspace-split' : ''}`}>
-      <section className="cp-results" aria-label="资讯结果">
         <div className="cp-list-top"><div className="cp-list-label">
           <span>{query ? '搜索结果' : '资讯列表'}</span>
           <span className="cp-result-count" role="status">{page && `本页 ${page.items.length} 条 · 共 ${formatCount.format(page.totalCount)} 条`}</span>
         </div>{query
           ? <select aria-label="结果排序" value={sort} onChange={event => update({ sort: event.target.value })}><option value="relevance">按相关度</option><option value="recent">按日期倒序</option></select>
           : <span>按日期倒序</span>}</div>
+    </div>
+    {assetId && <div className="cp-active-asset"><span>关联标的 · {assetName}</span><button type="button" className="cp-icon" aria-label="移除标的筛选" onClick={() => update({ assetId: '', assetName: '' })}><Icon name="close" size={14}/></button></div>}
+    <div className={`cp-workspace${showInline && selected ? ' cp-workspace-split' : ''}`}>
+      <section className="cp-results" aria-label="资讯结果">
         {invalidDates ? <div className="cp-empty" role="alert">请选择有效的日期范围</div>
           : error ? <div className="cp-empty" role="alert"><strong>{error}</strong><button type="button" className="cp-link" onClick={() => setAttempt(value => value + 1)}>重试</button></div>
           : !page ? <div className="cp-empty"><LoadingText>正在读取资讯…</LoadingText></div>
           : page.items.length ? variant.key === 'B' ? <ResultTable items={page.items} open={open}/> : <div className={variant.key === 'C' ? 'cp-grid' : 'cp-list'}>
             {page.items.map(item => <ResultCard item={item} key={item.contentId} active={showInline && item.contentId === selected?.contentId} open={() => open(item)}/>)}
           </div> : <div className="cp-empty"><Icon name="search" size={24}/><strong>{page.totalCount ? '本页没有可见结果' : '没有符合条件的资讯'}</strong>
-            {(from || through) && <button type="button" className="cp-link" onClick={() => selectDateRange('all')}>查看全部时间</button>}
+            {(from || through) && <button type="button" className="cp-link" onClick={() => selectDateRange('all')}>查看全部</button>}
             {hasOtherFilters && <button type="button" className="cp-link" onClick={clear}>重置筛选</button>}
           </div>}
         {lastPage > 1 && pageNumber <= lastPage && <nav className="cp-pagination" aria-label="资讯分页">
@@ -410,10 +410,10 @@ export default function ContentWorkspace({ token, onSessionExpired }: { token: s
           </form>
         </nav>}
       </section>
-      {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/></div>}
+      {showInline && selected && <div className="cp-reading-panel" key={selected.contentId}><DetailPanel isAdmin={isAdmin} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/></div>}
     </div>
     {!showInline && selected && <Drawer title="资讯详情" width="min(680px, 100vw)" open={drawerOpen} onClose={() => setDrawerOpen(false)} className="cp-drawer" styles={{ body: { padding: 0 } }}>
-      {drawerOpen && <DetailPanel key={selected.contentId} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/>}
+      {drawerOpen && <DetailPanel isAdmin={isAdmin} key={selected.contentId} contentId={selected.contentId} token={token} onSessionExpired={onSessionExpired}/>}
     </Drawer>}
   </section>
 }

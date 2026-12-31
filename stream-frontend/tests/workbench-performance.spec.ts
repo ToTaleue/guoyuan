@@ -34,7 +34,7 @@ function summary(values: number[]) {
 const docker = promisify(execFile)
 
 async function query(statement: string) {
-  const { stdout } = await docker('docker', ['exec', `${project}-clickhouse-1`, 'clickhouse-client', '--query', statement],
+  const { stdout } = await docker('docker', ['exec', `${project}-replay-clickhouse-1`, 'clickhouse-client', '--query', statement],
     { cwd: root, encoding: 'utf8', timeout: 30_000, maxBuffer: 64 * 1024 * 1024 })
   return stdout.trim()
 }
@@ -43,7 +43,7 @@ async function measureClock() {
   const samples = []
   for (let sample = 0; sample < 3; sample++) {
     const before = Date.now()
-    const { stdout } = await docker('docker', ['exec', `${project}-clickhouse-1`, 'date', '+%s%3N'],
+    const { stdout } = await docker('docker', ['exec', `${project}-replay-clickhouse-1`, 'date', '+%s%3N'],
       { encoding: 'utf8', timeout: 5000 })
     const after = Date.now()
     const vm = Number(stdout.trim())
@@ -134,8 +134,11 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
   })
   await startButton.click()
   await page.locator('tbody tr[data-row-key]').first().waitFor({ state: 'visible' })
-  const { clicked: started, visible: firstRow } = await page.evaluate(() =>
-    (window as Window & { replayTiming: { clicked: number; visible: number } }).replayTiming)
+  const { clicked: started, visible: firstRow } = await page.evaluate(() => {
+    const timing = (window as Window & { replayTiming?: { clicked: number; visible: number } }).replayTiming
+    if (!timing) throw new Error('Replay timing was not recorded')
+    return timing
+  })
   expect(firstRow).toBeGreaterThan(started)
   await expect(page.getByText('行情已发送，预警随计算结果送达')).toBeVisible({ timeout: 70_000 })
   await expect.poll(async () => {
@@ -174,7 +177,7 @@ test('measures on-demand replay through the workbench WebSocket', async ({ page 
     round(quantileExact(0.95)(state_inference_ns) / 1000, 1) AS inferenceP95Us
     FROM guoyuan.daily FINAL FORMAT JSONEachRow`))
   const [startup, flink] = await Promise.all([
-    logFields('replay', 'replay-startup', 'startMs'), logFields('taskmanager', 'replay-first-feature', 'featureMs'),
+    logFields('replay', 'replay-startup', 'startMs'), logFields('replay-taskmanager', 'replay-first-feature', 'featureMs'),
   ])
   expect(startup.startMs, 'Missing Replay startup profile').toBeGreaterThan(0)
   expect(flink.featureMs, 'Missing first Flink feature profile').toBeGreaterThan(0)

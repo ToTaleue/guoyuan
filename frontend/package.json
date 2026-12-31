@@ -14,7 +14,6 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "@ant-design/pro-layout": "7.22.7",
     "antd": "5.29.3",
     "lightweight-charts": "5.4.0",
     "lucide-react": "0.562.0",

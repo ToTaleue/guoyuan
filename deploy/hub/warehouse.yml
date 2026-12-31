@@ -9,8 +9,6 @@ services:
     networks: [warehouse, default]
     volumes:
       - ./deploy/monitoring/targets-features.yml:/etc/prometheus/targets-features.yml:ro
-  grafana:
-    networks: [warehouse]
   history-mysql:
     extends: {file: docker-compose.warehouse.yml, service: mysql}
     ports: !reset []
@@ -76,12 +74,11 @@ services:
       start_period: 90s
   push-service:
     networks: [warehouse]
-  sentinel-dashboard:
-    networks: [warehouse]
-    ports: !reset []
+  sentinel-dashboard: !reset null
   api-gateway:
     networks: [warehouse, features]
     environment:
+      GUOYUAN_SENTINEL_DASHBOARD: ""
       GUOYUAN_FEATURE_URL: http://task2-features:8081
     healthcheck:
       start_period: 60s

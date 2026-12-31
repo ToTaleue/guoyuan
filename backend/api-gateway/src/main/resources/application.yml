@@ -25,9 +25,20 @@ spring:
       server:
         webflux:
           httpclient:
+            connect-timeout: 5000
+            response-timeout: 30s
             websocket:
               proxy-ping: true
           routes:
+            - id: monitoring-prometheus
+              uri: ${GUOYUAN_PROMETHEUS_URL:http://127.0.0.1:9090}
+              predicates:
+                - Path=/api/monitoring/prometheus/query,/api/monitoring/prometheus/query_range
+                - Method=GET
+              filters:
+                - RewritePath=/api/monitoring/prometheus/(?<endpoint>.*), /api/v1/$\{endpoint}
+                - RemoveRequestHeader=Authorization
+                - RemoveRequestHeader=Cookie
             - id: feature-service
               uri: ${GUOYUAN_FEATURE_URL:http://127.0.0.1:18765}
               predicates:
@@ -50,7 +61,7 @@ spring:
                 - RemoveRequestHeader=Cookie
                 - RemoveRequestHeader=Authorization
             - id: replay-feed
-              uri: http://workbench-replay-feed:8080
+              uri: ${guoyuan.replay.feed-url:http://workbench-replay-feed:8080}
               predicates:
                 - Path=/api/replay/latest
                 - Method=GET
@@ -58,7 +69,7 @@ spring:
                 - RemoveRequestHeader=Cookie
                 - RemoveRequestHeader=Authorization
             - id: replay-alerts
-              uri: http://workbench-replay-feed:8080
+              uri: ${guoyuan.replay.feed-url:http://workbench-replay-feed:8080}
               predicates:
                 - Path=/api/replay/alerts/recent
                 - Method=GET
@@ -85,7 +96,7 @@ spring:
                 - RemoveRequestHeader=Cookie
                 - RemoveRequestHeader=Authorization
             - id: replay-control
-              uri: http://workbench-replay-control:8080
+              uri: ${guoyuan.replay.control-url:http://workbench-replay-control:8080}
               predicates:
                 - Path=/api/replay/status,/api/replay/start,/api/replay/reset
               filters:
@@ -97,12 +108,22 @@ spring:
               predicates:
                 - Path=/api/auth/login,/api/auth/demo
                 - Method=POST
+            - id: auth-logout
+              uri: lb://auth-service
+              predicates:
+                - Path=/api/auth/logout
+                - Method=POST
+              filters:
+                - RemoveRequestHeader=Authorization
             - id: auth-service
               uri: lb://auth-service
               predicates:
                 - Path=/api/auth/jwks,/api/auth/accounts,/api/auth/login-options
             - id: data-service
               uri: lb://data-service
+              metadata:
+                # The same rate-limited data route also streams original source files.
+                response-timeout: 300000
               predicates:
                 - Path=/api/data/**
               filters:

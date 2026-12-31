@@ -163,3 +163,23 @@
 .cp-markdown :is(th, td) { border: 1px solid var(--border); padding: 6px 9px; }
 .cp-markdown th { background: var(--workspace); }
 .cp-markdown [data-evidence-target]:not(mark) { background: color-mix(in srgb, var(--market-gold) 18%, var(--panel)); outline: 1px solid var(--market-gold); border-radius: 3px; }
+
+.cp-heading { margin-bottom:8px }
+.cp-heading h1 { font-size:20px }
+.cp-toolbar { display:flex; align-items:center; flex-wrap:wrap; gap:6px 10px; margin-bottom:10px; padding:8px 10px; border-radius:6px }
+.cp-toolbar .cp-search { flex:1 1 210px; padding:0 6px; gap:5px }
+.cp-toolbar .cp-categories,.cp-toolbar .cp-date-filter,.cp-toolbar .cp-filters,.cp-toolbar .cp-list-top { padding:0; margin:0; border:0; gap:5px }
+.cp-toolbar .cp-categories button,.cp-toolbar .cp-date-presets button,.cp-toolbar .cp-controls button { padding:5px 7px; font-size:12px; white-space:nowrap }
+.cp-toolbar .cp-categories button[aria-pressed=true] { background:var(--selected) }
+.cp-toolbar .cp-filters { flex:1 1 58% }
+.cp-toolbar .cp-list-top { min-height:30px; margin-left:auto; display:flex; flex-wrap:wrap; font-size:12px }
+.cp-custom { position:relative; font-size:12px; cursor:pointer }
+.cp-custom .cp-dates { position:absolute; top:calc(100% + 8px); right:0; background:var(--panel); border:1px solid var(--border); box-shadow:var(--shadow); padding:8px; z-index:5; border-radius:5px; flex-wrap:wrap; width:min(290px,70vw) }
+.cp-evidence,.cp-reader mark { background:var(--selected); color:var(--brand); outline:1px solid var(--border-strong); scroll-margin:48px }
+@media(min-width:1000px){ .cp-workspace-split { grid-template-columns:minmax(0,42fr) minmax(0,58fr) } }
+@media(max-width:900px){ .cp-toolbar .cp-search,.cp-toolbar .cp-categories { flex-basis:100% } .cp-custom .cp-dates { position:static } }
+
+.cp-toolbar :is(.cp-categories,.cp-date-presets) { display:inline-flex; gap:2px; background:var(--panel-subtle); border:1px solid var(--border); border-radius:6px; padding:2px }
+.cp-toolbar :is(.cp-categories,.cp-date-presets) button { border:0; border-radius:4px; background:transparent }
+.cp-toolbar :is(.cp-categories,.cp-date-presets) button[aria-pressed=true] { color:var(--brand); background:var(--selected) }
+.cp-toolbar .cp-list-top { gap:14px; padding-left:10px; border-left:1px solid var(--border) }

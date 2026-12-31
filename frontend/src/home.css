@@ -1,10 +1,6 @@
 .home-page {
-  --line-amber: #d38a0c;
-  --line-teal: #049990;
-  --line-violet: #8362d6;
   container: overview / inline-size;
 }
-[data-theme="dark"] .home-page { --line-amber: #ffc052; --line-teal: #36c7bb; --line-violet: #be9afe; }
 .home-page .market-page-heading { margin-bottom: 18px; }
 .home-page .market-page-heading > div { display: flex; align-items: center; gap: 16px; }
 .home-page .market-page-heading h1 { color: var(--text); font-size: 23px; font-weight: 700; }

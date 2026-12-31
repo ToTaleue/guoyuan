@@ -3,7 +3,7 @@
   --review: color-mix(in srgb, var(--market-gold) 42%, var(--text));
 }
 .catalog-page > section { scroll-margin-top: 12px; }
-.catalog-page > section + section { margin-top: 16px; }
+.catalog-page > section + section { margin-top: 12px; }
 .catalog-page .panel-heading { flex-wrap: wrap; gap: 6px 14px; }
 .catalog-page .panel-heading strong { display: flex; align-items: center; gap: 8px; }
 .catalog-page .panel-heading > span { font-size: 12px; }

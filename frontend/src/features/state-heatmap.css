@@ -18,3 +18,6 @@
 .fh .fh-heatmap-cell:hover, .fh .fh-heatmap-cell[aria-pressed=true] { background: var(--state-color); border-color: var(--text, #172d3b); box-shadow: inset 0 0 0 1px var(--panel, white) }
 .fh .fh-heatmap-gap, .fh-heatmap-legend i { border: 1px solid var(--fh-border) }
 .fh-heatmap-legend i { width: 10px; height: 10px; border-radius: 2px }
+
+.fh .fh-heatmap-gap,.fh-heatmap-legend span:last-child i { background:var(--missing); border:1px solid var(--border) }
+.fh .fh-heatmap-cell[style*="--missing"] { background:var(--border-strong) }

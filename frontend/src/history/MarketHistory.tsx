@@ -1,5 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
 import { Sparkline, changeClass, dailyChange, isYield, last, number, priceText, signed } from './quote'
+import { lazy, Suspense, useCallback, useEffect, useId, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router'
 import { cachedMarket, cachedMarkets, clearMarketCache, defaultMarketCode, loadEarlierMarket, loadMarket, loadMarkets, sortMarkets } from './market-data'
 import { MarketChart, type ChartRange } from './MarketChart'
@@ -19,7 +19,6 @@ const defaultFavorites = ['000300.SH', 'SPX.GI', 'NDX.GI', 'HSI.HI']
 const largeScreen = '(min-width: 1600px) and (min-height: 950px)'
 
 const ranges = [ ['1M', 30], ['3M', 90], ['6M', 180], ['1Y', 365] ] as const
-
 function PriceChange({ market, point }: { market: MarketSummary; point?: Point }) {
   const change = dailyChange(market, point)
   if (change === null) return <span className="price-change">—</span>
@@ -85,6 +84,7 @@ type PriceChartProps = {
   range: ChartRange
   setRange: (range: ChartRange) => void
   token: string
+  isAdmin: boolean
   onSessionExpired: () => void
   onSelectDate: (date: string) => void
   onBatchChanged: () => void
@@ -115,7 +115,7 @@ function SelectedPriceChart({ summary, ...props }: PriceChartProps & { summary: 
   return <PriceChartPanel initialMarket={market} {...props}/>
 }
 
-function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpired, onSelectDate, onBatchChanged }: PriceChartProps & { initialMarket: Market }) {
+function PriceChartPanel({ initialMarket, range, setRange, token, isAdmin, onSessionExpired, onSelectDate, onBatchChanged }: PriceChartProps & { initialMarket: Market }) {
   const [market, setMarket] = useState(initialMarket)
   const [hovered, setHovered] = useState<Point>()
   const [source, setSource] = useState<Point>()
@@ -169,10 +169,10 @@ function PriceChartPanel({ initialMarket, range, setRange, token, onSessionExpir
     </div>
     <div className="chart-footer">
       <span>{market.code} · DWD 日行情 · 点击图中日期查看日历</span>
-      {sourcePoint.sourceFileId && <button className="source-link" onClick={() => setLocation({ sourceId: sourcePoint.sourceFileId, row: sourcePoint.sourceLine, label: `${market.name} · ${sourcePoint.date} · ${sourcePoint.value}`, batchId: market.batchId, dataset: 'dwd_asset_daily', lineageUrl: market.lineageUrl })}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</button>}
-      <Link to={lineagePath('dwd_asset_daily')}>查看数据血缘 <Icon name="right" size={13}/></Link>
+      {isAdmin && sourcePoint.sourceFileId && <button className="source-link" onClick={() => setLocation({ sourceId: sourcePoint.sourceFileId, row: sourcePoint.sourceLine, label: `${market.name} · ${sourcePoint.date} · ${sourcePoint.value}`, batchId: market.batchId, dataset: 'dwd_asset_daily', lineageUrl: market.lineageUrl })}>源文件 · {sourcePoint.date} · 第 {sourcePoint.sourceLine} 行</button>}
+      {isAdmin && <Link to={lineagePath('dwd_asset_daily')}>查看数据血缘 <Icon name="right" size={13}/></Link>}
     </div>
-    <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>
+    {isAdmin && <SourceDrawer location={location} onClose={() => setLocation(undefined)} token={token} onSessionExpired={onSessionExpired}/>}
   </section>
 }
 
@@ -216,7 +216,7 @@ function FavoriteAssets({ markets, selected, select, pageSize, page, setPage }: 
   </section>
 }
 
-export function MarketHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+export function MarketHistory({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const [params, setParams] = useSearchParams()
   const tab = params.get('tab') === 'indicators' ? 'indicators' : 'prices'
   const setTab = (value: 'prices' | 'indicators') => setParams(value === 'indicators' ? { tab: value } : {})
@@ -229,22 +229,23 @@ export function MarketHistory({ token, onSessionExpired }: { token: string; onSe
       <button role="tab" aria-selected={calendarOnly} onClick={() => setParams({ tab: 'calendar' })}><Icon name="calendar" size={16}/>经济日历</button>
     </div>
     <Suspense fallback={<div className="market-panel event-empty"><LoadingText>正在加载行情指标…</LoadingText></div>}>
-      {calendarOnly ? <CalendarHistory token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory token={token} onSessionExpired={onSessionExpired}/>}
+      {calendarOnly ? <CalendarHistory isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired}/> : tab === 'prices' ? <PriceHistory isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired}/> : <IndicatorHistory isAdmin={isAdmin} token={token} onSessionExpired={onSessionExpired}/>}
     </Suspense>
   </div>
 }
 
-function CalendarHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
+function CalendarHistory({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const [date, setDate] = useState('')
-  return <EconomicCalendar date={date} setDate={setDate} token={token} onSessionExpired={onSessionExpired}/>
+  return <EconomicCalendar isAdmin={isAdmin} date={date} setDate={setDate} token={token} onSessionExpired={onSessionExpired}/>
 }
 
-function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExpired: () => void }) {
-  const [params, setParams] = useSearchParams()
+function PriceHistory({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const [markets, setMarkets] = useState(() => sortMarkets(cachedMarkets(token) ?? []))
-  const selectedCode = params.get('asset') ?? defaultMarketCode
+  const [params] = useSearchParams()
+  const requestedDate = params.get('date') ?? ''
+  const [selectedCode, setSelectedCode] = useState(params.get('asset') || defaultMarketCode)
   const [range, setRange] = useState<ChartRange>({ days: 180 })
-  const [calendarDate, setCalendarDate] = useState('')
+  const [calendarDate, setCalendarDate] = useState(() => /^\d{4}-\d{2}-\d{2}$/.test(requestedDate) && Number.isFinite(Date.parse(requestedDate)) && new Date(requestedDate).toISOString().slice(0,10) === requestedDate ? requestedDate : '')
   const [error, setError] = useState('')
   const [attempt, setAttempt] = useState(0)
   const [favoriteCodes, setFavoriteCodes] = useState<string[]>(() => {
@@ -259,7 +260,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
   const [pageSize, setPageSize] = useState(() => window.matchMedia(largeScreen).matches ? 8 : 4)
   const [favoritePage, setFavoritePage] = useState(0)
   useEffect(() => {
-    localStorage.setItem(favoriteStorageKey, JSON.stringify(favoriteCodes))
+    try { localStorage.setItem(favoriteStorageKey, JSON.stringify(favoriteCodes)) } catch { /* Keep favorites in memory. */ }
   }, [favoriteCodes])
   useEffect(() => {
     const query = window.matchMedia(largeScreen)
@@ -306,7 +307,7 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     }
   }
   const select = (market: MarketSummary) => {
-    setParams({ asset: market.code }, { replace: true })
+    setSelectedCode(market.code)
     setCalendarDate(last(market).date)
     const index = favorites.findIndex(item => item.code === market.code)
     if (index !== -1) setFavoritePage(Math.floor(index / pageSize))
@@ -316,15 +317,15 @@ function PriceHistory({ token, onSessionExpired }: { token: string; onSessionExp
     {error ? <div className="market-panel event-empty">行情查询失败 · {error}<button className="retry-button" onClick={() => setAttempt(attempt + 1)}>重试</button></div> : !selected ? <div className="market-panel event-empty"><LoadingText>正在读取历史行情…</LoadingText></div> : <>
       <FavoriteAssets markets={favorites} selected={selected} select={select} pageSize={pageSize} page={page} setPage={setFavoritePage}/>
       <div className="terminal-layout">
-        <SelectedPriceChart key={`${selected.batchId}:${selected.assetId}`} summary={selected} range={range} setRange={setRange} token={token} onSessionExpired={onSessionExpired} onSelectDate={setCalendarDate} onBatchChanged={refreshMarkets}/>
+        <SelectedPriceChart isAdmin={isAdmin} key={`${selected.batchId}:${selected.assetId}`} summary={selected} range={range} setRange={setRange} token={token} onSessionExpired={onSessionExpired} onSelectDate={setCalendarDate} onBatchChanged={refreshMarkets}/>
         <aside className="terminal-side">
           <Watchlist markets={markets} selected={selected} select={select} favoriteCodes={favoriteCodes} toggleFavorite={toggleFavorite}/>
         </aside>
       </div>
       <Suspense fallback={<div className="market-panel event-empty"><LoadingText>正在加载经济日历…</LoadingText></div>}>
-        <EconomicCalendar date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
-        <div className="market-content-link">
-          <Link to={`/content?${new URLSearchParams({ assetId: selected.assetId, assetName: selected.name, from: calendarDate || last(selected).date, through: calendarDate || last(selected).date })}`} className="source-link">查看{selected.name}当日资讯 <Icon name="arrow" size={14}/></Link>
+        <EconomicCalendar isAdmin={isAdmin} compact date={calendarDate || last(selected).date} setDate={setCalendarDate} token={token} onSessionExpired={onSessionExpired}/>
+        <div className="market-content-link"><Link to="/history?tab=calendar">打开完整日历</Link>
+          <Link to={`/content?${new URLSearchParams({ assetId: selected.assetId, assetName: selected.name, from: calendarDate || last(selected).date, through: calendarDate || last(selected).date })}`} className="source-link">查看 {selected.name} 当日资讯 <Icon name="arrow" size={14}/></Link>
         </div>
       </Suspense>
     </>}

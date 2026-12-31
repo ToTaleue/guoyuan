@@ -1,6 +1,6 @@
 # 部署
 
-根目录 `docker-compose.yml` 在同一个项目恢复历史数据、资讯和预计算特征，并启动统一工作台。默认包目录和启动命令见 [一键启动](../README.md#一键启动)。历史数据和特征包目录可分别用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定。
+根目录 `docker-compose.yml` 在同一个项目恢复历史数据、资讯和预计算特征，并启动内置实时回放与统一工作台。默认包目录和启动命令见 [一键启动](../README.md#一键启动)。历史数据和特征包目录可分别用 `GUOYUAN_PACKAGE_DIR` 和 `GUOYUAN_FEATURE_PACKAGE_DIR` 指定。
 
 [任务二流式联调](../docs/09-任务二流式联调.md)使用独立的 `docker-compose.stream.yml`，通过同一份只读交付包衔接仓库。两套服务各有数据库、凭据和存储卷。请勿在共用的 `.env` 中指定 `COMPOSE_PROJECT_NAME`，可用 `STREAM_PROJECT_NAME` 单独指定回放项目名。
 
@@ -21,37 +21,30 @@ rtk proxy env GUOYUAN_PACKAGE_DIR=./cleaned-data/warehouse-calendar-cleaned \
 
 ## 实时回放与预警
 
-先按根目录 README 启动工作台。本机通过 HTTP 打开工作台时，在 `.env` 设置 `GUOYUAN_SECURE_COOKIE=false`。通过 HTTPS 部署时使用默认值。回放连接到工作台的 `features` 网络，工作台用了自定义 Compose 工程名时，把该名称传给 `GUOYUAN_WORKBENCH_PROJECT`。
+默认集成工程内置实时回放，启动前需准备回放数据包。本机 HTTP 演示在 `.env` 设置 `GUOYUAN_SECURE_COOKIE=false`。HTTPS 使用安全 Cookie 默认值。经其他域名或端口访问时，将实际浏览器 Origin 加入 `GUOYUAN_PUSH_ALLOWED_ORIGINS`。
 
-下面的命令从赛题历史包准备日行情输入，复用特征交付包的冻结模型与预警规则，并以每个业务日间隔 250 毫秒回放。首次准备时指定一个新输出目录，后续可复用。
+使用已就绪的历史包及特征包中的冻结模型生成回放输入。首次准备时指定一个新输出目录，后续可复用。
 
 ```sh
 uv run --python 3.13 --script data-pipelines/replay/prepare.py \
   --warehouse cleaned-data/warehouse --models cleaned-data/feature-package/models.json \
-  --content cleaned-data/content/content.jsonl \
-  --output data/workbench-alert-replay-news
-
-REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay-news \
-  RULE_DIR=./cleaned-data/feature-package/rule FROM_DAY=2025-10-01 UNTIL_DAY=2026-04-30 \
-  docker compose -p guoyuan-workbench-real-replay -f docker-compose.stream.yml \
-    -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+  --output data/workbench-news-linked-replay
 ```
 
-`--content` 为可选参数。资讯按交易日对齐，非交易日的记录顺延至下一个观测日，每日最多 8 条，使用离线关键词和资产匹配规则标记情绪与预警。可选 `--content-ids` 接收主库导出的 `source_type,source_record_key,content_id` CSV，未关联时保留来源记录键。资讯通过独立的 `news.received` topic 发布，页面实时展示并补读最近 50 条。模拟模式提供标记为「模拟」的资讯。
-
-管理员登录后打开「实时回放」，等推送连接后点击「开始回放」。展开预警可查看触发值、阈值和规则版本。重连后页面补读最近 30 条已发送预警，并按事件 ID 合并。所有已登录账号可查看本次回放。
-
-需要模拟输入时，先用当前回放的 Compose 工程名和配置文件执行 `down`，再使用以下命令。每个回放工程执行一次完整回放，中断后可从 Kafka 已发送位置继续。需要从头播放时，用 `down` 关闭当前回放工程，再使用新的项目名启动。同一工作台一次连接一个回放工程。
+如有清洗后的资讯文件，可追加 `--content cleaned-data/content/content.jsonl`。资讯按交易日对齐，每日最多 8 条。可选 `--content-ids` 接收主库导出的 `source_type,source_record_key,content_id` CSV，未关联时保留来源记录键。资讯通过独立的 `news.received` topic 发布，页面实时展示并补读最近 50 条。
 
 ```sh
-REPLAY_MODE=demo docker compose -p guoyuan-workbench-demo-replay \
-  -f docker-compose.stream.yml -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+docker compose up --build -d --wait --wait-timeout 1800
 ```
 
-浏览器验收使用待开始的回放工程。以下命令验证真实行情模式收到 WebSocket 预警和重连补读。验收模拟模式时，将 `REPLAY_MODE` 改为 `demo`。
+旧集成工程升级时可在启动命令中加 `--remove-orphans` 清理已移除的容器。已部署的外挂回放工程应先关闭，避免与内置回放的网络别名冲突。
+
+回放包路径可用 `REPLAY_DIR` 覆盖，冻结规则目录可用 `REPLAY_RULE_DIR` 覆盖。默认回放 2025-10-01 至 2026-04-30，每个业务日间隔 250 毫秒。已登录账号打开「实时回放」，等推送连接后可启动、继续或重置回放。展开预警可查看触发值、阈值和规则版本。重连后页面补读最近 30 条已发送预警，并按事件 ID 合并。管理员可查询回放链路状态。模拟模式使用 `REPLAY_MODE=demo`，建议用独立项目及空卷验收，仍需提供 Compose 挂载目录。停止现有工作台或分配不同的宿主端口后再启动新项目。
+
+浏览器验收使用待开始的回放工程。以下命令验证真实行情收到 WebSocket 预警和重连补读。仅在准备了资讯时设置 `REPLAY_NEWS_EXPECTED=true`，模拟验收则设置 `REPLAY_MODE=demo`。
 
 ```sh
-WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file REPLAY_NEWS_EXPECTED=true \
+WORKBENCH_REPLAY_URL=http://127.0.0.1 REPLAY_MODE=file REPLAY_NEWS_EXPECTED=true \
   node --env-file=.env stream-frontend/node_modules/@playwright/test/cli.js \
   test -c stream-frontend/playwright.config.ts workbench-replay.spec.ts
 ```
@@ -62,18 +55,17 @@ WORKBENCH_REPLAY_URL=http://127.0.0.1:18000 REPLAY_MODE=file REPLAY_NEWS_EXPECTE
 
 工作台默认将 Flink 网络缓冲刷新间隔设为 10 ms，每 30 ms 尝试写入日线短批，满批阈值为 4,096 行。ClickHouse 确认写入后才允许检查点通过。新建日线卷按年分区，既有月分区卷可继续使用。
 
-`deploy/workbench-replay.yml` 默认启用 `REPLAY_LIVE_QUOTES_ENABLED`。Flink 将最新行情、特征和状态写入 `guoyuan.replay.quotes.v1`，工作台用 `/ws/replay` 和 `/api/replay/latest` 同步内存中的最新业务版本。`/ws/market`、`/api/stream/latest`、`/api/stream/history` 和官方 Redis 快照读取已写入 ClickHouse 的数据。启用时，官方推送和查询无人使用的分片检查放慢到两秒。设为 `REPLAY_LIVE_QUOTES_ENABLED=false` 并重新创建回放工程的 JobManager、TaskManager 和 Dashboard，即可让工作台沿用 ClickHouse 投影。工作台、网关、回放服务一次使用同一版本。将开关设为 `false` 与 `true`，分别以空卷做对照。
+`deploy/hub/workbench-replay.yml` 默认启用 `REPLAY_LIVE_QUOTES_ENABLED`。Flink 将最新行情、特征和状态写入 `guoyuan.replay.quotes.v1`，工作台用 `/ws/replay` 和 `/api/replay/latest` 同步内存中的最新业务版本。`/ws/market`、`/api/stream/latest`、`/api/stream/history` 和官方 Redis 快照读取已写入 ClickHouse 的数据。启用时，官方推送和查询无人使用的分片检查放慢到两秒。设为 `REPLAY_LIVE_QUOTES_ENABLED=false` 并重新创建 `replay-jobmanager`、`replay-taskmanager` 和 `replay-dashboard`，即可让工作台沿用 ClickHouse 投影。工作台、网关、回放服务一次使用同一版本。将开关设为 `false` 与 `true`，分别以空卷做对照。
 
 用 `uv run --no-project --python 3.13 python test/recover_stream.py --enable-live-quotes-on-restore` 验证从关闭热路径时的 Savepoint 恢复后，可启用 Kafka 工作台路径并继续写入和回放。
 
-先启动工作台并生成真实回放输入。用新项目名启动待开始的回放，每次测试只连接一个回放工程。以下示例以 250 ms 间隔回放 1,219 条日行情。
+生成真实回放输入后，使用新的集成项目与空卷启动待开始的回放。测试前停止占用相同端口的工程或指定空闲端口。性能脚本读取 `replay-clickhouse` 和 `replay-taskmanager`。以下示例以 250 ms 间隔回放 1,219 条日行情。
 
 ```sh
-REPLAY_MODE=file REPLAY_DIR=./data/workbench-alert-replay \
-  RULE_DIR=./cleaned-data/feature-package/rule FROM_DAY=2025-10-01 UNTIL_DAY=2025-11-14 \
-  PROFILE_FEATURES=true \
-  docker compose -p guoyuan-replay-perf -f docker-compose.stream.yml \
-    -f deploy/workbench-replay.yml --profile replay up --build -d --wait
+REPLAY_MODE=file REPLAY_DIR=./data/workbench-news-linked-replay \
+  FROM_DAY=2025-10-01 UNTIL_DAY=2025-11-14 \
+  PROFILE_FEATURES=true GUOYUAN_FRONTEND_PORT=18000 \
+  docker compose -p guoyuan-replay-perf up --build -d --wait --wait-timeout 1800
 
 WORKBENCH_PERF_URL=http://127.0.0.1:18000 WORKBENCH_PERF_PROJECT=guoyuan-replay-perf \
   WORKBENCH_PERF_ROWS=1219 \
@@ -81,7 +73,7 @@ WORKBENCH_PERF_URL=http://127.0.0.1:18000 WORKBENCH_PERF_PROJECT=guoyuan-replay-
   test -c stream-frontend/playwright.config.ts workbench-performance.spec.ts --workers=1 --retries=0
 ```
 
-全量突发测试使用新项目名，省略 `FROM_DAY` 和 `UNTIL_DAY`，设置 `DAY_PAUSE_MS=0 REPLAY_DAILY_FLUSH_MS=0 REPLAY_BUFFER_TIMEOUT_MS=100 GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS=250`，并将 `WORKBENCH_PERF_ROWS` 改为 `314269`。
+全量突发测试使用新项目名，设置 `FROM_DAY=1900-01-01 UNTIL_DAY=2299-12-31`，设置 `DAY_PAUSE_MS=0 REPLAY_DAILY_FLUSH_MS=0 REPLAY_BUFFER_TIMEOUT_MS=100 GUOYUAN_REPLAY_SNAPSHOT_DELAY_MS=250`，并将 `WORKBENCH_PERF_ROWS` 改为 `314269`。
 
 脚本用 Chromium 测量主页、行情和回放页的内容可见时间，每页使用五个新浏览器上下文。回放测试从网页发起，核对最终日线行数及所有标的的末条日线，记录 Kafka 到写入和到浏览器快照的耗时、快照相对写入的时间差，以及点击到首行可见的分段耗时。快照先到时，相对写入的时间差为负。快照只含各标的最新日线，报告以业务键和修订号匹配实际收到的日线，并给出样本覆盖率。所有 Docker 查询均异步运行，报告保留宿主与容器的时差估计和误差。
 
@@ -150,7 +142,7 @@ docker compose -f docker-compose.warehouse.yml logs import-history
 
 ## 本地凭据
 
-首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。`GUOYUAN_SENTINEL_PASSWORD` 也必须设置，可用 `python -c 'import secrets; print(secrets.token_hex(24))'` 生成。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
+首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。独立仓库按需启用 Sentinel Dashboard（`--profile ops`），届时必须设置 `GUOYUAN_SENTINEL_PASSWORD`，网关连接需设置 `GUOYUAN_SENTINEL_DASHBOARD=sentinel-dashboard:8080`。密码可用 `python -c 'import secrets; print(secrets.token_hex(24))'` 生成。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 

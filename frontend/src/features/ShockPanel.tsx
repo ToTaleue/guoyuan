@@ -8,14 +8,14 @@ type Hit = { assetId: string; windCode: string; measure: FeatureRow['measure']; 
 type Group = { assetClass: string; active: number; concentrated: boolean; hits: Hit[] }
 type Day = { tradeDate: string; active: number; shocks: number; systemic: boolean | null; burst: boolean | null; groups: Group[] }
 type Report = { batchId: string; version: string; notificationsEnabled: boolean; days: Day[] }
-type Props = { assets: Asset[]; batchId: string; read: Reader; initialDate: string }
+type Props = { assets: Asset[]; batchId: string; read: Reader; initialDate: string; period: number }
 
 const earliest = '1900-01-01'
 function shift(date: string, days: number) {
   return new Date(Date.parse(date) + days * 86400000).toISOString().slice(0, 10)
 }
 
-function phase(day?: Day) {
+export function phase(day?: Day) {
   if (!day) return '无可用观测'
   if (day.systemic === null) return '覆盖不足'
   if (!day.systemic) return '未达系统性条件'
@@ -77,12 +77,12 @@ function Changes({ day, assets, batchId, read }: Pick<Props, 'assets' | 'batchId
   </>
 }
 
-function Observation({ report, dates, assets, batchId, read }: Omit<Props, 'initialDate'> & {
+function Observation({ report, dates, assets, batchId, read }: Pick<Props, 'assets' | 'batchId' | 'read'> & {
   report: Report; dates: string[]
 }) {
   const [picked, setPicked] = useState('')
   const [hover, setHover] = useState('')
-  const selected = picked || dates[dates.length - 1]
+  const selected = picked || report.days.reduce((latest,d) => d.tradeDate > latest ? d.tradeDate : latest, '') || dates[dates.length - 1]
   const byDate = new Map(report.days.map(day => [day.tradeDate, day]))
   const day = byDate.get(selected)
   const focus = useRef<HTMLButtonElement>(null)
@@ -149,11 +149,13 @@ function Observation({ report, dates, assets, batchId, read }: Omit<Props, 'init
   </>
 }
 
-export function ShockPanel({ assets, batchId, read, initialDate }: Props) {
+export function verifiedReport(data: Report | undefined, batchId: string) {
+  return data?.batchId === batchId && data.version === 'cross-shock-v1' && data.notificationsEnabled === false ? data : undefined
+}
+export type { Report }
+export function ShockPanel({ assets, batchId, read, initialDate, period }: Props) {
   const latest = assets.reduce((max, asset) => asset.tradeDate > max ? asset.tradeDate : max, '')
-  const [period, setPeriod] = useState(60)
-  const [asOf, setAsOf] = useState(initialDate)
-  const to = asOf || latest
+  const to = initialDate || latest
   const valid = /^\d{4}-\d{2}-\d{2}$/.test(to) && to >= earliest && to <= latest
   const dates = valid ? Array.from({ length: period }, (_, i) => shift(to, i - period + 1)).filter(d => d >= earliest) : []
   const path = valid ? 'shocks?' + new URLSearchParams({ batchId, from: dates[0], to }) : ''
@@ -161,17 +163,9 @@ export function ShockPanel({ assets, batchId, read, initialDate }: Props) {
   return <section aria-label="跨市场冲击观察" className="fh-shocks">
     <div className="fh-line fh-timeline-heading">
       <div><h2>跨市场冲击观察</h2><small>历史复核 · 不发送预警</small></div>
-      <div className="fh-tools">
-        <label>截至 <input aria-label="冲击观察截止日" type="date" value={to} min={earliest} max={latest}
-          onChange={event => setAsOf(event.target.value)}/></label>
-        <select aria-label="冲击观察区间" value={period} onChange={event => setPeriod(Number(event.target.value))}>
-          {[20, 40, 60].map(n => <option key={n} value={n}>近 {n} 个自然日</option>)}
-        </select>
-        {to !== latest && <button onClick={() => setAsOf('')}>最新区间</button>}
-      </div>
     </div>
     {!valid ? <p role="status" className="fh-placeholder">请选择有效的截止日期。</p>
-      : error || data && (data.batchId !== batchId || data.version !== 'cross-shock-v1' || data.notificationsEnabled !== false)
+      : error || data && !verifiedReport(data, batchId)
         ? <p role="alert" className="fh-placeholder">无法核对冲击数据 <button onClick={reload}>重试</button></p>
       : !data ? <p role="status" className="fh-placeholder">正在读取市场截面…</p>
       : !data.days.length ? <p role="status" className="fh-placeholder">此区间暂无训练期结束后的有效观测。</p>

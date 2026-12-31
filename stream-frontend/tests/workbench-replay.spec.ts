@@ -79,7 +79,7 @@ test('starts workbench replay and receives and restores volatility alerts', asyn
     await page.getByRole('button', { name: /^全\s*部$/ }).click()
   }
 
-  await page.getByRole('link', { name: '数据目录', exact: true }).click()
+  await page.getByRole('link', { name: '数据资产', exact: true }).click()
   await page.getByRole('link', { name: '实时回放', exact: true }).click()
   await expect(page.getByText('推送已连接')).toBeVisible()
   expect(sockets).toBeGreaterThan(1)

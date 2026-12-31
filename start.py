@@ -191,7 +191,7 @@ def check_project(project, known, ports):
         require(folder and Path(folder).resolve() == ROOT, conflict)
         active[service] = published
     for service, port in ports.items():
-        if f"127.0.0.1:{port}->" in active.get(service, ""):
+        if f":{port}->" in active.get(service, ""):
             continue
         with socket.socket() as probe:
             try:
@@ -337,7 +337,7 @@ def main():
     require(report["rows"] == expected["rows"], "Incorrect workbench snapshot")
     print(json.dumps(report, indent=2))
     print(f"工作台 http://127.0.0.1:{args.frontend_port}/features")
-    print(f"独立看板 http://127.0.0.1:{args.dashboard_port}/")
+    print(f"回放流接口 http://127.0.0.1:{args.dashboard_port}/api/stream/health")
 
 
 if __name__ == "__main__":

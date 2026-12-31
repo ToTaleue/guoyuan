@@ -1,0 +1,64 @@
+.regime-grid,.analysis-grid,.alerts-grid { display:grid; grid-template-columns:minmax(0,58fr) minmax(0,42fr); gap:12px; align-items:start }
+.analysis-grid { grid-template-columns:minmax(0,7fr) minmax(0,3fr) }
+.alerts-grid { grid-template-columns:minmax(0,68fr) minmax(0,32fr) }
+
+.feature-page { min-width:0; max-width:none; gap:12px; padding:14px; font-variant-numeric:tabular-nums }
+.feature-page.fh,.feature-page > .fh { background:transparent; border:0; box-shadow:none; display:grid; grid-template-columns:minmax(0,1fr); gap:12px; overflow:visible; padding:0 }
+.workspace-page .feature-page.fh { padding:14px }
+.feature-page h1 { font-size:20px; color:var(--brand) }
+.terminal-panel { min-width:0; background:var(--panel); border:1px solid var(--border); box-shadow:var(--shadow); padding:0 13px 12px; border-radius:6px; overflow-wrap:anywhere }
+.terminal-panel > h2,.terminal-panel > .fh-line:first-child,.terminal-panel > section:first-child > .fh-line:first-child { display:flex; min-height:40px; align-items:center; margin:0 0 9px; border-bottom:1px solid var(--border); font-size:14px }
+.fh .terminal-panel h2,.fh .terminal-panel h3 { font-size:14px; font-weight:600 }
+.fh .terminal-panel .fh-grid { grid-template-columns:minmax(0,1fr); gap:10px }
+.fh .terminal-panel .fh-stat-list > div { min-height:31px; padding:4px 6px }
+.fh .terminal-panel .fh-grid > div { min-width:0; overflow:auto }
+.fh .fh-heatmap { width:100%; border-spacing:0 1px }
+.fh .fh-heatmap td { padding:0 1px; min-width:26px }
+.fh .fh-heatmap thead th { height:28px; font-size:11px }
+.fh .fh-heatmap tr > :last-child { position:sticky; right:0; background:var(--panel); min-width:86px; text-align:center; border-left:1px solid var(--border) }
+.fh .fh-heatmap tr > :first-child { padding:3px 6px; min-width:142px; font-size:12px }
+.fh .fh-heatmap-cell,.fh .fh-heatmap-gap { min-height:25px; border-radius:2px }
+.fh .fh-heatmap-gap { background:var(--missing) }
+.fh-heatmap-scroll { max-height:clamp(300px,48dvh,650px); overflow:auto }
+.fh-heatmap-scroll + .fh-day { display:flex; align-items:center; gap:12px; flex-wrap:wrap; background:var(--panel-subtle); padding:8px 12px; border-top:2px solid var(--accent) }
+.fh-heatmap-scroll + .fh-day .fh-reading { flex:1; min-width:min(100%,350px); padding:0 }
+.fh-heatmap-scroll + .fh-day details[open] { flex-basis:100% }
+.analysis-grid .fh-day { margin:0; padding:8px 0; border:0 }
+.analysis-grid .fh-reading { display:flex; flex-wrap:wrap; gap:14px; margin:5px 0; padding:4px 0 }
+.analysis-grid .fh-reading > div { display:flex; flex-direction:column; align-items:flex-start; padding:0; background:transparent; flex:1; min-width:90px }
+.analysis-grid .fh-plot { margin-block:6px }
+.evidence-pane { position:sticky; top:8px; max-height:calc(100dvh - 35px); overflow:auto; scrollbar-width:thin }
+.evidence-pane :is(.fh-values,.fh-results) { grid-template-columns:repeat(2,minmax(0,1fr)) }
+.evidence-pane :is(.fh-line,.fh-tools,.fh-caption) { flex-wrap:wrap; gap:6px }
+.fh .signal-row { display:grid; grid-template-columns:95px 1fr 1.5fr minmax(64px,auto); width:100%; align-items:center; padding:8px; border:0; border-bottom:1px solid var(--border); border-radius:0; gap:8px; font-size:13px; text-align:left }
+.signal-row > :last-child { text-align:right }
+.fh .cep-track { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; color:var(--risk-watch); background:color-mix(in srgb,var(--risk-high) 6%,var(--panel)); padding:12px; border-left:3px solid var(--risk-high) }
+.fh .fh-signals { display:block; max-height:440px; overflow:auto }
+.fh .fh-risk,.fh .fh-evidence { color:var(--risk-watch) }
+.fh .fh-tools a,.fh .fh-tools button { font-size:13px }
+.fh .fh-tools a { color:var(--accent) }
+.feature-page .fh-date-controls { justify-content:flex-start; margin:0; padding:0; border:0 }
+@media(max-width:1260px){ .regime-grid { grid-template-columns:minmax(0,1fr) } .terminal-panel .fh-grid { grid-template-columns:repeat(2,minmax(0,1fr)) } }
+@media(max-width:1070px){ .analysis-grid,.alerts-grid { grid-template-columns:minmax(0,1fr) } .evidence-pane { position:static; max-height:none } }
+@media(max-width:670px){ .fh .signal-row { grid-template-columns:1fr 1fr } .workspace-page .feature-page,.workspace-page .feature-page.fh { padding:6px } .terminal-panel { padding-inline:7px } }
+
+.fh .fh-signals div.signal-row { background:var(--panel-subtle); font-size:12px; color:var(--muted); position:sticky; top:0 }
+.fh .fh-signals .signal-row[aria-pressed=true] { box-shadow:inset 3px 0 var(--accent); background:var(--selected) }
+.fh .fh-heatmap th small { display:block; font-size:10px; color:var(--muted) }
+.fh .fh-heatmap th { white-space:nowrap }
+.fh .fh-heatmap thead time { font-size:10px }
+.fh .fh-heatmap-cell[style*="--missing"] { background:var(--missing) }
+.fh .fh-heatmap td:last-child { padding:0 4px; white-space:nowrap }
+.fh .fh-heatmap-gap { min-height:25px }
+.fh .fh-heatmap tbody > tr:hover th { color:var(--brand); background:var(--selected) }
+.fh .fh-heatmap-scroll + .fh-day > h3 { margin:0 }
+
+.fh .fh-values b.status-pill { display:inline-flex; font-size:13px; margin-top:6px }
+.feature-page input[type=date],.fh input[type=date] { min-width:142px; padding:4px 8px; box-sizing:border-box }
+.regime-counts { display:flex; flex-wrap:wrap; gap:4px 10px; align-items:baseline }
+.feature-page .fh-tools .fh-date-controls { margin:0; display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+.feature-page .snapshot-footer { margin-top:6px; border-top:1px solid var(--border); font-size:12px; color:var(--muted); overflow-wrap:anywhere }
+.snapshot-footer :is(.fh-note,.fh-caption,.fh-day-source) { margin:3px 0; padding:0; font-size:12px }
+.fh .signal-ids { overflow-wrap:anywhere; color:var(--muted); font-size:12px }
+.fh .signal-links a { padding:5px 9px; background:var(--selected); border:1px solid var(--border); border-radius:5px; margin-top:10px }
+.fh .signal-row .status-pill { margin:2px 4px 2px 0 }
