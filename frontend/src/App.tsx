@@ -202,7 +202,7 @@ export function App() {
               <button onClick={() => setDark(value => !value)}><Icon name={dark ? 'sun' : 'moon'}/> 外观 <span>{dark ? '深色' : '浅色'}</span></button>
               {session.roles?.includes('ADMIN') && <button onClick={() => { setAccountOpen(false); setCreateAccountOpen(true) }}><Icon name="addUser"/> 创建账号</button>}
               <button className="workspace-logout" onClick={logout}><Icon name="exit"/> 退出登录</button>
-              <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer"><small>图表由 TradingView 提供</small></a>
+              <a href="https://www.tradingview.com/" target="_blank" rel="noreferrer"><small>图表引擎：TradingView Lightweight Charts</small></a>
             </div>
           </>}
         </section>
