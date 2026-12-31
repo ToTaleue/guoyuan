@@ -7,15 +7,25 @@ import { Timeline } from './FeatureTimeline'
 import { AllocationResearch } from './features/Research'
 import { PanelRevision, dateAfter, useQuery, useRefresh, type FeatureRow, useReader } from './features/data'
 
+function readDate(value: string | null) {
+  const day = value ?? ''
+  return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0, 10) === day ? day : ''
+}
+
 export function FeaturePage({ token, isAdmin, onSessionExpired }: { token: string; isAdmin: boolean; onSessionExpired: () => void }) {
   const read = useReader({ token, onSessionExpired })
   const [search, setSearch] = useSearchParams()
-  const [asset, setAsset] = useState(search.get('asset') || '000300.SH')
-  const [date, setDate] = useState(() => {
-    const day = search.get('date') ?? ''
-    return /^\d{4}-\d{2}-\d{2}$/.test(day) && Number.isFinite(Date.parse(day)) && new Date(day).toISOString().slice(0,10) === day ? day : ''
-  })
-  const [from, setFrom] = useState('')
+  const asset = search.get('asset') || '000300.SH'
+  const date = readDate(search.get('date'))
+  const from = readDate(search.get('from'))
+  function updateSearch(changes: Partial<Record<'asset' | 'date' | 'from', string>>) {
+    const next = new URLSearchParams(search)
+    for (const [key, value] of Object.entries(changes)) {
+      if (value) next.set(key, value)
+      else next.delete(key)
+    }
+    setSearch(next, { replace: true })
+  }
   const [source, setSource] = useState<SourceLocation>()
   const { tick, refresh } = useRefresh()
   const snapshot = useQuery<{ batchId: string; assets: (FeatureRow & { assetId: string })[] }>(read, 'latest', tick)
@@ -56,21 +66,21 @@ export function FeaturePage({ token, isAdmin, onSessionExpired }: { token: strin
       <h1>特征与模型</h1>
       <div className="fh-tools">
         {latest && <Select aria-label="特征资产" showSearch optionFilterProp="label" value={latest.windCode}
-          onChange={value => { setSearch({ asset: value }, { replace: true }); setAsset(value); setDate(''); setFrom('') }} style={{ width: 242, maxWidth: '100%' }} options={choices.map(a =>
+          onChange={value => updateSearch({ asset: value })} style={{ width: 242, maxWidth: '100%' }} options={choices.map(a =>
             ({ value: a.windCode, label: a.displayName + ' · ' + a.windCode }))}/>}
     {latest && <div className="fh-date-controls">
       <label>起始日 <input type="date" value={from} min="1900-01-01" max={end}
-        onChange={event => setFrom(event.target.value)}/></label>
+        onChange={event => updateSearch({ from: event.target.value })}/></label>
       <label>{from ? '结束日' : '交易日'} <input type="date" value={date} min={from || '1900-01-01'}
-        max={latest.tradeDate} onChange={event => { setSearch({ asset }, { replace: true }); setDate(event.target.value) }}/></label>
-      {past && <Button onClick={() => { setDate(''); setFrom(''); setSearch({ asset }, { replace: true }) }} className="status-pill">{date ? `已锁定 ${date} ×` : '回到最新'}</Button>}
+        max={latest.tradeDate} onChange={event => updateSearch({ date: event.target.value })}/></label>
+      {past && <Button onClick={() => updateSearch({ date: '', from: '' })} className="status-pill">{date ? `已锁定 ${date} ×` : '回到最新'}</Button>}
     </div>}
         <Button onClick={() => { refresh(); history.reload() }}>刷新</Button>
         {isAdmin && <Link to="/lineage#flink-features">数据血缘</Link>}
       </div>
     </div>
     {snapshot.error ? <div role="alert" className="fh fh-placeholder">特征服务连接失败，请检查网关与任务二服务。<Button onClick={snapshot.reload}>重试</Button></div>
-      : missingAsset ? <p role="status">当前快照没有 {asset} 的观测。<Button onClick={() => setSearch({})}>返回默认资产</Button></p>
+      : missingAsset ? <p role="status">当前快照没有 {asset} 的观测。<Button onClick={() => updateSearch({ asset: '', date: '', from: '' })}>返回默认资产</Button></p>
       : !validRange ? <div role="status" className="fh fh-placeholder">起始日须早于或等于结束日。</div>
       : past && history.error ? <div role="alert">历史特征查询失败 <Button onClick={history.reload}>重试</Button></div>
       : !row ? <div role="status" className="fh fh-placeholder">{past

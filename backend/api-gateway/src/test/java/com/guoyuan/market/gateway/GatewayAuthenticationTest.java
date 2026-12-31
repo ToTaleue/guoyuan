@@ -116,6 +116,15 @@ class GatewayAuthenticationTest {
     }
 
     @Test
+    void logoutIsPublicAndForwardsTheExpiredCookieHeader() {
+        gateway.post().uri("/api/auth/logout").exchange().expectStatus().isNoContent()
+                .expectHeader().valueEquals("Set-Cookie", "guoyuan_ws=; Max-Age=0; Path=/ws; HttpOnly; SameSite=Strict");
+        gateway.post().uri("/api/auth/logout").headers(headers -> headers.setBearerAuth("expired-token"))
+                .exchange().expectStatus().isNoContent()
+                .expectHeader().exists("Set-Cookie");
+    }
+
+    @Test
     void replayNewsRequiresAuthenticationAndRewritesTheUpstreamPath() {
         gateway.get().uri("/api/replay/news/recent").exchange().expectStatus().isUnauthorized();
         gateway.get().uri("/api/replay/news/recent").headers(headers -> headers.setBearerAuth(ACCESS_TOKEN))
@@ -170,9 +179,13 @@ class GatewayAuthenticationTest {
 
     @Test
     void prometheusQueryPreservesParametersAndStripsCredentials() {
-        gateway.get().uri("/api/monitoring/prometheus/query?query=up")
-                .headers(headers -> headers.setBearerAuth(ADMIN_TOKEN)).cookie("fixture", "cookie")
-                .exchange().expectStatus().isOk().expectBody().jsonPath("$.query").isEqualTo("query=up");
+        for (String endpoint : List.of("query", "query_range")) {
+            gateway.get().uri("/api/monitoring/prometheus/" + endpoint + "?query=up")
+                    .headers(headers -> headers.setBearerAuth(ADMIN_TOKEN)).cookie("fixture", "cookie")
+                    .exchange().expectStatus().isOk().expectBody().jsonPath("$.query").isEqualTo("query=up");
+        }
+        gateway.get().uri("/api/monitoring/prometheus/targets")
+                .headers(headers -> headers.setBearerAuth(ADMIN_TOKEN)).exchange().expectStatus().isNotFound();
     }
 
     @Test
@@ -218,6 +231,14 @@ class GatewayAuthenticationTest {
                     respond(request, "{\"accessToken\":\"" + ACCESS_TOKEN + "\"}"));
             server.createContext("/api/auth/demo", request ->
                     respond(request, "{\"accessToken\":\"" + DEMO_TOKEN + "\"}"));
+            server.createContext("/api/auth/logout", request -> {
+                try (request) {
+                    assertThat(request.getRequestMethod()).isEqualTo("POST");
+                    assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
+                    request.getResponseHeaders().set("Set-Cookie", "guoyuan_ws=; Max-Age=0; Path=/ws; HttpOnly; SameSite=Strict");
+                    request.sendResponseHeaders(204, -1);
+                }
+            });
             server.createContext("/api/auth/login-options", request -> respond(request, "{\"demoLoginEnabled\":true}"));
             server.createContext("/api/data/graphql", request -> {
                 var role = request.getRequestHeaders().get("X-Guoyuan-Administrator");
@@ -248,13 +269,15 @@ class GatewayAuthenticationTest {
                     respond(request, "{}");
                 });
             }
-            server.createContext("/api/v1/query", request -> {
-                assertThat(request.getRequestURI().getPath()).isEqualTo("/api/v1/query");
-                assertThat(request.getRequestMethod()).isEqualTo("GET");
-                assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
-                assertThat(request.getRequestHeaders().getFirst("Cookie")).isNull();
-                respond(request, "{\"query\":\"" + request.getRequestURI().getQuery() + "\"}");
-            });
+            for (String endpoint : List.of("query", "query_range")) {
+                server.createContext("/api/v1/" + endpoint, request -> {
+                    assertThat(request.getRequestURI().getPath()).isEqualTo("/api/v1/" + endpoint);
+                    assertThat(request.getRequestMethod()).isEqualTo("GET");
+                    assertThat(request.getRequestHeaders().getFirst("Authorization")).isNull();
+                    assertThat(request.getRequestHeaders().getFirst("Cookie")).isNull();
+                    respond(request, "{\"query\":\"" + request.getRequestURI().getQuery() + "\"}");
+                });
+            }
             server.start();
             return new Upstream(server);
         }

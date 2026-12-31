@@ -46,13 +46,14 @@ class GatewaySecurity {
     @Bean
     SecurityWebFilterChain gatewaySecurityChain(ServerHttpSecurity http,
                                                 @Value("${guoyuan.push.allowed-origins}") Set<String> allowedOrigins) {
+        var logout = ServerWebExchangeMatchers.pathMatchers(HttpMethod.POST, "/api/auth/logout");
         var pushHandshake = ServerWebExchangeMatchers.pathMatchers(HttpMethod.GET, PUSH_PATH, "/ws/replay");
         var bearerHeader = new ServerBearerTokenAuthenticationConverter();
         return http
                 .securityContextRepository(NoOpServerSecurityContextRepository.getInstance())
                 .csrf(ServerHttpSecurity.CsrfSpec::disable)
                 .authorizeExchange(auth -> auth
-                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/demo").permitAll()
+                        .pathMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/demo", "/api/auth/logout").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/auth/login-options", "/api/auth/jwks", "/actuator/health", "/actuator/prometheus").permitAll()
                         .pathMatchers(HttpMethod.GET, "/api/data/graphiql").permitAll()
                         .pathMatchers(HttpMethod.GET, "/swagger-ui.html", "/swagger-ui/**",
@@ -74,14 +75,15 @@ class GatewaySecurity {
                         .pathMatchers("/api/**").authenticated()
                         .anyExchange().denyAll())
                 .oauth2ResourceServer(oauth -> oauth
-                        .bearerTokenConverter(exchange -> pushHandshake.matches(exchange).flatMap(match -> {
-                            if (!match.isMatch()) {
-                                return bearerHeader.convert(exchange);
-                            }
-                            return Mono.justOrEmpty(exchange.getRequest().getCookies().getFirst("guoyuan_ws"))
-                                    .map(HttpCookie::getValue)
-                                    .filter(StringUtils::hasText)
-                                    .map(BearerTokenAuthenticationToken::new);
+                        .bearerTokenConverter(exchange -> logout.matches(exchange).flatMap(match -> {
+                            if (match.isMatch()) return Mono.empty();
+                            return pushHandshake.matches(exchange).flatMap(handshake -> {
+                                if (!handshake.isMatch()) return bearerHeader.convert(exchange);
+                                return Mono.justOrEmpty(exchange.getRequest().getCookies().getFirst("guoyuan_ws"))
+                                        .map(HttpCookie::getValue)
+                                        .filter(StringUtils::hasText)
+                                        .map(BearerTokenAuthenticationToken::new);
+                            });
                         }))
                         .jwt(Customizer.withDefaults()))
                 .build();

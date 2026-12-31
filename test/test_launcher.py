@@ -91,12 +91,14 @@ class LauncherTest(unittest.TestCase):
             self.assertTrue(path.read_bytes() == original)
 
     def test_distinguishes_an_existing_checkout_from_a_name_collision(self):
-        published = f"{start.ROOT}\tdashboard\t127.0.0.1:18765->8080/tcp\n"
-        with patch("start.subprocess.check_output", return_value=published):
-            with self.assertRaisesRegex(SystemExit, "同名工程"):
-                start.check_project("example-stream", False, {})
-            with patch("start.socket.socket", side_effect=AssertionError("Port belongs to our dashboard")):
-                start.check_project("example-stream", True, {"dashboard": 18765})
+        for address in ("127.0.0.1", "0.0.0.0"):
+            with self.subTest(address=address):
+                published = f"{start.ROOT}\tdashboard\t{address}:18765->8080/tcp\n"
+                with patch("start.subprocess.check_output", return_value=published):
+                    with self.assertRaisesRegex(SystemExit, "同名工程"):
+                        start.check_project("example-stream", False, {})
+                    with patch("start.socket.socket", side_effect=AssertionError("Port belongs to our dashboard")):
+                        start.check_project("example-stream", True, {"dashboard": 18765})
         elsewhere = f"{start.ROOT.parent}\tdashboard\t\n"
         with (
             patch("start.subprocess.check_output", return_value=elsewhere),

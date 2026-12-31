@@ -24,7 +24,18 @@ function createSession(result: LoginResponse, username: string): Session {
   return { accessToken: result.accessToken, expiresAt: Date.now() + result.expiresIn * 1000, username, roles: result.roles }
 }
 
+let pendingLogout: Promise<void> | undefined
+
+export function logoutSession() {
+  // Bound the wait by cancelling the request itself, so a late response cannot clear a new login cookie.
+  pendingLogout = fetch('/api/auth/logout', {
+    method: 'POST', credentials: 'same-origin', signal: AbortSignal.timeout(1500),
+  }).then(() => {}).catch(() => {})
+  return pendingLogout
+}
+
 export async function login(username: string, password: string): Promise<Session> {
+  await pendingLogout
   const result = await request<LoginResponse>('/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -43,6 +54,7 @@ export async function fetchLoginOptions(signal?: AbortSignal): Promise<LoginOpti
 }
 
 export async function loginDemo(): Promise<Session> {
+  await pendingLogout
   const result = await request<LoginResponse>('/api/auth/demo', { method: 'POST' })
   return createSession(result, '体验账号')
 }

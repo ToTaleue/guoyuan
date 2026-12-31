@@ -251,16 +251,17 @@ services:
       GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
       GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
-      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80}}
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80},http://localhost:${GUOYUAN_FRONTEND_PORT:-80}}
       GUOYUAN_PUSH_DEMO_ENABLED: ${GUOYUAN_PUSH_DEMO_ENABLED:-false}
     healthcheck: *backend-healthcheck
 
   sentinel-dashboard:
+    profiles: [ops]
     build:
       context: ./deploy/sentinel
     environment:
       AUTH_USERNAME: ${GUOYUAN_SENTINEL_USERNAME:-sentinel}
-      AUTH_PASSWORD: ${GUOYUAN_SENTINEL_PASSWORD:?Set GUOYUAN_SENTINEL_PASSWORD in .env}
+      AUTH_PASSWORD: ${GUOYUAN_SENTINEL_PASSWORD:-}
     ports:
       - "127.0.0.1:${GUOYUAN_SENTINEL_PORT:-18885}:8080"
 
@@ -283,11 +284,11 @@ services:
       MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_HTTP_SERVER_REQUESTS: ${GUOYUAN_LOAD_HISTOGRAMS:-false}
       SERVER_PORT: 18080
       MANAGEMENT_METRICS_DISTRIBUTION_PERCENTILESHISTOGRAM_SPRING_CLOUD_GATEWAY_REQUESTS: ${GUOYUAN_LOAD_HISTOGRAMS:-false}
-      GUOYUAN_SENTINEL_DASHBOARD: sentinel-dashboard:8080
+      GUOYUAN_SENTINEL_DASHBOARD: ${GUOYUAN_SENTINEL_DASHBOARD:-}
       GUOYUAN_LOGIN_QPS: ${GUOYUAN_LOGIN_QPS:-5}
       GUOYUAN_AUTH_QPS: ${GUOYUAN_AUTH_QPS:-20}
       GUOYUAN_DATA_QPS: ${GUOYUAN_DATA_QPS:-100}
-      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80}}
+      GUOYUAN_PUSH_ALLOWED_ORIGINS: ${GUOYUAN_PUSH_ALLOWED_ORIGINS:-http://127.0.0.1,http://localhost,http://127.0.0.1:5173,http://127.0.0.1:${GUOYUAN_FRONTEND_PORT:-80},http://localhost:${GUOYUAN_FRONTEND_PORT:-80}}
       GUOYUAN_JWKS_URI: http://auth-service:18084/api/auth/jwks
       GUOYUAN_JWT_ISSUER: ${GUOYUAN_JWT_ISSUER:-guoyuan-auth}
       GUOYUAN_JWT_AUDIENCE: ${GUOYUAN_JWT_AUDIENCE:-guoyuan-market}
@@ -300,25 +301,6 @@ services:
     volumes:
       - ./deploy/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - prometheus-data:/prometheus
-
-  grafana:
-    image: grafana/grafana:12.3.1
-    depends_on: [prometheus]
-    environment:
-      GF_SERVER_ROOT_URL: ${GUOYUAN_GRAFANA_ROOT_URL:-%(protocol)s://%(domain)s/grafana/}
-      GF_SERVER_SERVE_FROM_SUB_PATH: "true"
-      GF_AUTH_ANONYMOUS_ENABLED: "true"
-      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
-      GF_AUTH_DISABLE_LOGIN_FORM: "true"
-      GF_SECURITY_DISABLE_INITIAL_ADMIN_CREATION: "true"
-      GF_SECURITY_ALLOW_EMBEDDING: "true"
-      GF_ANALYTICS_REPORTING_ENABLED: "false"
-      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-    ports:
-      - "127.0.0.1:${GUOYUAN_GRAFANA_PORT:-13000}:3000"
-    volumes:
-      - ./deploy/monitoring/provisioning:/etc/grafana/provisioning:ro
-      - ./deploy/monitoring/dashboards:/var/lib/grafana/dashboards:ro
 
   frontend:
     build:

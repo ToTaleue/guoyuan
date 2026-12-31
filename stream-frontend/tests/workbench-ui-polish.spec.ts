@@ -17,6 +17,43 @@ async function login(page: Page, path: string, roles?: string[]) {
   await expect(page.getByRole('button', { name: '账户菜单' })).toBeVisible()
 }
 
+for (const mode of ['password', 'demo'] as const) {
+  test(`waits for the logout cookie response before ${mode} login`, async ({ page }) => {
+    const operations: string[] = []
+    let releaseLogout!: () => void
+    const waitForLogout = new Promise<void>(resolve => { releaseLogout = resolve })
+    await page.route('**/api/auth/login-options', r => r.fulfill({ json: { demoLoginEnabled: true } }))
+    await page.route('**/api/auth/logout', async r => {
+      operations.push('logout-start')
+      expect(r.request().method()).toBe('POST')
+      await waitForLogout
+      await r.fulfill({ status: 204 })
+      operations.push('logout-end')
+    })
+    await login(page, '/', ['USER'])
+    await page.route('**/api/auth/{login,demo}', r => {
+      operations.push('login')
+      return r.fulfill({ json: { accessToken: 'next-token', expiresIn: 3600, roles: ['USER'] } })
+    })
+    await page.getByRole('button', { name: '账户菜单' }).click()
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await expect(page.getByLabel('用户名')).toBeVisible()
+    await expect.poll(() => operations).toEqual(['logout-start'])
+    expect(await page.evaluate(() => sessionStorage.getItem('guoyuan.auth.session'))).toBeNull()
+    if (mode === 'demo') {
+      await page.getByRole('button', { name: /体验登录/ }).click()
+    } else {
+      await page.getByLabel('用户名').fill('next-user')
+      await page.getByLabel('密码').fill('next-password')
+      await page.locator('button[type=submit]').click()
+    }
+    expect(operations).toEqual(['logout-start'])
+    releaseLogout()
+    await expect(page.getByRole('button', { name: '账户菜单' })).toBeVisible()
+    expect(operations).toEqual(['logout-start', 'logout-end', 'login'])
+  })
+}
+
 test('applies the saved dark theme before the app script loads', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('guoyuan.appearance', 'dark'))
   await page.route('**/assets/*.js', route => route.abort())
@@ -489,6 +526,44 @@ test('keeps the feature snapshot, date controls and both chart cursors in sync',
   await expect(plots.first()).toHaveAttribute('aria-valuetext', featureRow.tradeDate)
   await expect(snapshot.locator('.fh-reading')).toContainText('4.00%')
   await expectNoHorizontalOverflow(page)
+})
+
+test('preserves feature date ranges and same-route navigation in the URL', async ({ page }) => {
+  const earlier = { ...featureRow, tradeDate: '2025-10-30' }
+  const first = { ...featureRow, tradeDate: '2025-10-29' }
+  await page.route('**/api/features/v1/latest', r => r.fulfill({ json: { batchId: featureRow.batchId, assets: [featureRow] } }))
+  await page.route('**/api/features/v1/history?*', r => {
+    const before = new URL(r.request().url()).searchParams.get('before')
+    return r.fulfill({ json: [featureRow, earlier, first].filter(row => !before || row.tradeDate < before) })
+  })
+  await login(page, '/features', ['USER'])
+  const from = page.getByLabel('起始日')
+  const to = page.locator('.fh-date-controls input').nth(1)
+  const snapshot = page.getByRole('region', { name: '交易日快照' })
+  await expect(snapshot).toContainText(featureRow.tradeDate)
+  await from.fill(first.tradeDate)
+  await to.fill(earlier.tradeDate)
+  await expect(from).toHaveValue(first.tradeDate)
+  await expect(to).toHaveValue(earlier.tradeDate)
+  await expect(snapshot).toContainText(earlier.tradeDate)
+  expect(new URL(page.url()).searchParams.get('from')).toBe(first.tradeDate)
+  expect(new URL(page.url()).searchParams.get('date')).toBe(earlier.tradeDate)
+  await page.evaluate(() => {
+    history.pushState({ idx: (history.state?.idx ?? 0) + 1 }, '', '/features?asset=000300.SH&date=2025-10-29')
+    dispatchEvent(new PopStateEvent('popstate'))
+  })
+  await expect(from).toHaveValue('')
+  await expect(to).toHaveValue(first.tradeDate)
+  await expect(snapshot).toContainText(first.tradeDate)
+  await page.goBack()
+  await expect(from).toHaveValue(first.tradeDate)
+  await expect(to).toHaveValue(earlier.tradeDate)
+  await page.goForward()
+  await expect(to).toHaveValue(first.tradeDate)
+  await page.getByRole('button', { name: /已锁定/ }).click()
+  await expect(from).toHaveValue('')
+  await expect(to).toHaveValue('')
+  await expect(snapshot).toContainText(featureRow.tradeDate)
 })
 
 test('shows persistent and discovery evidence with precise thresholds and optional fields', async ({ page }) => {

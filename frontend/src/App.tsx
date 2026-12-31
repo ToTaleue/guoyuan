@@ -1,8 +1,8 @@
 import { SidebarAlerts, SidebarHint } from './SidebarAlerts'
 import { ConfigProvider, Result, theme } from 'antd'
 import { Link, NavLink, Route, Routes, useLocation } from 'react-router'
-import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import type { Session } from './api'
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react'
+import { logoutSession, type Session } from './api'
 import { clearMarketCache, prefetchMarkets } from './history/market-data'
 import { calendarQualityPath, clearPageData, datasetPath, loadPageData, publishersPath } from './page-data'
 import { loadFirstContent } from './content/content-data'
@@ -132,20 +132,26 @@ export function App() {
     return () => window.removeEventListener('keydown', onKey)
   }, [navOpen, accountOpen, alertsOpen])
   const [session, setSession] = useState<Session | null>(readSession)
+  const currentSession = useRef(session)
   const isAdmin = session?.roles?.includes('ADMIN') === true
   const navigation = navigationFor(isAdmin)
   const forbidden = <Result status="403" title="无权访问" subTitle="该页面仅对管理员开放。" extra={<Link to="/">返回首页</Link>} />
   const logout = useCallback(() => {
+    if (!session || currentSession.current !== session) return
+    currentSession.current = null
+    void logoutSession()
     clearSession()
     clearMarketCache()
     clearPageData()
     setSession(null)
+    setAlertsOpen(false)
     setAccountOpen(false)
     setNavOpen(false)
     setCreateAccountOpen(false)
-  }, [])
+  }, [session])
   const onLogin = (next: Session) => {
     try { sessionStorage.setItem(sessionKey, JSON.stringify(next)) } catch { /* Keep the in-memory session. */ }
+    currentSession.current = next
     setSession(next)
   }
   useEffect(() => {
@@ -226,7 +232,7 @@ export function App() {
         </section>
       </aside>
       <main className="workspace-content">
-        <div className="workspace-page" key={location.pathname + (['/history','/features'].includes(location.pathname) ? location.search : '')}>
+        <div className="workspace-page" key={location.pathname + (location.pathname === '/history' ? location.search : '')}>
           <ErrorBoundary>
             <Suspense fallback={<div className="event-empty"><LoadingText>正在加载页面…</LoadingText></div>}>
               <Routes>
