@@ -74,7 +74,6 @@ services:
       start_period: 90s
   push-service:
     networks: [warehouse]
-  sentinel-dashboard: !reset null
   api-gateway:
     networks: [warehouse, features]
     environment:

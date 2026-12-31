@@ -142,7 +142,7 @@ docker compose -f docker-compose.warehouse.yml logs import-history
 
 ## 本地凭据
 
-首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。独立仓库按需启用 Sentinel Dashboard（`--profile ops`），届时必须设置 `GUOYUAN_SENTINEL_PASSWORD`，网关连接需设置 `GUOYUAN_SENTINEL_DASHBOARD=sentinel-dashboard:8080`。密码可用 `python -c 'import secrets; print(secrets.token_hex(24))'` 生成。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
+首次使用 `python deploy/hub/create_env.py` 生成权限为 0600 的 `.env`。已有配置需保留当前数据卷对应的凭据，并在数据库、对象存储及应用端同步轮换弱口令。生成脚本拒绝覆盖既有配置。请勿提交或共享 `.env`。
 
 重跑同一个包会复核已完成批次，复用就绪记录。中断后以同一个包重跑，导入任务清理该批次已部分写入的 ClickHouse 数据并重新装载。当前入口装载一个初始快照。需要并排验证另一版数据包时，可使用不同的 Compose 项目名和端口创建一套新卷。
 

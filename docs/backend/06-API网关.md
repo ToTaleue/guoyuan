@@ -8,4 +8,4 @@
 
 ## API 限流
 
-接入 Alibaba Sentinel 1.8.9 和 Sentinel Dashboard，按网关路由控制 QPS，超过额度返回 HTTP `429`。默认额度及控制台使用见 [API 网关 README](../../backend/api-gateway/README.md#sentinel-限流)。
+接入 Alibaba Sentinel 1.8.9，按网关路由控制 QPS，超过额度返回 HTTP `429`。默认额度见 [API 网关 README](../../backend/api-gateway/README.md#sentinel-限流)。
